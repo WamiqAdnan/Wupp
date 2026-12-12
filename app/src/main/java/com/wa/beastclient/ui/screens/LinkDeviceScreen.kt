@@ -644,6 +644,7 @@ fun LinkDeviceScreen(
             Spacer(modifier = Modifier.height(14.dp))
 
             var showLinkDiagnostics by remember { mutableStateOf(false) }
+            var showDebugDeveloper by remember { mutableStateOf(false) }
             if (isAndroidMode || !bridgeStatus.lastError.isNullOrBlank() || bridgeStatus.connectionState == "QR_EXPIRED") {
                 TextButton(onClick = { showLinkDiagnostics = true }) {
                     Text(
@@ -654,9 +655,25 @@ fun LinkDeviceScreen(
                 }
                 Spacer(modifier = Modifier.height(4.dp))
             }
+            if (com.wa.beastclient.core.perf.DebugDeveloperTools.isAvailable) {
+                TextButton(onClick = { showDebugDeveloper = true }) {
+                    Text(
+                        text = "Developer: Seed test DB",
+                        color = colors.textSecondary,
+                        fontSize = WuppTextSize.Label
+                    )
+                }
+                Spacer(modifier = Modifier.height(4.dp))
+            }
             if (showLinkDiagnostics) {
                 com.wa.beastclient.ui.components.DiagnosticsLogsDialog(
                     onDismiss = { showLinkDiagnostics = false }
+                )
+            }
+            if (showDebugDeveloper) {
+                com.wa.beastclient.core.perf.DebugDeveloperDialog(
+                    isLinked = false,
+                    onDismiss = { showDebugDeveloper = false }
                 )
             }
 

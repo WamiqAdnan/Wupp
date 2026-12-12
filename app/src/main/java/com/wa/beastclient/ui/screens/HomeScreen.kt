@@ -7569,6 +7569,7 @@ private fun ToolsVaultTab(
     var showAccountSwitcherSheet by remember { mutableStateOf(false) }
     var showProfileEditorDialog by remember { mutableStateOf(false) }
     var showDiagnosticsLogsDialog by rememberSaveable { mutableStateOf(false) }
+    var showDebugDeveloperDialog by rememberSaveable { mutableStateOf(false) }
     var pendingViewOnceModeToggle by remember { mutableStateOf<Boolean?>(null) }
     // #349: (feature key, feature name, what to do after Continue)
     var pendingExperimental by remember { mutableStateOf<Triple<String, String, () -> Unit>?>(null) }
@@ -8107,6 +8108,14 @@ private fun ToolsVaultTab(
                             showDot = updatesDotActive,
                             onClick = { openCategory(SettingsCategory.UPDATES) }
                         )
+                        if (com.wa.beastclient.core.perf.DebugDeveloperTools.isAvailable) {
+                            ExpressiveSegmentedActionRow(
+                                icon = WuppGlyphs.Terminal,
+                                title = "Developer",
+                                subtitle = "Seed test database (debug only)",
+                                onClick = { showDebugDeveloperDialog = true }
+                            )
+                        }
                     }
                 }
             }
@@ -9960,6 +9969,13 @@ private fun ToolsVaultTab(
     if (showDiagnosticsLogsDialog) {
         DiagnosticsLogsDialog(
             onDismiss = { showDiagnosticsLogsDialog = false }
+        )
+    }
+
+    if (showDebugDeveloperDialog) {
+        com.wa.beastclient.core.perf.DebugDeveloperDialog(
+            isLinked = bridgeStatus.isLoggedIn,
+            onDismiss = { showDebugDeveloperDialog = false }
         )
     }
 

@@ -498,6 +498,10 @@ open class MainActivity : FragmentActivity() {
                     com.wa.beastclient.domain.appearance.HomeAppearanceManager.isReducedMotionEffective(this@MainActivity, navAppearance)
                 }
 
+                val debugSeedBypass by remember {
+                    com.wa.beastclient.core.perf.DebugDeveloperTools.observeSeedBypass(this@MainActivity)
+                }.collectAsStateWithLifecycle()
+
                 Box(modifier = Modifier.fillMaxSize()) {
 
                     if (!setupDone) {
@@ -508,7 +512,7 @@ open class MainActivity : FragmentActivity() {
                             WaRealtimeService.ensureStarted(this@MainActivity)
                         }
                     )
-                } else if (!bridgeStatus.engineReady) {
+                } else if (!bridgeStatus.engineReady && !debugSeedBypass) {
                     val colors = LocalWaColors.current
                     Box(
                         modifier = Modifier
@@ -536,7 +540,7 @@ open class MainActivity : FragmentActivity() {
                             )
                         }
                     }
-                } else if (!bridgeStatus.isLoggedIn) {
+                } else if (!bridgeStatus.isLoggedIn && !debugSeedBypass) {
                     LinkDeviceScreen(
                         bridgeStatus = bridgeStatus,
                         onPairPhone = { phone, onCode -> vm.pairWithPhoneNumber(phone, onCode) },
