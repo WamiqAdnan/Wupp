@@ -1397,17 +1397,24 @@ class WaRealtimeService : Service() {
                         } else {
                             Log.i("WaBridgeRs", "[$mod] $msg")
                         }
+                        if (msg.contains("Dropping event ", ignoreCase = true)) {
+                            com.wa.beastclient.core.perf.PerfDiagnosticsTracker.recordDroppedBridgeEvent()
+                        }
                         com.wa.beastclient.core.logging.AppLogManager.log(lvl, "Bridge/$mod", msg)
                     }
                     return@NativeBridgeCallback
                 }
-                val target = when (resolveEventChannelRoute(eventType)) {
-                    RealtimeEventRoute.CALL -> callChannel
-                    RealtimeEventRoute.SYNC -> syncChannel
-                    RealtimeEventRoute.MEDIA -> mediaChannel
-                    RealtimeEventRoute.REALTIME -> realtimeChannel
+                com.wa.beastclient.core.perf.PerfTrace.section("wupp:bridge_event_intake") {
+                    val target = when (resolveEventChannelRoute(eventType)) {
+                        RealtimeEventRoute.CALL -> callChannel
+                        RealtimeEventRoute.SYNC -> syncChannel
+                        RealtimeEventRoute.MEDIA -> mediaChannel
+                        RealtimeEventRoute.REALTIME -> realtimeChannel
+                    }
+                    if (!target.trySend(eventType to payloadJson).isSuccess) {
+                        com.wa.beastclient.core.perf.PerfDiagnosticsTracker.recordDroppedBridgeEvent()
+                    }
                 }
-                target.trySend(eventType to payloadJson)
             }
             terminalSyncHalted = false
             rateLimitedUntilElapsedMs = 0L

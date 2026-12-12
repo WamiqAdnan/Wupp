@@ -253,6 +253,7 @@ abstract class WaUiDatabase : RoomDatabase() {
                         MIGRATION_17_18,
                         MIGRATION_18_19
                     )
+                    .openHelperFactory(TimingSupportSQLiteOpenHelperFactory())
                     .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
                     .addCallback(object : Callback() {
                         override fun onOpen(db: SupportSQLiteDatabase) {

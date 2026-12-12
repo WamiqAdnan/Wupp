@@ -36,18 +36,20 @@ internal object PagingWarmUp {
         timeoutMs: Long,
         mainContext: CoroutineContext = Dispatchers.Main
     ): Boolean {
-        val data = withTimeoutOrNull(timeoutMs) { pages.firstOrNull() } ?: return false
-        val presenter = object : PagingDataPresenter<T>(mainContext) {
-            override suspend fun presentPagingDataEvent(event: PagingDataEvent<T>) = Unit
-        }
-        return coroutineScope {
-            // Listen before collecting, so a page that is already cached isn't missed.
-            val firstPage = async(start = CoroutineStart.UNDISPATCHED) { presenter.onPagesUpdatedFlow.first() }
-            val collecting = launch { presenter.collectFrom(data) }
-            val loaded = withTimeoutOrNull(timeoutMs) { firstPage.await() } != null
-            firstPage.cancel()
-            collecting.cancel()
-            loaded
+        return PerfTrace.section("wupp:paging_load") {
+            val data = withTimeoutOrNull(timeoutMs) { pages.firstOrNull() } ?: return@section false
+            val presenter = object : PagingDataPresenter<T>(mainContext) {
+                override suspend fun presentPagingDataEvent(event: PagingDataEvent<T>) = Unit
+            }
+            coroutineScope {
+                // Listen before collecting, so a page that is already cached isn't missed.
+                val firstPage = async(start = CoroutineStart.UNDISPATCHED) { presenter.onPagesUpdatedFlow.first() }
+                val collecting = launch { presenter.collectFrom(data) }
+                val loaded = withTimeoutOrNull(timeoutMs) { firstPage.await() } != null
+                firstPage.cancel()
+                collecting.cancel()
+                loaded
+            }
         }
     }
 }

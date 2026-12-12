@@ -1,5 +1,6 @@
 package com.wa.beastclient.ui.screens
 
+import com.wa.beastclient.core.perf.PerfTrace
 import com.wa.beastclient.data.db.MessageEntity
 
 /**
@@ -9,19 +10,19 @@ import com.wa.beastclient.data.db.MessageEntity
  * Kept coarse on purpose: direction plus the bubble's main layout. Finer splits (quoted or not,
  * edited or not) would leave fewer rows to reuse from.
  */
-internal fun messageRowContentType(msg: MessageEntity?): String {
-    if (msg == null) return "msg_placeholder"
+internal fun messageRowContentType(msg: MessageEntity?): String = PerfTrace.section("wupp:row_build") {
+    if (msg == null) return@section "msg_placeholder"
     val kind = when (msg.msgType) {
         "IMAGE", "VIDEO", "GIF" -> "media"
         "STICKER" -> "sticker"
         "PTT", "AUDIO" -> "audio"
         "DOCUMENT" -> "document"
-        "CALL" -> return "call"
+        "CALL" -> return@section "call"
         "POLL" -> "poll"
         "INTERACTIVE" -> "interactive"
         "LOCATION" -> "location"
-        "SYSTEM" -> return "system"
+        "SYSTEM" -> return@section "system"
         else -> "text"
     }
-    return if (msg.isFromMe) "out_$kind" else "in_$kind"
+    if (msg.isFromMe) "out_$kind" else "in_$kind"
 }

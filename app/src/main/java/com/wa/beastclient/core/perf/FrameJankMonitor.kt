@@ -77,7 +77,12 @@ object FrameJankMonitor {
                 val perScreen = byScreen.drainLines(MIN_FRAMES_PER_SCREEN)
                 if (summary.frames >= MIN_FRAMES_TO_REPORT) {
                     AppLogManager.log("INFO", TAG, summary.toLogLine())
-                    perScreen.forEach { AppLogManager.log("INFO", TAG, it) }
+                    PerfDiagnosticsTracker.recordScreenJankLine("all", "all: ${summary.toLogLine()}")
+                    perScreen.forEach { line ->
+                        AppLogManager.log("INFO", TAG, line)
+                        val label = line.substringBefore(":").trim()
+                        PerfDiagnosticsTracker.recordScreenJankLine(label, line)
+                    }
                 }
             }
         }

@@ -113,6 +113,18 @@ android {
                 signingConfig = signingConfigs.getByName("release")
             }
         }
+        create("benchmark") {
+            initWith(buildTypes.getByName("release"))
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += listOf("release")
+            isDebuggable = false
+        }
+    }
+
+    sourceSets {
+        getByName("benchmark") {
+            java.srcDir("src/debug/java")
+        }
     }
 
     compileOptions {
@@ -249,6 +261,13 @@ dependencies {
 
     // On-device voice message transcription (whisper.cpp, MIT, arm64-v8a, 16 KB page aligned).
     implementation("dev.ffmpegkit-maintained:whisper-android:1.0.0")
+
+    // Perfetto custom trace sections (A1.6), Compose recomposition tracing (A1.7), debug LeakCanary (A1.10).
+    implementation("androidx.tracing:tracing:1.2.0")
+    debugImplementation("androidx.compose.runtime:runtime-tracing")
+    add("benchmarkImplementation", platform("androidx.compose:compose-bom:2026.11.01"))
+    add("benchmarkImplementation", "androidx.compose.runtime:runtime-tracing")
+    debugImplementation("com.squareup.leakcanary:leakcanary-android:2.14")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")

@@ -275,6 +275,7 @@ object AppLogManager {
             append(header)
             appendLine()
             appendLine("FATAL CRASH on thread '${thread.name}' (id=${thread.id})")
+            appendLine(com.wa.beastclient.core.perf.PerfDiagnosticsTracker.formatMemoryLine())
             appendLine(stack)
             if (tailLines.isNotBlank()) {
                 appendLine()
@@ -337,6 +338,8 @@ object AppLogManager {
 
             buildString {
                 appendLine(header)
+                appendLine()
+                append(com.wa.beastclient.core.perf.PerfDiagnosticsTracker.formatReportSection())
                 if (crashFile.exists() && crashFile.length() > 0L) {
                     appendLine()
                     appendLine("--- Latest Crash Report ---")

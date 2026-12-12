@@ -227,6 +227,65 @@ fun DebugDeveloperDialog(
                     }
                 }
 
+                HorizontalDivider()
+
+                FilledTonalButton(
+                    onClick = {
+                        if (isRunning) return@FilledTonalButton
+                        statusMessage = null
+                        progress = DebugDatabaseSeeder.Progress("Generating 10k event JSONL…", 0, 10_000)
+                        activeJob = scope.launch {
+                            try {
+                                val db = WaUiDatabase.getInstance(context)
+                                val jsonl = DebugEventReplay.generateDeterministicBurstFile(
+                                    context = context,
+                                    messageCount = 10_000
+                                )
+                                val result = DebugEventReplay.replayJsonlFile(
+                                    file = jsonl,
+                                    db = db,
+                                    onProgress = { done, _ ->
+                                        progress = DebugDatabaseSeeder.Progress(
+                                            "Replaying events ($done / 10,000)…",
+                                            done,
+                                            10_000
+                                        )
+                                    }
+                                )
+                                refreshSummary()
+                                val secs = String.format(Locale.US, "%.2f", result.elapsedMs / 1000.0)
+                                statusMessage =
+                                    "Replayed ${result.messagesApplied} events across ${result.chatsTouched} chats " +
+                                        "(dropped=${result.droppedEvents}) in ${secs}s."
+                            } catch (_: CancellationException) {
+                                statusMessage = "Event replay cancelled."
+                            } catch (t: Throwable) {
+                                statusMessage = "Replay failed: ${t.message ?: t.javaClass.simpleName}"
+                            } finally {
+                                progress = null
+                                activeJob = null
+                            }
+                        }
+                    },
+                    enabled = !isRunning,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = "Event Replay (10k sync burst)",
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = "Feeds deterministic JSONL events into Room (A1.3, offline)",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
+
                 if (!isLinked) {
                     HorizontalDivider()
                     val canOpenSeeded = (summary?.seededChats ?: 0) > 0
