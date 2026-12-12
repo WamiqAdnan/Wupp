@@ -5,6 +5,7 @@
 ### ⚡ Improvements
 - Live messages and calls now get priority over background history and contact sync.
 - Heavy sync bursts now pause briefly instead of dropping messages or updates.
+- Live messages jump ahead of background sync right away instead of waiting for big sync batches to finish.
 
 ### 🐛 Fixes
 - Wupp no longer crashes when you swipe back while a screen is closing.

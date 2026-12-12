@@ -21,10 +21,15 @@
 
 use std::borrow::Cow;
 use std::collections::{HashMap, VecDeque};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Condvar, Mutex};
+use std::time::{Duration, Instant};
 
 use tokio::sync::Semaphore;
+
+/// Maximum wall-clock time spent draining `Bulk` events per round before yielding back to
+/// check higher-priority lanes (`Critical`, `Normal`, `Merge`) — Part A2.3.
+pub const DEFAULT_BULK_ROUND_BUDGET: Duration = Duration::from_millis(8);
 
 /// Priority lane for a Rust -> JVM bridge event.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -214,7 +219,7 @@ pub enum EnqueueOutcome {
     },
 }
 
-/// Snapshot of queue depths, drop/coalesce counters, and backpressure waits (used in diagnostics & tests).
+/// Snapshot of queue depths, drop/coalesce counters, backpressure waits, and drain stats.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct LaneMetricsSnapshot {
     pub critical_len: usize,
@@ -227,12 +232,25 @@ pub struct LaneMetricsSnapshot {
     pub bulk_dropped: u64,
     pub merge_coalesced: u64,
     pub backpressure_waits: u64,
+    pub critical_preemptions: u64,
+    pub bulk_budget_yields: u64,
 }
 
 impl LaneMetricsSnapshot {
     pub fn total_dropped(self) -> u64 {
         self.critical_dropped + self.normal_dropped + self.merge_evicted + self.bulk_dropped
     }
+}
+
+/// Summary of one priority drain round executed by [`EventLaneQueue::run_drain_round`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct DrainRoundStats {
+    pub critical_drained: usize,
+    pub normal_drained: usize,
+    pub merge_drained: usize,
+    pub bulk_drained: usize,
+    pub preempted_by_critical: bool,
+    pub bulk_budget_hit: bool,
 }
 
 struct LaneState {
@@ -271,6 +289,22 @@ impl LaneState {
             && self.normal.is_empty()
             && self.merge_order.is_empty()
             && self.bulk.is_empty()
+    }
+
+    fn pop_lane(&mut self, lane: EventLane) -> Option<QueuedEvent> {
+        match lane {
+            EventLane::Critical => self.critical.pop_front(),
+            EventLane::Normal => self.normal.pop_front(),
+            EventLane::Merge => {
+                while let Some(key) = self.merge_order.pop_front() {
+                    if let Some(ev) = self.merge_latest.remove(&key) {
+                        return Some(ev);
+                    }
+                }
+                None
+            }
+            EventLane::Bulk => self.bulk.pop_front(),
+        }
     }
 
     fn pop_highest_priority(&mut self) -> Option<(EventLane, QueuedEvent)> {
@@ -313,7 +347,10 @@ pub struct EventLaneQueue {
     critical_sem: Semaphore,
     normal_sem: Semaphore,
     bulk_sem: Semaphore,
+    critical_len: AtomicUsize,
     backpressure_waits: AtomicU64,
+    critical_preemptions: AtomicU64,
+    bulk_budget_yields: AtomicU64,
     state: Mutex<LaneState>,
     not_empty: Condvar,
 }
@@ -331,10 +368,18 @@ impl EventLaneQueue {
             critical_sem: Semaphore::new(safe_caps.critical),
             normal_sem: Semaphore::new(safe_caps.normal),
             bulk_sem: Semaphore::new(safe_caps.bulk),
+            critical_len: AtomicUsize::new(0),
             backpressure_waits: AtomicU64::new(0),
+            critical_preemptions: AtomicU64::new(0),
+            bulk_budget_yields: AtomicU64::new(0),
             state: Mutex::new(LaneState::new(safe_caps)),
             not_empty: Condvar::new(),
         }
+    }
+
+    /// Lock-free check for pending `Critical` events so lower-priority lanes preempt immediately.
+    pub fn has_critical(&self) -> bool {
+        self.critical_len.load(Ordering::Acquire) > 0
     }
 
     fn lane_semaphore(&self, lane: EventLane) -> Option<&Semaphore> {
@@ -420,7 +465,10 @@ impl EventLaneQueue {
             payload_json,
         };
         match effective_lane {
-            EventLane::Critical => guard.critical.push_back(event),
+            EventLane::Critical => {
+                guard.critical.push_back(event);
+                self.critical_len.store(guard.critical.len(), Ordering::Release);
+            }
             EventLane::Normal => guard.normal.push_back(event),
             EventLane::Bulk => guard.bulk.push_back(event),
             EventLane::Merge => unreachable!(),
@@ -480,7 +528,10 @@ impl EventLaneQueue {
             payload_json,
         };
         match effective_lane {
-            EventLane::Critical => guard.critical.push_back(event),
+            EventLane::Critical => {
+                guard.critical.push_back(event);
+                self.critical_len.store(guard.critical.len(), Ordering::Release);
+            }
             EventLane::Normal => guard.normal.push_back(event),
             EventLane::Bulk => guard.bulk.push_back(event),
             EventLane::Merge => unreachable!(),
@@ -561,13 +612,150 @@ impl EventLaneQueue {
         }
     }
 
+    fn wait_until_non_empty(&self) -> bool {
+        let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        loop {
+            if !guard.is_all_empty() {
+                return true;
+            }
+            if guard.closed {
+                return false;
+            }
+            guard = self.not_empty.wait(guard).unwrap_or_else(|e| e.into_inner());
+        }
+    }
+
+    fn lane_len(&self, lane: EventLane) -> usize {
+        let guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        match lane {
+            EventLane::Critical => guard.critical.len(),
+            EventLane::Normal => guard.normal.len(),
+            EventLane::Merge => guard.merge_latest.len(),
+            EventLane::Bulk => guard.bulk.len(),
+        }
+    }
+
+    fn pop_from_lane(&self, lane: EventLane) -> Option<QueuedEvent> {
+        let popped = {
+            let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            let item = guard.pop_lane(lane);
+            if lane == EventLane::Critical && item.is_some() {
+                self.critical_len.store(guard.critical.len(), Ordering::Release);
+            }
+            item
+        };
+        if popped.is_some() {
+            self.release_permit(lane);
+        }
+        popped
+    }
+
+    /// Blocks until at least one event is pending in any lane, then runs one priority drain round
+    /// (Part A2.3):
+    ///
+    /// 1. Always empties `Critical` completely first.
+    /// 2. Drains pending `Normal` items, preempting immediately back to `Critical` if a `Critical`
+    ///    event arrives mid-round.
+    /// 3. Drains one tick of `Merge` (`HashMap<key, latest>`), preempting immediately on `Critical`.
+    /// 4. Drains `Bulk` for at most `bulk_budget` (~8 ms), preempting immediately if `Critical`
+    ///    receives an item so live messages never wait behind background sync.
+    ///
+    /// Returns `None` once the queue is closed and all lanes are empty.
+    pub fn run_drain_round<F>(
+        &self,
+        bulk_budget: Duration,
+        mut deliver: F,
+    ) -> Option<DrainRoundStats>
+    where
+        F: FnMut(EventLane, QueuedEvent),
+    {
+        if !self.wait_until_non_empty() {
+            return None;
+        }
+
+        let mut stats = DrainRoundStats::default();
+
+        // 1. Always empty Critical first.
+        while let Some(ev) = self.pop_from_lane(EventLane::Critical) {
+            deliver(EventLane::Critical, ev);
+            stats.critical_drained += 1;
+        }
+
+        // 2. Drain Normal (bounded to the snapshot present now; preempt immediately on Critical).
+        let normal_budget = self.lane_len(EventLane::Normal);
+        for _ in 0..normal_budget {
+            if self.has_critical() {
+                stats.preempted_by_critical = true;
+                self.critical_preemptions.fetch_add(1, Ordering::Relaxed);
+                return Some(stats);
+            }
+            let Some(ev) = self.pop_from_lane(EventLane::Normal) else {
+                break;
+            };
+            deliver(EventLane::Normal, ev);
+            stats.normal_drained += 1;
+        }
+
+        // 3. Drain Merge (one tick of latest-per-key entries; preempt immediately on Critical).
+        let merge_budget = self.lane_len(EventLane::Merge);
+        for _ in 0..merge_budget {
+            if self.has_critical() {
+                stats.preempted_by_critical = true;
+                self.critical_preemptions.fetch_add(1, Ordering::Relaxed);
+                return Some(stats);
+            }
+            let Some(ev) = self.pop_from_lane(EventLane::Merge) else {
+                break;
+            };
+            deliver(EventLane::Merge, ev);
+            stats.merge_drained += 1;
+        }
+
+        // 4. Drain Bulk for at most `bulk_budget` (~8 ms) per round; preempt immediately on Critical.
+        let bulk_start = Instant::now();
+        loop {
+            if self.has_critical() {
+                stats.preempted_by_critical = true;
+                self.critical_preemptions.fetch_add(1, Ordering::Relaxed);
+                break;
+            }
+            if stats.bulk_drained > 0 && bulk_start.elapsed() >= bulk_budget {
+                stats.bulk_budget_hit = true;
+                self.bulk_budget_yields.fetch_add(1, Ordering::Relaxed);
+                break;
+            }
+            let Some(ev) = self.pop_from_lane(EventLane::Bulk) else {
+                break;
+            };
+            deliver(EventLane::Bulk, ev);
+            stats.bulk_drained += 1;
+
+            if self.has_critical() {
+                stats.preempted_by_critical = true;
+                self.critical_preemptions.fetch_add(1, Ordering::Relaxed);
+                break;
+            }
+            if bulk_start.elapsed() >= bulk_budget {
+                stats.bulk_budget_hit = true;
+                self.bulk_budget_yields.fetch_add(1, Ordering::Relaxed);
+                break;
+            }
+        }
+
+        Some(stats)
+    }
+
     /// Blocks until an event is available in any lane, returning the highest-priority pending
     /// event (`Critical` > `Normal` > `Merge` > `Bulk`), or `None` once closed and drained.
+    #[allow(dead_code)]
     pub fn recv_blocking(&self) -> Option<(EventLane, QueuedEvent)> {
         let popped = {
             let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
             loop {
                 if let Some(item) = guard.pop_highest_priority() {
+                    if item.0 == EventLane::Critical {
+                        self.critical_len.store(guard.critical.len(), Ordering::Release);
+                    }
                     break Some(item);
                 }
                 if guard.closed {
@@ -587,7 +775,11 @@ impl EventLaneQueue {
     pub fn try_recv(&self) -> Option<(EventLane, QueuedEvent)> {
         let popped = {
             let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
-            guard.pop_highest_priority()
+            let item = guard.pop_highest_priority();
+            if let Some((EventLane::Critical, _)) = &item {
+                self.critical_len.store(guard.critical.len(), Ordering::Release);
+            }
+            item
         };
         if let Some((lane, _)) = &popped {
             self.release_permit(*lane);
@@ -616,7 +808,7 @@ impl EventLaneQueue {
         self.not_empty.notify_all();
     }
 
-    /// Returns a point-in-time snapshot of lane queue lengths, dropped counts, and waits.
+    /// Returns a point-in-time snapshot of lane queue lengths, dropped counts, waits, and drain stats.
     pub fn metrics_snapshot(&self) -> LaneMetricsSnapshot {
         let guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
         LaneMetricsSnapshot {
@@ -630,6 +822,8 @@ impl EventLaneQueue {
             bulk_dropped: guard.bulk_dropped,
             merge_coalesced: guard.merge_coalesced,
             backpressure_waits: self.backpressure_waits.load(Ordering::Relaxed),
+            critical_preemptions: self.critical_preemptions.load(Ordering::Relaxed),
+            bulk_budget_yields: self.bulk_budget_yields.load(Ordering::Relaxed),
         }
     }
 }
@@ -1155,5 +1349,187 @@ mod tests {
                 ..
             }
         ));
+    }
+
+    #[test]
+    fn drain_round_empties_critical_then_normal_merge_then_bulk() {
+        let q = EventLaneQueue::new(LaneCapacities::default());
+
+        // Enqueue lowest priority first to prove round order overrides arrival order.
+        q.try_enqueue(EventLane::Bulk, Cow::Borrowed("HISTORY_SYNC_BATCH"), "b1".into(), None);
+        q.try_enqueue(EventLane::Merge, Cow::Borrowed("PRESENCE"), "m1".into(), Some("a@s"));
+        q.try_enqueue(EventLane::Merge, Cow::Borrowed("PRESENCE"), "m2".into(), Some("a@s"));
+        q.try_enqueue(EventLane::Normal, Cow::Borrowed("CHAT_META_UPDATE"), "n1".into(), None);
+        q.try_enqueue(EventLane::Critical, Cow::Borrowed("MESSAGE_UPSERT"), "c1".into(), None);
+        q.try_enqueue(EventLane::Critical, Cow::Borrowed("RECEIPT"), "c2".into(), None);
+
+        let mut delivered = Vec::new();
+        let stats = q
+            .run_drain_round(Duration::from_secs(1), |lane, ev| {
+                delivered.push((lane, ev.payload_json));
+            })
+            .unwrap();
+
+        assert_eq!(stats.critical_drained, 2);
+        assert_eq!(stats.normal_drained, 1);
+        assert_eq!(stats.merge_drained, 1);
+        assert_eq!(stats.bulk_drained, 1);
+        assert!(!stats.preempted_by_critical);
+        assert!(!stats.bulk_budget_hit);
+        assert_eq!(
+            delivered,
+            vec![
+                (EventLane::Critical, "c1".into()),
+                (EventLane::Critical, "c2".into()),
+                (EventLane::Normal, "n1".into()),
+                (EventLane::Merge, "m2".into()),
+                (EventLane::Bulk, "b1".into()),
+            ]
+        );
+    }
+
+    #[test]
+    fn normal_and_merge_preempt_immediately_when_critical_arrives() {
+        let q = Arc::new(EventLaneQueue::new(LaneCapacities::default()));
+        for i in 0..5 {
+            q.try_enqueue(
+                EventLane::Normal,
+                Cow::Borrowed("CHAT_META_UPDATE"),
+                format!("n{i}"),
+                None,
+            );
+        }
+        q.try_enqueue(EventLane::Merge, Cow::Borrowed("PRESENCE"), "m0".into(), Some("a@s"));
+
+        // Round 1: inject a Critical message while handling the first Normal event.
+        let mut round1 = Vec::new();
+        let stats1 = q
+            .run_drain_round(DEFAULT_BULK_ROUND_BUDGET, |lane, ev| {
+                if ev.payload_json == "n0" {
+                    q.try_enqueue(
+                        EventLane::Critical,
+                        Cow::Borrowed("MESSAGE_UPSERT"),
+                        "live_msg".into(),
+                        None,
+                    );
+                }
+                round1.push((lane, ev.payload_json));
+            })
+            .unwrap();
+
+        assert!(stats1.preempted_by_critical);
+        assert_eq!(round1, vec![(EventLane::Normal, "n0".into())]);
+
+        // Round 2 must deliver `live_msg` BEFORE the remaining Normal and Merge events.
+        let mut round2 = Vec::new();
+        let stats2 = q
+            .run_drain_round(DEFAULT_BULK_ROUND_BUDGET, |lane, ev| {
+                round2.push((lane, ev.payload_json));
+            })
+            .unwrap();
+
+        assert_eq!(stats2.critical_drained, 1);
+        assert_eq!(round2[0], (EventLane::Critical, "live_msg".into()));
+        assert_eq!(round2.len(), 6); // 1 Critical + 4 remaining Normal + 1 Merge
+        assert_eq!(q.metrics_snapshot().critical_preemptions, 1);
+    }
+
+    #[test]
+    fn bulk_caps_at_8ms_budget_per_round_even_without_critical() {
+        let q = EventLaneQueue::new(LaneCapacities::default());
+        for i in 0..20 {
+            q.try_enqueue(
+                EventLane::Bulk,
+                Cow::Borrowed("HISTORY_SYNC_BATCH"),
+                format!("b{i}"),
+                None,
+            );
+        }
+
+        let stats = q
+            .run_drain_round(DEFAULT_BULK_ROUND_BUDGET, |_lane, _ev| {
+                thread::sleep(Duration::from_millis(3));
+            })
+            .unwrap();
+
+        assert!(stats.bulk_budget_hit);
+        assert!(
+            stats.bulk_drained >= 1 && stats.bulk_drained < 20,
+            "expected Bulk to yield at ~8 ms budget before draining all 20 items, drained {}",
+            stats.bulk_drained
+        );
+        assert_eq!(q.metrics_snapshot().bulk_budget_yields, 1);
+        assert_eq!(q.metrics_snapshot().bulk_len, 20 - stats.bulk_drained);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn live_critical_message_during_bulk_sync_delivers_well_under_200ms() {
+        let q = Arc::new(EventLaneQueue::new(LaneCapacities::default()));
+
+        // Queue 80 heavy Bulk history batches (~3 ms each = ~240 ms if uncapped).
+        for i in 0..80 {
+            q.send(
+                EventLane::Bulk,
+                Cow::Borrowed("HISTORY_SYNC_BATCH"),
+                format!("sync_{i}"),
+                None,
+            )
+            .await;
+        }
+
+        let (live_tx, live_rx) = std::sync::mpsc::channel::<(Instant, usize)>();
+        let q_pump = Arc::clone(&q);
+        let pump = thread::spawn(move || {
+            let mut bulk_delivered = 0usize;
+            while q_pump
+                .run_drain_round(DEFAULT_BULK_ROUND_BUDGET, |lane, ev| {
+                    match lane {
+                        EventLane::Bulk => {
+                            thread::sleep(Duration::from_millis(3));
+                            bulk_delivered += 1;
+                        }
+                        EventLane::Critical if ev.payload_json == "live_hello" => {
+                            let _ = live_tx.send((Instant::now(), bulk_delivered));
+                        }
+                        _ => {}
+                    }
+                })
+                .is_some()
+            {}
+            bulk_delivered
+        });
+
+        // Wait briefly so Bulk sync is actively draining, then inject a live Critical message.
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        let sent_at = Instant::now();
+        q.send(
+            EventLane::Critical,
+            Cow::Borrowed("MESSAGE_UPSERT"),
+            "live_hello".into(),
+            None,
+        )
+        .await;
+
+        let (delivered_at, bulk_before_live) = live_rx
+            .recv_timeout(Duration::from_secs(2))
+            .expect("live Critical message must be delivered");
+        let latency = delivered_at.saturating_duration_since(sent_at);
+
+        q.close();
+        let total_bulk = pump.join().unwrap();
+
+        assert!(
+            latency < Duration::from_millis(200),
+            "live Critical message during Bulk sync took {:?}, expected < 200 ms",
+            latency
+        );
+        assert!(
+            bulk_before_live < 80,
+            "live message should jump ahead of remaining Bulk batches (bulk_before_live={bulk_before_live})"
+        );
+        assert_eq!(total_bulk, 80, "all 80 Bulk batches must still complete");
+        let snap = q.metrics_snapshot();
+        assert_eq!(snap.total_dropped(), 0);
+        assert!(snap.critical_preemptions > 0 || snap.bulk_budget_yields > 0);
     }
 }

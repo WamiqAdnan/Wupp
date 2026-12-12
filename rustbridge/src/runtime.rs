@@ -13,6 +13,7 @@ use whatsapp_rust_sqlite_storage::SharedSqlite;
 
 use crate::event_lanes::{
     lane_for_event, EnqueueOutcome, EventLane, EventLaneQueue, LaneCapacities, LaneMetricsSnapshot,
+    QueuedEvent, DEFAULT_BULK_ROUND_BUDGET,
 };
 use crate::voip::VoipRegistry;
 
@@ -537,7 +538,7 @@ impl BridgeRuntime {
         self.event_queue.metrics_snapshot()
     }
 
-    /// JSON string of current Rust event lane diagnostics for JNI / AppLogManager (A2.2).
+    /// JSON string of current Rust event lane diagnostics for JNI / AppLogManager (A2.2 & A2.3).
     pub fn event_lane_stats_json(&self) -> String {
         let m = self.event_lane_metrics();
         serde_json::json!({
@@ -548,6 +549,8 @@ impl BridgeRuntime {
             "bulkDropped": m.bulk_dropped,
             "mergeCoalesced": m.merge_coalesced,
             "backpressureWaits": m.backpressure_waits,
+            "criticalPreemptions": m.critical_preemptions,
+            "bulkBudgetYields": m.bulk_budget_yields,
             "criticalLen": m.critical_len,
             "normalLen": m.normal_len,
             "mergeLen": m.merge_len,
@@ -738,6 +741,35 @@ pub(crate) fn extract_merge_chat_key<'a>(
     }
 }
 
+fn dispatch_event_to_jvm(runtime: &BridgeRuntime, env: &mut jni::JNIEnv<'_>, event: &QueuedEvent) {
+    let cb_opt = runtime
+        .callback
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone();
+    let Some(cb_ref) = cb_opt else {
+        return;
+    };
+
+    let res: jni::errors::Result<()> = env.with_local_frame(16, |env| {
+        let j_type = env.new_string(event.event_type.as_ref())?;
+        let j_payload = env.new_string(&event.payload_json)?;
+        let obj: &JObject = cb_ref.as_obj();
+        env.call_method(
+            obj,
+            "onJsonEvent",
+            "(Ljava/lang/String;Ljava/lang/String;)V",
+            &[JValue::Object(&j_type), JValue::Object(&j_payload)],
+        )?;
+        Ok(())
+    });
+
+    if let Err(err) = res {
+        let _ = env.exception_clear();
+        log::error!("JNI callback error on {}: {err}", event.event_type);
+    }
+}
+
 fn pump_events(runtime: Arc<BridgeRuntime>, queue: Arc<EventLaneQueue>) {
     let mut env = match runtime.jvm.attach_current_thread_permanently() {
         Ok(env) => env,
@@ -747,34 +779,12 @@ fn pump_events(runtime: Arc<BridgeRuntime>, queue: Arc<EventLaneQueue>) {
         }
     };
 
-    while let Some((_lane, event)) = queue.recv_blocking() {
-        let cb_opt = runtime
-            .callback
-            .read()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone();
-        let Some(cb_ref) = cb_opt else {
-            continue;
-        };
-
-        let res: jni::errors::Result<()> = env.with_local_frame(16, |env| {
-            let j_type = env.new_string(event.event_type.as_ref())?;
-            let j_payload = env.new_string(&event.payload_json)?;
-            let obj: &JObject = cb_ref.as_obj();
-            env.call_method(
-                obj,
-                "onJsonEvent",
-                "(Ljava/lang/String;Ljava/lang/String;)V",
-                &[JValue::Object(&j_type), JValue::Object(&j_payload)],
-            )?;
-            Ok(())
-        });
-
-        if let Err(err) = res {
-            let _ = env.exception_clear();
-            log::error!("JNI callback error on {}: {err}", event.event_type);
-        }
-    }
+    while queue
+        .run_drain_round(DEFAULT_BULK_ROUND_BUDGET, |_lane, event| {
+            dispatch_event_to_jvm(&runtime, &mut env, &event);
+        })
+        .is_some()
+    {}
 }
 
 #[cfg(test)]
