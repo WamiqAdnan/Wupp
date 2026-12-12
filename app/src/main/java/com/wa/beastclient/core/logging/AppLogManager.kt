@@ -513,12 +513,15 @@ object AppLogManager {
             val waits = o.optLong("backpressureWaits", 0L)
             val preemptions = o.optLong("criticalPreemptions", 0L)
             val bulkYields = o.optLong("bulkBudgetYields", 0L)
+            val jniBatches = o.optLong("jniBatchesSent", 0L)
+            val jniEvents = o.optLong("jniEventsSent", 0L)
             val critLen = o.optInt("criticalLen", 0)
             val normLen = o.optInt("normalLen", 0)
             val mergeLen = o.optInt("mergeLen", 0)
             val bulkLen = o.optInt("bulkLen", 0)
             "Rust event lanes: dropped=$dropped (crit=$critDrop, norm=$normDrop, mergeEvict=$mergeEvict, bulk=$bulkDrop), " +
                 "backpressureWaits=$waits, mergeCoalesced=$coalesced, preemptions=$preemptions, bulkYields=$bulkYields, " +
+                "jniBatches=$jniBatches, jniEvents=$jniEvents, " +
                 "depth=[crit=$critLen, norm=$normLen, merge=$mergeLen, bulk=$bulkLen]"
         }.getOrNull()
     }

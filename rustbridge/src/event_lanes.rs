@@ -31,6 +31,59 @@ use tokio::sync::Semaphore;
 /// check higher-priority lanes (`Critical`, `Normal`, `Merge`) — Part A2.3.
 pub const DEFAULT_BULK_ROUND_BUDGET: Duration = Duration::from_millis(8);
 
+/// Maximum events carried in a single JNI JSON-array crossing (Part A2.4).
+pub const DEFAULT_MAX_BATCH_EVENTS: usize = 64;
+
+/// Maximum coalesce wait for a partial Normal/Merge/Bulk batch (~1 frame at 60 Hz, Part A2.4).
+pub const DEFAULT_BATCH_WINDOW: Duration = Duration::from_millis(16);
+
+/// Short coalesce wait for a partial Critical message/receipt burst so single live texts stay snappy
+/// while rapid bursts still batch cleanly.
+pub const CRITICAL_BATCH_WINDOW: Duration = Duration::from_millis(4);
+
+/// Soft byte ceiling per JNI batch so huge `HISTORY_SYNC_BATCH` payloads never stack into multi-MB strings.
+pub const DEFAULT_MAX_BATCH_BYTES: usize = 512 * 1024;
+
+/// Configuration for [`EventLaneQueue::run_batched_drain_round`] (Part A2.4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BatchConfig {
+    pub max_events: usize,
+    pub max_bytes: usize,
+    pub batch_window: Duration,
+    pub critical_window: Duration,
+    pub bulk_budget: Duration,
+}
+
+impl Default for BatchConfig {
+    fn default() -> Self {
+        Self {
+            max_events: DEFAULT_MAX_BATCH_EVENTS,
+            max_bytes: DEFAULT_MAX_BATCH_BYTES,
+            batch_window: DEFAULT_BATCH_WINDOW,
+            critical_window: CRITICAL_BATCH_WINDOW,
+            bulk_budget: DEFAULT_BULK_ROUND_BUDGET,
+        }
+    }
+}
+
+/// Calls and pairing/connection lifecycle events flush immediately with zero batching wait.
+pub fn is_immediate_flush_event(event_type: &str) -> bool {
+    matches!(
+        event_type,
+        "CALL_INCOMING"
+            | "CALL_STATE_UPDATE"
+            | "CALL_VIDEO_STATE"
+            | "CALL_KEYFRAME_NEEDED"
+            | "CALL_TERMINATED"
+            | "CALL_ACCEPTED_ELSEWHERE"
+            | "CALL_NETWORK"
+            | "ENGINE_READY"
+            | "CONNECTION_STATE"
+            | "QR"
+            | "PAIR_CODE"
+    )
+}
+
 /// Priority lane for a Rust -> JVM bridge event.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EventLane {
@@ -219,7 +272,7 @@ pub enum EnqueueOutcome {
     },
 }
 
-/// Snapshot of queue depths, drop/coalesce counters, backpressure waits, and drain stats.
+/// Snapshot of queue depths, drop/coalesce counters, backpressure waits, drain stats, and JNI batching.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct LaneMetricsSnapshot {
     pub critical_len: usize,
@@ -234,6 +287,8 @@ pub struct LaneMetricsSnapshot {
     pub backpressure_waits: u64,
     pub critical_preemptions: u64,
     pub bulk_budget_yields: u64,
+    pub jni_batches_sent: u64,
+    pub jni_events_sent: u64,
 }
 
 impl LaneMetricsSnapshot {
@@ -242,13 +297,15 @@ impl LaneMetricsSnapshot {
     }
 }
 
-/// Summary of one priority drain round executed by [`EventLaneQueue::run_drain_round`].
+/// Summary of one priority drain round executed by [`EventLaneQueue::run_drain_round`] or
+/// [`EventLaneQueue::run_batched_drain_round`].
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct DrainRoundStats {
     pub critical_drained: usize,
     pub normal_drained: usize,
     pub merge_drained: usize,
     pub bulk_drained: usize,
+    pub batches_delivered: usize,
     pub preempted_by_critical: bool,
     pub bulk_budget_hit: bool,
 }
@@ -351,6 +408,8 @@ pub struct EventLaneQueue {
     backpressure_waits: AtomicU64,
     critical_preemptions: AtomicU64,
     bulk_budget_yields: AtomicU64,
+    jni_batches_sent: AtomicU64,
+    jni_events_sent: AtomicU64,
     state: Mutex<LaneState>,
     not_empty: Condvar,
 }
@@ -372,6 +431,8 @@ impl EventLaneQueue {
             backpressure_waits: AtomicU64::new(0),
             critical_preemptions: AtomicU64::new(0),
             bulk_budget_yields: AtomicU64::new(0),
+            jni_batches_sent: AtomicU64::new(0),
+            jni_events_sent: AtomicU64::new(0),
             state: Mutex::new(LaneState::new(safe_caps)),
             not_empty: Condvar::new(),
         }
@@ -625,6 +686,34 @@ impl EventLaneQueue {
         }
     }
 
+    fn wait_for_more_up_to(&self, timeout: Duration) -> bool {
+        if timeout.is_zero() {
+            return false;
+        }
+        let deadline = Instant::now() + timeout;
+        let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        loop {
+            if !guard.is_all_empty() {
+                return true;
+            }
+            if guard.closed {
+                return false;
+            }
+            let now = Instant::now();
+            if now >= deadline {
+                return false;
+            }
+            let (next_guard, wait_res) = self
+                .not_empty
+                .wait_timeout(guard, deadline.saturating_duration_since(now))
+                .unwrap_or_else(|e| e.into_inner());
+            guard = next_guard;
+            if wait_res.timed_out() {
+                return !guard.is_all_empty();
+            }
+        }
+    }
+
     fn lane_len(&self, lane: EventLane) -> usize {
         let guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
         match lane {
@@ -650,6 +739,361 @@ impl EventLaneQueue {
         popped
     }
 
+    /// Blocks until at least one event is pending, then drains in strict priority order
+    /// (`Critical` -> `Normal` -> `Merge` -> `Bulk` <= 8 ms) while grouping up to `cfg.max_events`
+    /// (64) or `cfg.batch_window` (~16 ms) of events into a single JNI crossing (Part A2.4).
+    ///
+    /// Calls and pairing/connection events (`is_immediate_flush_event`) flush immediately with
+    /// zero coalesce wait. Any `Critical` event arriving mid-batch preempts immediately.
+    /// Returns `None` once the queue is closed and completely drained.
+    pub fn run_batched_drain_round<F>(
+        &self,
+        cfg: BatchConfig,
+        mut deliver_batch: F,
+    ) -> Option<DrainRoundStats>
+    where
+        F: FnMut(&[QueuedEvent]),
+    {
+        if !self.wait_until_non_empty() {
+            return None;
+        }
+
+        let max_events = cfg.max_events.max(1);
+        let max_bytes = cfg.max_bytes.max(1024);
+        let mut stats = DrainRoundStats::default();
+        let mut batch: Vec<QueuedEvent> = Vec::with_capacity(max_events.min(64));
+        let mut batch_bytes = 0usize;
+        let mut batch_started: Option<Instant> = None;
+        let mut has_critical_in_batch = false;
+        let mut has_immediate = false;
+
+        let flush = |batch: &mut Vec<QueuedEvent>,
+                     batch_bytes: &mut usize,
+                     batch_started: &mut Option<Instant>,
+                     has_critical_in_batch: &mut bool,
+                     has_immediate: &mut bool,
+                     stats: &mut DrainRoundStats,
+                     deliver_batch: &mut F| {
+            if batch.is_empty() {
+                return;
+            }
+            self.jni_batches_sent.fetch_add(1, Ordering::Relaxed);
+            self.jni_events_sent
+                .fetch_add(batch.len() as u64, Ordering::Relaxed);
+            stats.batches_delivered += 1;
+            deliver_batch(batch.as_slice());
+            batch.clear();
+            *batch_bytes = 0;
+            *batch_started = None;
+            *has_critical_in_batch = false;
+            *has_immediate = false;
+        };
+
+        let push_item = |lane: EventLane,
+                         ev: QueuedEvent,
+                         batch: &mut Vec<QueuedEvent>,
+                         batch_bytes: &mut usize,
+                         batch_started: &mut Option<Instant>,
+                         has_critical_in_batch: &mut bool,
+                         has_immediate: &mut bool,
+                         stats: &mut DrainRoundStats,
+                         deliver_batch: &mut F| {
+            let item_bytes = ev.event_type.len() + ev.payload_json.len() + 16;
+            if !batch.is_empty() && *batch_bytes + item_bytes > max_bytes {
+                flush(
+                    batch,
+                    batch_bytes,
+                    batch_started,
+                    has_critical_in_batch,
+                    has_immediate,
+                    stats,
+                    deliver_batch,
+                );
+            }
+            if batch_started.is_none() {
+                *batch_started = Some(Instant::now());
+            }
+            *batch_bytes += item_bytes;
+            if lane == EventLane::Critical {
+                *has_critical_in_batch = true;
+                if is_immediate_flush_event(ev.event_type.as_ref()) {
+                    *has_immediate = true;
+                }
+            }
+            batch.push(ev);
+            if batch.len() >= max_events || *batch_bytes >= max_bytes {
+                flush(
+                    batch,
+                    batch_bytes,
+                    batch_started,
+                    has_critical_in_batch,
+                    has_immediate,
+                    stats,
+                    deliver_batch,
+                );
+            }
+        };
+
+        // 1. Always empty Critical first.
+        while let Some(ev) = self.pop_from_lane(EventLane::Critical) {
+            stats.critical_drained += 1;
+            push_item(
+                EventLane::Critical,
+                ev,
+                &mut batch,
+                &mut batch_bytes,
+                &mut batch_started,
+                &mut has_critical_in_batch,
+                &mut has_immediate,
+                &mut stats,
+                &mut deliver_batch,
+            );
+        }
+        if has_immediate {
+            flush(
+                &mut batch,
+                &mut batch_bytes,
+                &mut batch_started,
+                &mut has_critical_in_batch,
+                &mut has_immediate,
+                &mut stats,
+                &mut deliver_batch,
+            );
+            return Some(stats);
+        }
+
+        // 2. Drain Normal snapshot; preempt immediately on Critical.
+        let normal_budget = self.lane_len(EventLane::Normal);
+        for _ in 0..normal_budget {
+            if self.has_critical() {
+                flush(
+                    &mut batch,
+                    &mut batch_bytes,
+                    &mut batch_started,
+                    &mut has_critical_in_batch,
+                    &mut has_immediate,
+                    &mut stats,
+                    &mut deliver_batch,
+                );
+                stats.preempted_by_critical = true;
+                self.critical_preemptions.fetch_add(1, Ordering::Relaxed);
+                return Some(stats);
+            }
+            let Some(ev) = self.pop_from_lane(EventLane::Normal) else {
+                break;
+            };
+            stats.normal_drained += 1;
+            push_item(
+                EventLane::Normal,
+                ev,
+                &mut batch,
+                &mut batch_bytes,
+                &mut batch_started,
+                &mut has_critical_in_batch,
+                &mut has_immediate,
+                &mut stats,
+                &mut deliver_batch,
+            );
+        }
+
+        // 3. Drain one Merge tick; preempt immediately on Critical.
+        let merge_budget = self.lane_len(EventLane::Merge);
+        for _ in 0..merge_budget {
+            if self.has_critical() {
+                flush(
+                    &mut batch,
+                    &mut batch_bytes,
+                    &mut batch_started,
+                    &mut has_critical_in_batch,
+                    &mut has_immediate,
+                    &mut stats,
+                    &mut deliver_batch,
+                );
+                stats.preempted_by_critical = true;
+                self.critical_preemptions.fetch_add(1, Ordering::Relaxed);
+                return Some(stats);
+            }
+            let Some(ev) = self.pop_from_lane(EventLane::Merge) else {
+                break;
+            };
+            stats.merge_drained += 1;
+            push_item(
+                EventLane::Merge,
+                ev,
+                &mut batch,
+                &mut batch_bytes,
+                &mut batch_started,
+                &mut has_critical_in_batch,
+                &mut has_immediate,
+                &mut stats,
+                &mut deliver_batch,
+            );
+        }
+
+        // Keep live Critical items from being held behind large Bulk sync payloads.
+        if has_critical_in_batch && self.lane_len(EventLane::Bulk) > 0 {
+            flush(
+                &mut batch,
+                &mut batch_bytes,
+                &mut batch_started,
+                &mut has_critical_in_batch,
+                &mut has_immediate,
+                &mut stats,
+                &mut deliver_batch,
+            );
+        }
+
+        // 4. Drain Bulk up to `cfg.bulk_budget` (~8 ms); preempt immediately on Critical.
+        let bulk_start = Instant::now();
+        loop {
+            if self.has_critical() {
+                flush(
+                    &mut batch,
+                    &mut batch_bytes,
+                    &mut batch_started,
+                    &mut has_critical_in_batch,
+                    &mut has_immediate,
+                    &mut stats,
+                    &mut deliver_batch,
+                );
+                stats.preempted_by_critical = true;
+                self.critical_preemptions.fetch_add(1, Ordering::Relaxed);
+                return Some(stats);
+            }
+            if stats.bulk_drained > 0 && bulk_start.elapsed() >= cfg.bulk_budget {
+                flush(
+                    &mut batch,
+                    &mut batch_bytes,
+                    &mut batch_started,
+                    &mut has_critical_in_batch,
+                    &mut has_immediate,
+                    &mut stats,
+                    &mut deliver_batch,
+                );
+                stats.bulk_budget_hit = true;
+                self.bulk_budget_yields.fetch_add(1, Ordering::Relaxed);
+                return Some(stats);
+            }
+            let Some(ev) = self.pop_from_lane(EventLane::Bulk) else {
+                break;
+            };
+            stats.bulk_drained += 1;
+            push_item(
+                EventLane::Bulk,
+                ev,
+                &mut batch,
+                &mut batch_bytes,
+                &mut batch_started,
+                &mut has_critical_in_batch,
+                &mut has_immediate,
+                &mut stats,
+                &mut deliver_batch,
+            );
+
+            if self.has_critical() {
+                flush(
+                    &mut batch,
+                    &mut batch_bytes,
+                    &mut batch_started,
+                    &mut has_critical_in_batch,
+                    &mut has_immediate,
+                    &mut stats,
+                    &mut deliver_batch,
+                );
+                stats.preempted_by_critical = true;
+                self.critical_preemptions.fetch_add(1, Ordering::Relaxed);
+                return Some(stats);
+            }
+            if bulk_start.elapsed() >= cfg.bulk_budget {
+                flush(
+                    &mut batch,
+                    &mut batch_bytes,
+                    &mut batch_started,
+                    &mut has_critical_in_batch,
+                    &mut has_immediate,
+                    &mut stats,
+                    &mut deliver_batch,
+                );
+                stats.bulk_budget_hit = true;
+                self.bulk_budget_yields.fetch_add(1, Ordering::Relaxed);
+                return Some(stats);
+            }
+        }
+
+        // 5. Coalesce trickle bursts up to `batch_window` (~16 ms, or `critical_window` for Critical)
+        //    so rapid event streams ride together in one JNI call instead of crossing 1-by-1.
+        while !batch.is_empty()
+            && batch.len() < max_events
+            && batch_bytes < max_bytes
+            && !has_immediate
+        {
+            let window = if has_critical_in_batch {
+                cfg.critical_window
+            } else {
+                cfg.batch_window
+            };
+            let Some(started) = batch_started else {
+                break;
+            };
+            let remaining = window.saturating_sub(started.elapsed());
+            if remaining.is_zero() || !self.wait_for_more_up_to(remaining) {
+                break;
+            }
+
+            // If a Critical event arrived while coalescing a lower-priority batch, flush now
+            // so the next round handles Critical with zero extra delay.
+            if !has_critical_in_batch && self.has_critical() {
+                flush(
+                    &mut batch,
+                    &mut batch_bytes,
+                    &mut batch_started,
+                    &mut has_critical_in_batch,
+                    &mut has_immediate,
+                    &mut stats,
+                    &mut deliver_batch,
+                );
+                stats.preempted_by_critical = true;
+                self.critical_preemptions.fetch_add(1, Ordering::Relaxed);
+                return Some(stats);
+            }
+
+            // Pull newly arrived items in priority order into the current batch.
+            while batch.len() < max_events && batch_bytes < max_bytes && !has_immediate {
+                let Some((lane, ev)) = self.try_recv() else {
+                    break;
+                };
+                match lane {
+                    EventLane::Critical => stats.critical_drained += 1,
+                    EventLane::Normal => stats.normal_drained += 1,
+                    EventLane::Merge => stats.merge_drained += 1,
+                    EventLane::Bulk => stats.bulk_drained += 1,
+                }
+                push_item(
+                    lane,
+                    ev,
+                    &mut batch,
+                    &mut batch_bytes,
+                    &mut batch_started,
+                    &mut has_critical_in_batch,
+                    &mut has_immediate,
+                    &mut stats,
+                    &mut deliver_batch,
+                );
+            }
+        }
+
+        flush(
+            &mut batch,
+            &mut batch_bytes,
+            &mut batch_started,
+            &mut has_critical_in_batch,
+            &mut has_immediate,
+            &mut stats,
+            &mut deliver_batch,
+        );
+        Some(stats)
+    }
+
     /// Blocks until at least one event is pending in any lane, then runs one priority drain round
     /// (Part A2.3):
     ///
@@ -661,6 +1105,7 @@ impl EventLaneQueue {
     ///    receives an item so live messages never wait behind background sync.
     ///
     /// Returns `None` once the queue is closed and all lanes are empty.
+    #[allow(dead_code)]
     pub fn run_drain_round<F>(
         &self,
         bulk_budget: Duration,
@@ -824,8 +1269,61 @@ impl EventLaneQueue {
             backpressure_waits: self.backpressure_waits.load(Ordering::Relaxed),
             critical_preemptions: self.critical_preemptions.load(Ordering::Relaxed),
             bulk_budget_yields: self.bulk_budget_yields.load(Ordering::Relaxed),
+            jni_batches_sent: self.jni_batches_sent.load(Ordering::Relaxed),
+            jni_events_sent: self.jni_events_sent.load(Ordering::Relaxed),
         }
     }
+}
+
+fn push_json_escaped(out: &mut String, s: &str) {
+    out.push('"');
+    for ch in s.chars() {
+        match ch {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) < 0x20 => {
+                use std::fmt::Write;
+                let _ = write!(out, "\\u{:04x}", c as u32);
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+}
+
+/// Encodes a slice of queued events into a single JSON array (`[{"t":"...","p":...},...]`)
+/// without re-parsing each event's already-serialized JSON payload (Part A2.4).
+pub fn encode_event_batch_json(events: &[QueuedEvent]) -> String {
+    if events.is_empty() {
+        return "[]".to_string();
+    }
+    let estimated_bytes: usize = 2
+        + events
+            .iter()
+            .map(|e| e.event_type.len() + e.payload_json.len().max(2) + 16)
+            .sum::<usize>();
+    let mut out = String::with_capacity(estimated_bytes);
+    out.push('[');
+    for (idx, ev) in events.iter().enumerate() {
+        if idx > 0 {
+            out.push(',');
+        }
+        out.push_str("{\"t\":");
+        push_json_escaped(&mut out, ev.event_type.as_ref());
+        out.push_str(",\"p\":");
+        let payload = ev.payload_json.trim();
+        if payload.is_empty() {
+            out.push_str("{}");
+        } else {
+            out.push_str(payload);
+        }
+        out.push('}');
+    }
+    out.push(']');
+    out
 }
 
 #[cfg(test)]
@@ -1531,5 +2029,308 @@ mod tests {
         let snap = q.metrics_snapshot();
         assert_eq!(snap.total_dropped(), 0);
         assert!(snap.critical_preemptions > 0 || snap.bulk_budget_yields > 0);
+    }
+
+    #[test]
+    fn encode_event_batch_json_produces_valid_json_array_for_mixed_payloads() {
+        assert_eq!(encode_event_batch_json(&[]), "[]");
+
+        let events = vec![
+            QueuedEvent {
+                event_type: Cow::Borrowed("MESSAGE_UPSERT"),
+                payload_json: r#"{"id":"m1","text":"hi \"quoted\" {braces} \\ slash مرحبا 🎉"}"#
+                    .into(),
+            },
+            QueuedEvent {
+                event_type: Cow::Borrowed("HISTORY_SYNC_BATCH"),
+                payload_json: r#"{"items":[1,2,{"nested":"[ok]"}]}"#.into(),
+            },
+            QueuedEvent {
+                event_type: Cow::Borrowed("EMPTY_PAYLOAD"),
+                payload_json: "   ".into(),
+            },
+        ];
+
+        let encoded = encode_event_batch_json(&events);
+        let parsed: serde_json::Value =
+            serde_json::from_str(&encoded).expect("batch JSON must parse cleanly");
+        let arr = parsed.as_array().expect("root must be a JSON array");
+        assert_eq!(arr.len(), 3);
+        assert_eq!(arr[0]["t"], "MESSAGE_UPSERT");
+        assert_eq!(arr[0]["p"]["id"], "m1");
+        assert_eq!(
+            arr[0]["p"]["text"],
+            "hi \"quoted\" {braces} \\ slash مرحبا 🎉"
+        );
+        assert_eq!(arr[1]["t"], "HISTORY_SYNC_BATCH");
+        assert_eq!(arr[1]["p"]["items"][2]["nested"], "[ok]");
+        assert_eq!(arr[2]["t"], "EMPTY_PAYLOAD");
+        assert_eq!(arr[2]["p"], serde_json::json!({}));
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn batched_replay_cuts_jni_crossings_by_over_10x_with_zero_drops() {
+        let q = Arc::new(EventLaneQueue::new(LaneCapacities::default()));
+
+        // Replay 1,000 events across Critical, Normal, and Bulk lanes.
+        for i in 0..200 {
+            q.send(
+                EventLane::Critical,
+                Cow::Borrowed("MESSAGE_UPSERT"),
+                format!(r#"{{"id":"c_{i}"}}"#),
+                None,
+            )
+            .await;
+        }
+        for i in 0..200 {
+            q.send(
+                EventLane::Normal,
+                Cow::Borrowed("CHAT_META_UPDATE"),
+                format!(r#"{{"id":"n_{i}"}}"#),
+                None,
+            )
+            .await;
+        }
+        for i in 0..600 {
+            q.send(
+                EventLane::Bulk,
+                Cow::Borrowed("HISTORY_SYNC_BATCH"),
+                format!(r#"{{"id":"b_{i}"}}"#),
+                None,
+            )
+            .await;
+        }
+        q.close();
+
+        let mut jni_calls = 0usize;
+        let mut delivered_events = 0usize;
+        let mut max_batch_seen = 0usize;
+
+        while q
+            .run_batched_drain_round(BatchConfig::default(), |batch| {
+                jni_calls += 1;
+                delivered_events += batch.len();
+                max_batch_seen = max_batch_seen.max(batch.len());
+                let json = encode_event_batch_json(batch);
+                let parsed: serde_json::Value =
+                    serde_json::from_str(&json).expect("encoded replay batch must be valid JSON");
+                assert_eq!(parsed.as_array().unwrap().len(), batch.len());
+            })
+            .is_some()
+        {}
+
+        assert_eq!(delivered_events, 1_000, "replay must lose 0 events");
+        assert!(
+            max_batch_seen <= DEFAULT_MAX_BATCH_EVENTS,
+            "batch size exceeded 64-event cap: {max_batch_seen}"
+        );
+        assert!(
+            jni_calls * 10 <= delivered_events,
+            "expected >= 10x reduction in JNI crossings (events={delivered_events}, jni_calls={jni_calls})"
+        );
+        let snap = q.metrics_snapshot();
+        assert_eq!(snap.total_dropped(), 0);
+        assert_eq!(snap.jni_batches_sent as usize, jni_calls);
+        assert_eq!(snap.jni_events_sent as usize, delivered_events);
+    }
+
+    #[test]
+    fn batched_drain_respects_64_event_and_byte_caps() {
+        let q = EventLaneQueue::new(LaneCapacities::default());
+        for i in 0..130 {
+            q.try_enqueue(
+                EventLane::Normal,
+                Cow::Borrowed("CHAT_META_UPDATE"),
+                format!(r#"{{"i":{i}}}"#),
+                None,
+            );
+        }
+        q.close();
+
+        let mut sizes = Vec::new();
+        while q
+            .run_batched_drain_round(BatchConfig::default(), |batch| {
+                sizes.push(batch.len());
+            })
+            .is_some()
+        {}
+        assert_eq!(sizes, vec![64, 64, 2]);
+
+        // Verify byte cap splits large payloads before stacking multi-MB strings.
+        let q_bytes = EventLaneQueue::new(LaneCapacities::default());
+        let big_payload = format!(r#"{{"blob":"{}"}}"#, "x".repeat(600));
+        for _ in 0..5 {
+            q_bytes.try_enqueue(
+                EventLane::Bulk,
+                Cow::Borrowed("HISTORY_SYNC_BATCH"),
+                big_payload.clone(),
+                None,
+            );
+        }
+        q_bytes.close();
+
+        let cfg = BatchConfig {
+            max_events: 64,
+            max_bytes: 1_500,
+            batch_window: Duration::from_millis(0),
+            critical_window: Duration::from_millis(0),
+            bulk_budget: Duration::from_secs(1),
+        };
+        let mut byte_batch_sizes = Vec::new();
+        while q_bytes
+            .run_batched_drain_round(cfg, |batch| {
+                byte_batch_sizes.push(batch.len());
+            })
+            .is_some()
+        {}
+        assert_eq!(byte_batch_sizes.iter().sum::<usize>(), 5);
+        assert!(
+            byte_batch_sizes.iter().all(|&n| n <= 2),
+            "expected byte cap to split into batches of <= 2, got {byte_batch_sizes:?}"
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn batched_drain_coalesces_trickle_within_16ms_window() {
+        let q = Arc::new(EventLaneQueue::new(LaneCapacities::default()));
+        let q_prod = Arc::clone(&q);
+
+        // Trickle 8 Normal events spaced ~1 ms apart (< 16 ms window).
+        let producer = tokio::spawn(async move {
+            for i in 0..8 {
+                q_prod
+                    .send(
+                        EventLane::Normal,
+                        Cow::Borrowed("CHAT_META_UPDATE"),
+                        format!(r#"{{"i":{i}}}"#),
+                        None,
+                    )
+                    .await;
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+            q_prod.close();
+        });
+
+        let q_pump = Arc::clone(&q);
+        let (batches, total) = thread::spawn(move || {
+            let mut batches = 0usize;
+            let mut total = 0usize;
+            while q_pump
+                .run_batched_drain_round(BatchConfig::default(), |batch| {
+                    batches += 1;
+                    total += batch.len();
+                })
+                .is_some()
+            {}
+            (batches, total)
+        })
+        .join()
+        .unwrap();
+
+        producer.await.unwrap();
+        assert_eq!(total, 8);
+        assert!(
+            batches < total,
+            "expected 16 ms coalesce window to combine trickle events (batches={batches}, total={total})"
+        );
+    }
+
+    #[test]
+    fn immediate_call_event_flushes_without_waiting_16ms() {
+        let q = EventLaneQueue::new(LaneCapacities::default());
+        q.try_enqueue(
+            EventLane::Critical,
+            Cow::Borrowed("CALL_INCOMING"),
+            r#"{"callId":"ring-1"}"#.into(),
+            None,
+        );
+
+        let cfg = BatchConfig {
+            max_events: 64,
+            max_bytes: DEFAULT_MAX_BATCH_BYTES,
+            batch_window: Duration::from_millis(200),
+            critical_window: Duration::from_millis(200),
+            bulk_budget: DEFAULT_BULK_ROUND_BUDGET,
+        };
+        let started = Instant::now();
+        let mut seen = Vec::new();
+        let stats = q
+            .run_batched_drain_round(cfg, |batch| {
+                for ev in batch {
+                    seen.push(ev.event_type.to_string());
+                }
+            })
+            .unwrap();
+        let elapsed = started.elapsed();
+
+        assert_eq!(seen, vec!["CALL_INCOMING"]);
+        assert_eq!(stats.batches_delivered, 1);
+        assert!(
+            elapsed < Duration::from_millis(50),
+            "CALL_INCOMING waited {:?} instead of flushing immediately",
+            elapsed
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn critical_arrival_preempts_bulk_coalesce_wait_immediately() {
+        let q = Arc::new(EventLaneQueue::new(LaneCapacities::default()));
+        q.send(
+            EventLane::Bulk,
+            Cow::Borrowed("HISTORY_SYNC_BATCH"),
+            r#"{"chunk":1}"#.into(),
+            None,
+        )
+        .await;
+
+        let (crit_tx, crit_rx) = std::sync::mpsc::channel::<Instant>();
+        let q_pump = Arc::clone(&q);
+        let cfg = BatchConfig {
+            max_events: 64,
+            max_bytes: DEFAULT_MAX_BATCH_BYTES,
+            // Long window makes it obvious if Critical failed to wake and preempt the wait.
+            batch_window: Duration::from_millis(300),
+            critical_window: Duration::from_millis(2),
+            bulk_budget: DEFAULT_BULK_ROUND_BUDGET,
+        };
+        let pump = thread::spawn(move || {
+            while q_pump
+                .run_batched_drain_round(cfg, |batch| {
+                    for ev in batch {
+                        if ev.event_type == "MESSAGE_UPSERT" {
+                            let _ = crit_tx.send(Instant::now());
+                        }
+                    }
+                })
+                .is_some()
+            {}
+        });
+
+        // Give the pump a moment to enter the Bulk coalesce wait, then send a Critical message.
+        tokio::time::sleep(Duration::from_millis(15)).await;
+        let sent_at = Instant::now();
+        q.send(
+            EventLane::Critical,
+            Cow::Borrowed("MESSAGE_UPSERT"),
+            r#"{"id":"urgent"}"#.into(),
+            None,
+        )
+        .await;
+
+        let delivered_at = crit_rx
+            .recv_timeout(Duration::from_secs(2))
+            .expect("Critical message must preempt Bulk coalesce wait");
+        let latency = delivered_at.saturating_duration_since(sent_at);
+
+        q.close();
+        pump.join().unwrap();
+
+        assert!(
+            latency < Duration::from_millis(100),
+            "Critical message waited {:?} behind Bulk coalesce window",
+            latency
+        );
+        assert!(q.metrics_snapshot().critical_preemptions >= 1);
     }
 }

@@ -25,6 +25,8 @@ class RustEventLaneStatsFormatTest {
               "backpressureWaits": 7,
               "criticalPreemptions": 3,
               "bulkBudgetYields": 5,
+              "jniBatchesSent": 16,
+              "jniEventsSent": 1000,
               "criticalLen": 1,
               "normalLen": 2,
               "mergeLen": 3,
@@ -35,6 +37,7 @@ class RustEventLaneStatsFormatTest {
         assertEquals(
             "Rust event lanes: dropped=0 (crit=0, norm=0, mergeEvict=0, bulk=0), " +
                 "backpressureWaits=7, mergeCoalesced=42, preemptions=3, bulkYields=5, " +
+                "jniBatches=16, jniEvents=1000, " +
                 "depth=[crit=1, norm=2, merge=3, bulk=4]",
             AppLogManager.formatRustEventLaneStatsLine(json)
         )

@@ -31,7 +31,10 @@ object Whatsbridge {
 
     @JvmStatic
     fun initClient(filesDir: String, callback: NativeBridgeCallback) =
-        nativeInitClient(filesDir, callback)
+        nativeInitClient(
+            filesDir,
+            callback as? NativeBridgeCallbackAdapter ?: NativeBridgeCallbackAdapter(callback)
+        )
 
     /**
      * Executes an HTTPS/HTTP request using Android's native Conscrypt/BoringSSL TLS stack.

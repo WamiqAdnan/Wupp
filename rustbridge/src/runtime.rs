@@ -12,8 +12,8 @@ use whatsapp_rust::client::Client;
 use whatsapp_rust_sqlite_storage::SharedSqlite;
 
 use crate::event_lanes::{
-    lane_for_event, EnqueueOutcome, EventLane, EventLaneQueue, LaneCapacities, LaneMetricsSnapshot,
-    QueuedEvent, DEFAULT_BULK_ROUND_BUDGET,
+    encode_event_batch_json, lane_for_event, BatchConfig, EnqueueOutcome, EventLane,
+    EventLaneQueue, LaneCapacities, LaneMetricsSnapshot, QueuedEvent,
 };
 use crate::voip::VoipRegistry;
 
@@ -538,7 +538,7 @@ impl BridgeRuntime {
         self.event_queue.metrics_snapshot()
     }
 
-    /// JSON string of current Rust event lane diagnostics for JNI / AppLogManager (A2.2 & A2.3).
+    /// JSON string of current Rust event lane diagnostics for JNI / AppLogManager (A2.2–A2.4).
     pub fn event_lane_stats_json(&self) -> String {
         let m = self.event_lane_metrics();
         serde_json::json!({
@@ -551,6 +551,8 @@ impl BridgeRuntime {
             "backpressureWaits": m.backpressure_waits,
             "criticalPreemptions": m.critical_preemptions,
             "bulkBudgetYields": m.bulk_budget_yields,
+            "jniBatchesSent": m.jni_batches_sent,
+            "jniEventsSent": m.jni_events_sent,
             "criticalLen": m.critical_len,
             "normalLen": m.normal_len,
             "mergeLen": m.merge_len,
@@ -770,6 +772,53 @@ fn dispatch_event_to_jvm(runtime: &BridgeRuntime, env: &mut jni::JNIEnv<'_>, eve
     }
 }
 
+fn dispatch_batch_to_jvm(
+    runtime: &BridgeRuntime,
+    env: &mut jni::JNIEnv<'_>,
+    batch: &[QueuedEvent],
+) {
+    if batch.is_empty() {
+        return;
+    }
+    if batch.len() == 1 {
+        dispatch_event_to_jvm(runtime, env, &batch[0]);
+        return;
+    }
+
+    let cb_opt = runtime
+        .callback
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone();
+    let Some(cb_ref) = cb_opt else {
+        return;
+    };
+
+    let batch_json = encode_event_batch_json(batch);
+    let res: jni::errors::Result<()> = env.with_local_frame(16, |env| {
+        let j_batch = env.new_string(&batch_json)?;
+        let obj: &JObject = cb_ref.as_obj();
+        env.call_method(
+            obj,
+            "onJsonEventBatch",
+            "(Ljava/lang/String;)V",
+            &[JValue::Object(&j_batch)],
+        )?;
+        Ok(())
+    });
+
+    if let Err(err) = res {
+        let _ = env.exception_clear();
+        log::error!(
+            "JNI batch callback error ({} events): {err}; falling back to single dispatch",
+            batch.len()
+        );
+        for ev in batch {
+            dispatch_event_to_jvm(runtime, env, ev);
+        }
+    }
+}
+
 fn pump_events(runtime: Arc<BridgeRuntime>, queue: Arc<EventLaneQueue>) {
     let mut env = match runtime.jvm.attach_current_thread_permanently() {
         Ok(env) => env,
@@ -779,9 +828,10 @@ fn pump_events(runtime: Arc<BridgeRuntime>, queue: Arc<EventLaneQueue>) {
         }
     };
 
+    let batch_cfg = BatchConfig::default();
     while queue
-        .run_drain_round(DEFAULT_BULK_ROUND_BUDGET, |_lane, event| {
-            dispatch_event_to_jvm(&runtime, &mut env, &event);
+        .run_batched_drain_round(batch_cfg, |batch| {
+            dispatch_batch_to_jvm(&runtime, &mut env, batch);
         })
         .is_some()
     {}
