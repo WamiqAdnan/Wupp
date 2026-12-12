@@ -195,7 +195,7 @@ dependencies {
     implementation("androidx.core:core-ktx:1.19.1")
     implementation("androidx.graphics:graphics-shapes:1.1.0")
     implementation("androidx.emoji2:emoji2-emojipicker:1.7.0")
-    implementation("androidx.biometric:biometric:1.1.0")
+    implementation("androidx.biometric:biometric:1.4.0")
     implementation("androidx.activity:activity-compose:1.13.0")
     // Back gestures go through Navigation Event. 1.2.0 ignores a back swipe's events once the
     // screen it started on is gone; 1.1.x crashed with "This input is not added to any dispatcher".
