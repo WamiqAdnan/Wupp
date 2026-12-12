@@ -7,6 +7,7 @@
 - Heavy sync bursts now pause briefly instead of dropping messages or updates.
 - Live messages jump ahead of background sync right away instead of waiting for big sync batches to finish.
 - Engine updates now travel to the app in grouped batches instead of one by one, cutting overhead during busy chats and syncs.
+- Background sync queues are now capped in memory so long history syncs keep RAM usage steady while calls and live messages stay fast.
 
 ### 🐛 Fixes
 - Wupp no longer crashes when you swipe back while a screen is closing.

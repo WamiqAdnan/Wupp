@@ -345,6 +345,12 @@ object AppLogManager {
                 if (!laneStatsLine.isNullOrBlank()) {
                     appendLine(laneStatsLine)
                 }
+                val kotlinLaneLine = runCatching {
+                    com.wa.beastclient.core.service.WaRealtimeService.kotlinEventLaneDiagnosticsLine()
+                }.getOrNull()
+                if (!kotlinLaneLine.isNullOrBlank()) {
+                    appendLine(kotlinLaneLine)
+                }
                 if (crashFile.exists() && crashFile.length() > 0L) {
                     appendLine()
                     appendLine("--- Latest Crash Report ---")

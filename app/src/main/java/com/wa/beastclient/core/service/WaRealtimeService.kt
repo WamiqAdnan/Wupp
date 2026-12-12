@@ -189,13 +189,6 @@ internal fun resolveEngineReadyBridgeStatus(
     )
 }
 
-internal enum class RealtimeEventRoute {
-    CALL,
-    SYNC,
-    MEDIA,
-    REALTIME
-}
-
 /** What the WhatsApp link needs when the phone's default network becomes available. */
 internal enum class NetworkReaction {
     /** Nothing: the link is fine, or a reaction ran moments ago. */
@@ -262,27 +255,9 @@ internal class GatedEventBuffer<T> {
     }
 }
 
-/** Routes heavy background sync & alias maintenance off the live message channel. */
-internal fun resolveEventChannelRoute(eventType: String): RealtimeEventRoute = when (eventType) {
-    "CALL_INCOMING",
-    "CALL_STATE_UPDATE",
-    "CALL_VIDEO_STATE",
-    "CALL_KEYFRAME_NEEDED",
-    "CALL_TERMINATED",
-    "CALL_ACCEPTED_ELSEWHERE",
-    "CALL_NETWORK" -> RealtimeEventRoute.CALL
-    "HISTORY_SYNC_BATCH",
-    "CONTACTS_SYNC_BATCH",
-    "LID_PN_MAPPINGS",
-    "MEMBER_LABELS_SYNC" -> RealtimeEventRoute.SYNC
-    "MEDIA_DOWNLOADED",
-    "MEDIA_DOWNLOAD_STATUS" -> RealtimeEventRoute.MEDIA
-    else -> RealtimeEventRoute.REALTIME
-}
-
 /**
  * Persistent remoteMessaging foreground service hosting the Rust whatsapp-rust bridge,
- * ordered event Channel consumer, sync WakeLock, and network switch socket resetter.
+ * bounded suspending event lanes (Part A2.5), sync WakeLock, and network switch socket resetter.
  */
 class WaRealtimeService : Service() {
 
@@ -299,10 +274,7 @@ class WaRealtimeService : Service() {
     )
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val callChannel = Channel<Pair<String, String>>(capacity = Channel.UNLIMITED)
-    private val realtimeChannel = Channel<Pair<String, String>>(capacity = Channel.UNLIMITED)
-    private val mediaChannel = Channel<Pair<String, String>>(capacity = Channel.UNLIMITED)
-    private val syncChannel = Channel<Pair<String, String>>(capacity = Channel.UNLIMITED)
+    private val eventLanes = KotlinEventLanes()
     private val pendingDownloadedMedia = ConcurrentHashMap<String, PendingDownloadedMedia>()
     private lateinit var dao: WaDao
     private var wakeLock: PowerManager.WakeLock? = null
@@ -823,10 +795,7 @@ class WaRealtimeService : Service() {
         typingExpiryJobs.clear()
         _typingSenderNames.value = emptyMap()
         if (drainEventChannels) {
-            while (callChannel.tryReceive().isSuccess) {}
-            while (realtimeChannel.tryReceive().isSuccess) {}
-            while (mediaChannel.tryReceive().isSuccess) {}
-            while (syncChannel.tryReceive().isSuccess) {}
+            eventLanes.drainAllPending()
         }
         pendingDownloadedMedia.clear()
         clearStickerSoundPaths()
@@ -1123,10 +1092,7 @@ class WaRealtimeService : Service() {
         unregisterNetworkWatcher()
         releaseSyncWakeLock()
         runCatching { Whatsbridge.disconnectClient() }
-        callChannel.close()
-        realtimeChannel.close()
-        mediaChannel.close()
-        syncChannel.close()
+        eventLanes.cancel()
         serviceScope.cancel()
         isForegroundActive = false
         if (instance === this) instance = null
@@ -1401,13 +1367,7 @@ class WaRealtimeService : Service() {
                     }
                     return@NativeBridgeCallback
                 }
-                val target = when (resolveEventChannelRoute(eventType)) {
-                    RealtimeEventRoute.CALL -> callChannel
-                    RealtimeEventRoute.SYNC -> syncChannel
-                    RealtimeEventRoute.MEDIA -> mediaChannel
-                    RealtimeEventRoute.REALTIME -> realtimeChannel
-                }
-                target.trySend(eventType to payloadJson)
+                eventLanes.sendBlocking(eventType, payloadJson)
             }
             terminalSyncHalted = false
             rateLimitedUntilElapsedMs = 0L
@@ -1510,25 +1470,26 @@ class WaRealtimeService : Service() {
     }
 
     private fun startEventConsumer() {
-        consumeGatedEvents(callChannel)
-        consumeGatedEvents(realtimeChannel)
-        consumeGatedEvents(mediaChannel)
-        consumeGatedEvents(syncChannel)
+        eventLanes.allRoutes().forEach { route ->
+            consumeGatedEvents(route)
+        }
     }
 
     /**
-     * Dispatches one channel in order. While a View Once link is staged, ordinary events are held
+     * Dispatches one bounded lane in order. While a View Once link is staged, ordinary events are held
      * (not awaited inline) so `CONNECTION_STATE` can still reach [finalizePendingViewOnceMigration]
      * and open the gate. When the gate settles, a release marker wakes this consumer so held
-     * events are flushed even if no new event arrives on this channel.
+     * events are flushed even if no new event arrives on this lane.
      */
-    private fun consumeGatedEvents(channel: Channel<Pair<String, String>>) {
+    private fun consumeGatedEvents(route: RealtimeEventRoute) {
+        val channel = eventLanes.channelFor(route)
         serviceScope.launch {
             val buffer = GatedEventBuffer<Pair<String, String>>()
             for (event in channel) {
                 val ready = if (event.first == MIGRATION_GATE_RELEASED_EVENT) {
                     buffer.releaseIfSettled()
                 } else {
+                    eventLanes.recordDequeued(route)
                     val previousGate = buffer.heldGate
                     val out = buffer.accept(
                         event = event,
@@ -1539,7 +1500,7 @@ class WaRealtimeService : Service() {
                     if (heldGate != null && heldGate !== previousGate) {
                         serviceScope.launch {
                             runCatching { heldGate.await() }
-                            channel.trySend(MIGRATION_GATE_RELEASED_EVENT to "{}")
+                            runCatching { channel.send(MIGRATION_GATE_RELEASED_EVENT to "{}") }
                         }
                     }
                     out
@@ -6107,6 +6068,9 @@ class WaRealtimeService : Service() {
         @Volatile
         var instance: WaRealtimeService? = null
             private set
+
+        internal fun kotlinEventLaneDiagnosticsLine(): String? =
+            instance?.eventLanes?.formatDiagnosticsLine()
 
         private val companionScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         private val _bridgeStatus = MutableStateFlow(BridgeStatus())
