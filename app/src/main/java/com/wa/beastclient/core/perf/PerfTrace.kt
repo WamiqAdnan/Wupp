@@ -9,7 +9,7 @@ import androidx.tracing.Trace
  * that limit and always pairs begin/end in a `finally` block.
  */
 object PerfTrace {
-    private const val MAX_LABEL_LEN = 127
+    const val MAX_LABEL_LEN = 127
 
     inline fun <T> section(label: String, block: () -> T): T {
         val safeLabel = if (label.length > MAX_LABEL_LEN) label.substring(0, MAX_LABEL_LEN) else label
