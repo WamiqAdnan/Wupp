@@ -11,13 +11,32 @@ import androidx.tracing.Trace
 object PerfTrace {
     const val MAX_LABEL_LEN = 127
 
+    @Volatile
+    var traceSupported: Boolean = true
+
     inline fun <T> section(label: String, block: () -> T): T {
-        val safeLabel = if (label.length > MAX_LABEL_LEN) label.substring(0, MAX_LABEL_LEN) else label
-        Trace.beginSection(safeLabel)
+        val started = if (traceSupported) {
+            val safeLabel = if (label.length > MAX_LABEL_LEN) label.substring(0, MAX_LABEL_LEN) else label
+            try {
+                Trace.beginSection(safeLabel)
+                true
+            } catch (_: RuntimeException) {
+                traceSupported = false
+                false
+            }
+        } else {
+            false
+        }
         return try {
             block()
         } finally {
-            Trace.endSection()
+            if (started) {
+                try {
+                    Trace.endSection()
+                } catch (_: RuntimeException) {
+                    traceSupported = false
+                }
+            }
         }
     }
 }
