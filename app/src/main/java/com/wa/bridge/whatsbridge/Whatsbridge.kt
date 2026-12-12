@@ -811,4 +811,11 @@ object Whatsbridge {
     ): Int
     private external fun nativePullVoipVideoFrame(callId: String): ByteArray?
     private external fun nativeVoipVideoTargetBitrate(callId: String, encoderMaxBps: Int): Int
+    private external fun nativeGetEventLaneStatsJson(): String?
+
+    @JvmStatic
+    fun getEventLaneStatsJson(): String {
+        if (!isNativeLoaded) return ""
+        return runCatching { nativeGetEventLaneStatsJson().orEmpty() }.getOrDefault("")
+    }
 }

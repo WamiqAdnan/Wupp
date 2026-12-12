@@ -156,8 +156,8 @@ fn options_from_hashes(options: &[String], hashes: &[Vec<u8>]) -> Vec<String> {
         .collect()
 }
 
-fn emit_vote(runtime: &BridgeRuntime, chat_jid: &str, poll_id: &str, voter: &str, voter_alt: &str, from_me: bool, picked: &[String], ts_ms: i64) {
-    runtime.emit_json(
+async fn emit_vote(runtime: &BridgeRuntime, chat_jid: &str, poll_id: &str, voter: &str, voter_alt: &str, from_me: bool, picked: &[String], ts_ms: i64) {
+    runtime.emit_json_async(
         "POLL_VOTE",
         json!({
             "chatJid": canonical_jid_str(chat_jid),
@@ -169,7 +169,7 @@ fn emit_vote(runtime: &BridgeRuntime, chat_jid: &str, poll_id: &str, voter: &str
             "options": picked,
             "timestamp": ts_ms,
         }),
-    );
+    ).await;
 }
 
 async fn load_meta(shared: &SharedSqlite, poll_id: &str) -> Option<PollMetaRow> {
@@ -212,7 +212,7 @@ async fn decrypt_and_emit(
     {
         Ok(hashes) => {
             let picked = options_from_hashes(&options, &hashes);
-            emit_vote(runtime, &meta.chat_jid, poll_id, voter, voter_alt, from_me, &picked, ts_ms);
+            emit_vote(runtime, &meta.chat_jid, poll_id, voter, voter_alt, from_me, &picked, ts_ms).await;
             true
         }
         Err(e) => {
@@ -357,7 +357,7 @@ pub async fn handle_vote(runtime: &Arc<BridgeRuntime>, info: &MessageInfo, updat
 /// Votes that came with a poll in history sync (cast before this device was linked, or while
 /// it was away). WhatsApp sends them already readable, so nothing needs decrypting and nothing
 /// is sent. `own_jid` stands in for votes the account itself cast.
-pub fn apply_history_votes(
+pub async fn apply_history_votes(
     runtime: &BridgeRuntime,
     chat_jid: &str,
     poll_id: &str,
@@ -382,7 +382,7 @@ pub fn apply_history_votes(
             .or(update.server_timestamp_ms)
             .filter(|t| *t > 0)
             .unwrap_or(0);
-        emit_vote(runtime, chat_jid, poll_id, &voter, "", from_me, &picked, ts_ms);
+        emit_vote(runtime, chat_jid, poll_id, &voter, "", from_me, &picked, ts_ms).await;
     }
 }
 
@@ -444,14 +444,14 @@ pub async fn handle_add_option(runtime: &Arc<BridgeRuntime>, add: &wa::message::
     if saved.is_err() {
         return;
     }
-    runtime.emit_json(
+    runtime.emit_json_async(
         "POLL_OPTIONS",
         json!({
             "pollId": poll_id,
             "chatJid": canonical_jid_str(&meta.chat_jid),
             "options": options,
         }),
-    );
+    ).await;
 }
 
 /// The poll's options as this device knows them, which can include options added after the
@@ -555,7 +555,7 @@ pub async fn vote_poll(
         .vote_raw(chat, poll_id, &creator, &meta.secret, &picked)
         .await
         .map_err(|e| format!("vote failed: {e}"))?;
-    emit_vote(runtime, &meta.chat_jid, poll_id, "", "", true, &picked, now_millis());
+    emit_vote(runtime, &meta.chat_jid, poll_id, "", "", true, &picked, now_millis()).await;
     Ok(result.message_id.to_string())
 }
 

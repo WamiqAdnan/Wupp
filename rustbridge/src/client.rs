@@ -242,7 +242,7 @@ pub async fn init_client(runtime: Arc<BridgeRuntime>, files_dir: String) -> Resu
     });
 
     *runtime.bot_abort.write().unwrap_or_else(|e| e.into_inner()) = Some(join_handle.abort_handle());
-    runtime.emit_json(
+    runtime.emit_json_async(
         "ENGINE_READY",
         serde_json::json!({
             "ready": true,
@@ -250,7 +250,7 @@ pub async fn init_client(runtime: Arc<BridgeRuntime>, files_dir: String) -> Resu
             "ownJid": own_jid,
             "isAndroidCompanion": is_android_mode,
         }),
-    );
+    ).await;
     runtime.emit_log("Rust whatsapp-rust client initialized");
     Ok(())
 }

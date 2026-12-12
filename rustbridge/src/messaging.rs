@@ -233,7 +233,7 @@ pub async fn normalize_message(
         if let Some(edited) = proto_msg.edited_message.as_option() {
             let new_body = extract_text_or_caption(edited);
             if !from_history {
-                runtime.emit_json(
+                runtime.emit_json_async(
                     "MESSAGE_EDIT",
                     json!({
                         "chatJid": chat_jid,
@@ -245,7 +245,7 @@ pub async fn normalize_message(
                         // "last"). Those are one answer being typed, not a person's edit.
                         "botEdit": bot_edit_kind(info),
                     }),
-                );
+                ).await;
             }
             return NormalizedItem::None;
         }
@@ -264,7 +264,7 @@ pub async fn normalize_message(
                 "isDeleteForMe": false,
             });
             if !from_history {
-                runtime.emit_json("MESSAGE_REVOKE", rev.clone());
+                runtime.emit_json_async("MESSAGE_REVOKE", rev.clone()).await;
             }
             return NormalizedItem::Revoke(rev);
         }
@@ -282,7 +282,7 @@ pub async fn normalize_message(
         {
             if chat_jid.ends_with("@g.us") {
                 if let Some(ml) = proto_msg.member_label.as_option() {
-                    runtime.emit_json(
+                    runtime.emit_json_async(
                         "MEMBER_LABEL_UPDATE",
                         json!({
                             "groupJid": chat_jid,
@@ -291,7 +291,7 @@ pub async fn normalize_message(
                             "labelTsMs": member_label_ts_ms(ml.label_timestamp, ts_ms),
                             "explicit": true,
                         }),
-                    );
+                    ).await;
                 }
             }
             return NormalizedItem::None;
@@ -301,7 +301,7 @@ pub async fn normalize_message(
             let exp_sec = proto_msg.ephemeral_expiration.unwrap_or(0);
             runtime.set_chat_ephemeral(&chat_jid, exp_sec);
             if !from_history {
-                runtime.emit_json(
+                runtime.emit_json_async(
                     "CHAT_META_UPDATE",
                     json!({
                         "kind": "EPHEMERAL",
@@ -310,7 +310,7 @@ pub async fn normalize_message(
                         "ephemeralSec": exp_sec,
                         "timestamp": ts_ms,
                     }),
-                );
+                ).await;
             }
             return NormalizedItem::None;
         }
@@ -335,7 +335,7 @@ pub async fn normalize_message(
             "timestamp": ts_ms,
         });
         if !from_history {
-            runtime.emit_json("MESSAGE_REACTION", rx.clone());
+            runtime.emit_json_async("MESSAGE_REACTION", rx.clone()).await;
         }
         return NormalizedItem::Reaction(rx);
     }
@@ -368,7 +368,7 @@ pub async fn normalize_message(
             "timestamp": ts_ms,
         });
         if !from_history {
-            runtime.emit_json("MESSAGE_PIN_IN_CHAT", pin_json.clone());
+            runtime.emit_json_async("MESSAGE_PIN_IN_CHAT", pin_json.clone()).await;
         }
         return NormalizedItem::Pin(pin_json);
     }
@@ -432,7 +432,7 @@ pub async fn normalize_message(
                 local_media_path = existing.clone();
                 if was_wanted {
                     let fsize = std::fs::metadata(&existing).map(|m| m.len() as usize).unwrap_or(0);
-                    runtime.emit_json(
+                    runtime.emit_json_async(
                         "MEDIA_DOWNLOADED",
                         json!({
                             "messageId": msg_id,
@@ -448,7 +448,7 @@ pub async fn normalize_message(
                             "mimeType": meta.mime_type,
                             "waveformCsv": "",
                         }),
-                    );
+                    ).await;
                 }
             }
             if !found_existing
@@ -635,9 +635,9 @@ pub async fn normalize_message(
 
     if !from_history {
         if is_status {
-            runtime.emit_json("STATUS_UPSERT", payload.clone());
+            runtime.emit_json_async("STATUS_UPSERT", payload.clone()).await;
         } else {
-            runtime.emit_json("MESSAGE_UPSERT", payload.clone());
+            runtime.emit_json_async("MESSAGE_UPSERT", payload.clone()).await;
         }
     }
     NormalizedItem::Message(payload)
@@ -1593,7 +1593,7 @@ fn spawn_auto_download(
         }
         match res {
             Ok((path, file_size)) => {
-                rt_dl.emit_json(
+                rt_dl.emit_json_async(
                     "MEDIA_DOWNLOADED",
                     json!({
                         "messageId": meta.message_id,
@@ -1609,7 +1609,7 @@ fn spawn_auto_download(
                         "mimeType": meta.mime_type,
                         "waveformCsv": "",
                     }),
-                );
+                ).await;
             }
             Err(e) => {
                 if !is_view_once
@@ -1641,16 +1641,16 @@ fn spawn_auto_download(
                         || err_lower.contains("invalid 32-byte")
                         || err_lower.contains("not found")
                     {
-                        rt_dl.emit_json(
+                        rt_dl.emit_json_async(
                             "VIEW_ONCE_EXPIRED",
                             json!({
                                 "messageId": meta.message_id,
                                 "mediaType": meta.msg_type,
                             }),
-                        );
+                        ).await;
                     }
                 }
-                rt_dl.emit_json(
+                rt_dl.emit_json_async(
                     "MEDIA_DOWNLOAD_STATUS",
                     json!({
                         "messageId": meta.message_id,
@@ -1658,7 +1658,7 @@ fn spawn_auto_download(
                         "reason": e,
                         "mediaType": meta.msg_type,
                     }),
-                );
+                ).await;
             }
         }
     });
@@ -1972,7 +1972,7 @@ pub async fn request_media_download(
             &meta.file_name,
         ) {
             let fsize = std::fs::metadata(&existing).map(|m| m.len() as usize).unwrap_or(0);
-            runtime.emit_json(
+            runtime.emit_json_async(
                 "MEDIA_DOWNLOADED",
                 json!({
                     "messageId": meta.message_id,
@@ -1988,7 +1988,7 @@ pub async fn request_media_download(
                     "mimeType": meta.mime_type,
                     "waveformCsv": "",
                 }),
-            );
+            ).await;
             return Ok(());
         }
         // Peer recovery asks the sender's phone about a real message id; a sticker sound
@@ -2009,7 +2009,7 @@ pub async fn request_media_download(
     // No saved details for a sticker sound (for example a sticker received before this was
     // supported). There is no real message to recover it from, so stop here without any traffic.
     if is_sticker_sound_id(message_id) {
-        runtime.emit_json(
+        runtime.emit_json_async(
             "MEDIA_DOWNLOAD_STATUS",
             json!({
                 "messageId": message_id,
@@ -2017,12 +2017,12 @@ pub async fn request_media_download(
                 "status": "FAILED",
                 "reason": "sticker sound unavailable",
             }),
-        );
+        ).await;
         return Ok(());
     }
 
     if chat_jid.ends_with("@newsletter") {
-        runtime.emit_json(
+        runtime.emit_json_async(
             "MEDIA_DOWNLOAD_STATUS",
             json!({
                 "messageId": message_id,
@@ -2030,11 +2030,11 @@ pub async fn request_media_download(
                 "status": "FAILED",
                 "reason": "no cached channel media metadata",
             }),
-        );
+        ).await;
         return Ok(());
     }
 
-    runtime.emit_json(
+    runtime.emit_json_async(
         "MEDIA_DOWNLOAD_STATUS",
         json!({
             "messageId": message_id,
@@ -2042,7 +2042,7 @@ pub async fn request_media_download(
             "status": "DOWNLOADING",
             "reason": "",
         }),
-    );
+    ).await;
     let rt_rec = Arc::clone(runtime);
     let chat_owned = chat_jid.to_string();
     let sender_owned = sender_jid.to_string();
@@ -2065,7 +2065,7 @@ pub async fn request_media_download(
             return;
         }
         if !dispatched {
-            rt_rec.emit_json(
+            rt_rec.emit_json_async(
                 "MEDIA_DOWNLOAD_STATUS",
                 json!({
                     "messageId": msg_owned,
@@ -2073,7 +2073,7 @@ pub async fn request_media_download(
                     "status": "FAILED",
                     "reason": "Tap to retry",
                 }),
-            );
+            ).await;
         }
     });
     Ok(())

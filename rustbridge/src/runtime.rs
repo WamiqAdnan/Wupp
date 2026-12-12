@@ -406,13 +406,57 @@ impl BridgeRuntime {
             .unwrap_or(0)
     }
 
-    /// Enqueues a JSON event onto its default lane from `event_lanes::EVENT_LANE_TABLE`.
+    /// Enqueues a JSON event onto its default lane with async backpressure (`Critical`/`Normal`/`Bulk`
+    /// wait when full; `Merge` coalesces in place). Prefer this from all `async fn` callers.
+    pub async fn emit_json_async(&self, event_type: &'static str, payload: serde_json::Value) {
+        self.emit_json_in_lane_async(lane_for_event(event_type), event_type, payload)
+            .await;
+    }
+
+    /// Enqueues a JSON event onto an explicit [`EventLane`] with async backpressure.
+    pub async fn emit_json_in_lane_async(
+        &self,
+        lane: EventLane,
+        event_type: &'static str,
+        payload: serde_json::Value,
+    ) {
+        let merge_key = if lane == EventLane::Merge {
+            extract_merge_chat_key(event_type, &payload).map(str::to_owned)
+        } else {
+            None
+        };
+        if let Ok(json_str) = serde_json::to_string(&payload) {
+            let outcome = self
+                .event_queue
+                .send(
+                    lane,
+                    Cow::Borrowed(event_type),
+                    json_str,
+                    merge_key.as_deref(),
+                )
+                .await;
+            if let EnqueueOutcome::Dropped {
+                lane: drop_lane,
+                lane_dropped_total,
+            } = outcome
+            {
+                if event_type != "BRIDGE_LOG" {
+                    log::warn!(
+                        "Dropping event {event_type} on lane {} (queue closed, total dropped={lane_dropped_total})",
+                        drop_lane.as_str()
+                    );
+                }
+            }
+        }
+    }
+
+    /// Non-blocking enqueue onto its default lane for synchronous callers that cannot `.await`
+    /// (logger, real-time audio callbacks). Drops are counted in `event_lane_metrics()`.
     pub fn emit_json(&self, event_type: &'static str, payload: serde_json::Value) {
         self.emit_json_in_lane(lane_for_event(event_type), event_type, payload);
     }
 
-    /// Enqueues a JSON event onto an explicit [`EventLane`] (used for dual-use event types such
-    /// as background avatar `PROFILE_UPDATE` or newsletter backfill `MESSAGE_UPSERT`).
+    /// Non-blocking enqueue onto an explicit [`EventLane`] for synchronous callers.
     pub fn emit_json_in_lane(
         &self,
         lane: EventLane,
@@ -447,13 +491,13 @@ impl BridgeRuntime {
         }
     }
 
-    /// Sends a pre-serialized JSON string to its default lane.
+    /// Sends a pre-serialized JSON string to its default lane (non-blocking).
     #[allow(dead_code)]
     pub fn emit_raw_json(&self, event_type: &'static str, json_str: String) {
         self.emit_raw_json_in_lane(lane_for_event(event_type), event_type, json_str);
     }
 
-    /// Sends a pre-serialized JSON string onto an explicit [`EventLane`].
+    /// Sends a pre-serialized JSON string onto an explicit [`EventLane`] (non-blocking).
     #[allow(dead_code)]
     pub fn emit_raw_json_in_lane(
         &self,
@@ -488,10 +532,28 @@ impl BridgeRuntime {
         }
     }
 
-    /// Snapshot of current Rust event lane depths and dropped/coalesced counts.
-    #[allow(dead_code)]
+    /// Snapshot of current Rust event lane depths, dropped counts, and backpressure waits.
     pub fn event_lane_metrics(&self) -> LaneMetricsSnapshot {
         self.event_queue.metrics_snapshot()
+    }
+
+    /// JSON string of current Rust event lane diagnostics for JNI / AppLogManager (A2.2).
+    pub fn event_lane_stats_json(&self) -> String {
+        let m = self.event_lane_metrics();
+        serde_json::json!({
+            "totalDropped": m.total_dropped(),
+            "criticalDropped": m.critical_dropped,
+            "normalDropped": m.normal_dropped,
+            "mergeEvicted": m.merge_evicted,
+            "bulkDropped": m.bulk_dropped,
+            "mergeCoalesced": m.merge_coalesced,
+            "backpressureWaits": m.backpressure_waits,
+            "criticalLen": m.critical_len,
+            "normalLen": m.normal_len,
+            "mergeLen": m.merge_len,
+            "bulkLen": m.bulk_len,
+        })
+        .to_string()
     }
 
     /// Emits a bridge diagnostic log line both to logcat and the JVM UI console.

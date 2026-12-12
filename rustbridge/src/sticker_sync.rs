@@ -135,7 +135,7 @@ pub async fn remember_history_favorites(runtime: &BridgeRuntime, stickers: &[wa:
         let _ = upsert_media_meta(&shared, row).await;
     }
     if !items.is_empty() {
-        runtime.emit_json("FAVORITE_STICKERS", json!({ "items": items }));
+        runtime.emit_json_async("FAVORITE_STICKERS", json!({ "items": items })).await;
     }
 }
 
@@ -145,7 +145,7 @@ pub async fn handle_favorite_update(runtime: &BridgeRuntime, update: &FavoriteSt
     let ts = update.timestamp.as_millis();
     let act = &update.action;
     if !act.is_favorite.unwrap_or(false) {
-        runtime.emit_json("FAVORITE_STICKERS", json!({ "items": [removed_json(&sha_hex, ts)] }));
+        runtime.emit_json_async("FAVORITE_STICKERS", json!({ "items": [removed_json(&sha_hex, ts)] })).await;
         return;
     }
     let sha_bytes: Vec<u8> = (0..32)
@@ -166,7 +166,7 @@ pub async fn handle_favorite_update(runtime: &BridgeRuntime, update: &FavoriteSt
     if let Some(shared) = runtime.shared_db_arc() {
         let _ = upsert_media_meta(&shared, row).await;
     }
-    runtime.emit_json("FAVORITE_STICKERS", json!({ "items": [item] }));
+    runtime.emit_json_async("FAVORITE_STICKERS", json!({ "items": [item] })).await;
 }
 
 /// The picture of a favorite synced from the phone, downloaded once and kept. Returns its path.

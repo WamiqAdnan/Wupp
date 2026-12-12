@@ -337,6 +337,14 @@ object AppLogManager {
 
             buildString {
                 appendLine(header)
+                val laneStatsLine = runCatching {
+                    formatRustEventLaneStatsLine(
+                        com.wa.bridge.whatsbridge.Whatsbridge.getEventLaneStatsJson()
+                    )
+                }.getOrNull()
+                if (!laneStatsLine.isNullOrBlank()) {
+                    appendLine(laneStatsLine)
+                }
                 if (crashFile.exists() && crashFile.length() > 0L) {
                     appendLine()
                     appendLine("--- Latest Crash Report ---")
@@ -490,5 +498,25 @@ object AppLogManager {
         val sw = StringWriter()
         t.printStackTrace(PrintWriter(sw))
         return sw.toString()
+    }
+
+    internal fun formatRustEventLaneStatsLine(rawJson: String): String? {
+        if (rawJson.isBlank()) return null
+        return runCatching {
+            val o = org.json.JSONObject(rawJson)
+            val dropped = o.optLong("totalDropped", 0L)
+            val critDrop = o.optLong("criticalDropped", 0L)
+            val normDrop = o.optLong("normalDropped", 0L)
+            val mergeEvict = o.optLong("mergeEvicted", 0L)
+            val bulkDrop = o.optLong("bulkDropped", 0L)
+            val coalesced = o.optLong("mergeCoalesced", 0L)
+            val waits = o.optLong("backpressureWaits", 0L)
+            val critLen = o.optInt("criticalLen", 0)
+            val normLen = o.optInt("normalLen", 0)
+            val mergeLen = o.optInt("mergeLen", 0)
+            val bulkLen = o.optInt("bulkLen", 0)
+            "Rust event lanes: dropped=$dropped (crit=$critDrop, norm=$normDrop, mergeEvict=$mergeEvict, bulk=$bulkDrop), " +
+                "backpressureWaits=$waits, mergeCoalesced=$coalesced, depth=[crit=$critLen, norm=$normLen, merge=$mergeLen, bulk=$bulkLen]"
+        }.getOrNull()
     }
 }

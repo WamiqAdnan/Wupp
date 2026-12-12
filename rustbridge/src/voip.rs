@@ -1193,24 +1193,28 @@ fn spawn_call_monitor(runtime: Arc<BridgeRuntime>, call: Arc<ActiveCall>) {
                             call_clone.is_video.store(either_video, Ordering::SeqCst);
                             let normalized_orientation =
                                 orientation.map(|o| (o & 0x03).wrapping_neg() & 0x03);
-                            rt_clone.emit_json(
-                                "CALL_VIDEO_STATE",
-                                serde_json::json!({
-                                    "callId": call_clone.call_id,
-                                    "state": format!("{state:?}"),
-                                    "orientation": normalized_orientation,
-                                    "hasToken": has_token,
-                                    "isVideo": either_video,
-                                }),
-                            );
+                            rt_clone
+                                .emit_json_async(
+                                    "CALL_VIDEO_STATE",
+                                    serde_json::json!({
+                                        "callId": call_clone.call_id,
+                                        "state": format!("{state:?}"),
+                                        "orientation": normalized_orientation,
+                                        "hasToken": has_token,
+                                        "isVideo": either_video,
+                                    }),
+                                )
+                                .await;
                         }
                         CallEvent::VideoKeyframeNeeded => {
-                            rt_clone.emit_json(
-                                "CALL_KEYFRAME_NEEDED",
-                                serde_json::json!({
-                                    "callId": call_clone.call_id,
-                                }),
-                            );
+                            rt_clone
+                                .emit_json_async(
+                                    "CALL_KEYFRAME_NEEDED",
+                                    serde_json::json!({
+                                        "callId": call_clone.call_id,
+                                    }),
+                                )
+                                .await;
                         }
                         // The peer's reports on what it received: what our camera's rate follows.
                         CallEvent::RtcpReceived {
@@ -1282,14 +1286,16 @@ fn spawn_call_monitor(runtime: Arc<BridgeRuntime>, call: Arc<ActiveCall>) {
             .unwrap_or_else(|e| e.into_inner())
             .remove(&call_clone.call_id);
 
-        rt_clone.emit_json(
-            "CALL_TERMINATED",
-            serde_json::json!({
-                "fromJid": call_clone.peer_jid,
-                "callId": call_clone.call_id,
-                "reason": "ended",
-            }),
-        );
+        rt_clone
+            .emit_json_async(
+                "CALL_TERMINATED",
+                serde_json::json!({
+                    "fromJid": call_clone.peer_jid,
+                    "callId": call_clone.call_id,
+                    "reason": "ended",
+                }),
+            )
+            .await;
     });
 }
 

@@ -83,12 +83,12 @@ pub async fn handle_sdk_event(runtime: Arc<BridgeRuntime>, event: Arc<Event>, cl
                 "[DIAG] QR_ISSUED timeoutSecs={}",
                 qr.timeout.as_secs()
             ));
-            runtime.emit_json(
+            runtime.emit_json_async(
                 "QR",
                 json!({
                     "code": qr.code,
                 }),
-            );
+            ).await;
         }
         Event::PairingQrCodesExhausted(ex) => {
             runtime.set_handshake_stage("QR_EXPIRED");
@@ -97,24 +97,24 @@ pub async fn handle_sdk_event(runtime: Arc<BridgeRuntime>, event: Arc<Event>, cl
                 "[DIAG] QR_EXPIRED disconnected={}",
                 ex.disconnected
             ));
-            runtime.emit_json(
+            runtime.emit_json_async(
                 "CONNECTION_STATE",
                 json!({
                     "state": "QR_EXPIRED",
                     "disconnected": ex.disconnected,
                     "isLoggedIn": false,
                 }),
-            );
+            ).await;
         }
         Event::PairingCode(pc) => {
             runtime.set_handshake_stage("PAIR_CODE_WAIT");
             runtime.emit_log("[DIAG] PAIR_CODE_ISSUED");
-            runtime.emit_json(
+            runtime.emit_json_async(
                 "PAIR_CODE",
                 json!({
                     "code": pc.code,
                 }),
-            );
+            ).await;
         }
         Event::PairingCodeError(err) => {
             runtime.emit_log(format!("Pairing code error: {}", err.error));
@@ -133,14 +133,14 @@ pub async fn handle_sdk_event(runtime: Arc<BridgeRuntime>, event: Arc<Event>, cl
                 ok.id.device
             ));
             let own_jid = canonical_jid_str(&ok.id.to_string());
-            runtime.emit_json(
+            runtime.emit_json_async(
                 "CONNECTION_STATE",
                 json!({
                     "state": "PAIRED",
                     "ownJid": own_jid,
                     "isLoggedIn": false,
                 }),
-            );
+            ).await;
         }
         Event::PairError(err) => {
             runtime.set_handshake_stage("PAIR_ERROR");
@@ -152,14 +152,14 @@ pub async fn handle_sdk_event(runtime: Arc<BridgeRuntime>, event: Arc<Event>, cl
                 err.platform,
                 err.error
             ));
-            runtime.emit_json(
+            runtime.emit_json_async(
                 "CONNECTION_STATE",
                 json!({
                     "state": "CONNECT_FAILURE",
                     "reason": err.error,
                     "isLoggedIn": false,
                 }),
-            );
+            ).await;
         }
         Event::Connected(conn) => {
             runtime.set_handshake_stage("AUTHENTICATED");
@@ -210,7 +210,7 @@ pub async fn handle_sdk_event(runtime: Arc<BridgeRuntime>, event: Arc<Event>, cl
                 own_lid.clone()
             };
 
-            runtime.emit_json(
+            runtime.emit_json_async(
                 "CONNECTION_STATE",
                 json!({
                     "state": "CONNECTED",
@@ -218,7 +218,7 @@ pub async fn handle_sdk_event(runtime: Arc<BridgeRuntime>, event: Arc<Event>, cl
                     "ownLid": own_lid,
                     "isLoggedIn": logged,
                 }),
-            );
+            ).await;
 
             if let Some(shared) = runtime.shared_db_arc() {
                 if own_pn.ends_with("@s.whatsapp.net") && own_lid.ends_with("@lid") {
@@ -236,7 +236,7 @@ pub async fn handle_sdk_event(runtime: Arc<BridgeRuntime>, event: Arc<Event>, cl
                         .into_iter()
                         .map(|(pn, lid)| json!({ "pn": pn, "lid": lid }))
                         .collect();
-                    runtime.emit_json("LID_PN_MAPPINGS", json!({ "mappings": mappings }));
+                    runtime.emit_json_async("LID_PN_MAPPINGS", json!({ "mappings": mappings })).await;
                 }
             }
 
@@ -258,7 +258,7 @@ pub async fn handle_sdk_event(runtime: Arc<BridgeRuntime>, event: Arc<Event>, cl
                 prev_stage,
                 disc.reason
             ));
-            runtime.emit_json(
+            runtime.emit_json_async(
                 "CONNECTION_STATE",
                 json!({
                     "state": "DISCONNECTED",
@@ -267,7 +267,7 @@ pub async fn handle_sdk_event(runtime: Arc<BridgeRuntime>, event: Arc<Event>, cl
                     "mode": runtime.mode_label(),
                     "isLoggedIn": runtime.logged_in.load(Ordering::Relaxed),
                 }),
-            );
+            ).await;
         }
         Event::LoggedOut(out) => {
             let prev_stage = runtime.handshake_stage();
@@ -300,7 +300,7 @@ pub async fn handle_sdk_event(runtime: Arc<BridgeRuntime>, event: Arc<Event>, cl
                 out.on_connect,
                 node_summary
             ));
-            runtime.emit_json(
+            runtime.emit_json_async(
                 "CONNECTION_STATE",
                 json!({
                     "state": "LOGGED_OUT",
@@ -310,18 +310,18 @@ pub async fn handle_sdk_event(runtime: Arc<BridgeRuntime>, event: Arc<Event>, cl
                     "mode": runtime.mode_label(),
                     "isLoggedIn": false,
                 }),
-            );
+            ).await;
         }
         Event::StreamReplaced(_) => {
             runtime.connected.store(false, Ordering::SeqCst);
             runtime.emit_log("[DIAG] STREAM_REPLACED");
-            runtime.emit_json(
+            runtime.emit_json_async(
                 "CONNECTION_STATE",
                 json!({
                     "state": "STREAM_REPLACED",
                     "isLoggedIn": runtime.logged_in.load(Ordering::Relaxed),
                 }),
-            );
+            ).await;
         }
         Event::TemporaryBan(ban) => {
             runtime.connected.store(false, Ordering::SeqCst);
@@ -334,7 +334,7 @@ pub async fn handle_sdk_event(runtime: Arc<BridgeRuntime>, event: Arc<Event>, cl
                 expire_secs,
                 ban.message.as_deref().unwrap_or("")
             ));
-            runtime.emit_json(
+            runtime.emit_json_async(
                 "CONNECTION_STATE",
                 json!({
                     "state": "TEMPORARY_BAN",
@@ -342,7 +342,7 @@ pub async fn handle_sdk_event(runtime: Arc<BridgeRuntime>, event: Arc<Event>, cl
                     "expireSecs": expire_secs,
                     "isLoggedIn": runtime.logged_in.load(Ordering::Relaxed),
                 }),
-            );
+            ).await;
         }
         Event::ClientOutdated(_) => {
             runtime.connected.store(false, Ordering::SeqCst);
@@ -357,14 +357,14 @@ pub async fn handle_sdk_event(runtime: Arc<BridgeRuntime>, event: Arc<Event>, cl
                 }
             }
             runtime.emit_log("[DIAG] CLIENT_OUTDATED code=405");
-            runtime.emit_json(
+            runtime.emit_json_async(
                 "CONNECTION_STATE",
                 json!({
                     "state": "CLIENT_OUTDATED",
                     "reason": "405",
                     "isLoggedIn": runtime.logged_in.load(Ordering::Relaxed),
                 }),
-            );
+            ).await;
         }
         Event::ConnectFailure(cf) => {
             runtime.connected.store(false, Ordering::SeqCst);
@@ -385,7 +385,7 @@ pub async fn handle_sdk_event(runtime: Arc<BridgeRuntime>, event: Arc<Event>, cl
             } else {
                 "CONNECT_FAILURE"
             };
-            runtime.emit_json(
+            runtime.emit_json_async(
                 "CONNECTION_STATE",
                 json!({
                     "state": st,
@@ -394,7 +394,7 @@ pub async fn handle_sdk_event(runtime: Arc<BridgeRuntime>, event: Arc<Event>, cl
                     "shouldReconnect": cf.reason.should_reconnect(),
                     "isLoggedIn": runtime.logged_in.load(Ordering::Relaxed),
                 }),
-            );
+            ).await;
         }
         Event::StreamError(se) => {
             runtime.emit_log(format!(
@@ -414,7 +414,7 @@ pub async fn handle_sdk_event(runtime: Arc<BridgeRuntime>, event: Arc<Event>, cl
                     "[DIAG] RATE_LIMITED code={} backoffSecs={wait_secs}",
                     se.code
                 ));
-                runtime.emit_json(
+                runtime.emit_json_async(
                     "CONNECTION_STATE",
                     json!({
                         "state": "RATE_LIMITED",
@@ -422,7 +422,7 @@ pub async fn handle_sdk_event(runtime: Arc<BridgeRuntime>, event: Arc<Event>, cl
                         "backoffSecs": wait_secs,
                         "isLoggedIn": runtime.logged_in.load(Ordering::Relaxed),
                     }),
-                );
+                ).await;
             }
         }
         Event::Messages(batch) => {
@@ -475,7 +475,7 @@ pub async fn handle_sdk_event(runtime: Arc<BridgeRuntime>, event: Arc<Event>, cl
             let raw_sender = canonical_jid_str(&receipt.source.sender.to_string());
             let (sender_jid, alt_sender_jid) =
                 resolve_dm_chat_pair_local(&runtime, &raw_sender, &[&sender_hint]).await;
-            runtime.emit_json(
+            runtime.emit_json_async(
                 "RECEIPT",
                 json!({
                     "chatJid": chat_jid,
@@ -487,12 +487,12 @@ pub async fn handle_sdk_event(runtime: Arc<BridgeRuntime>, event: Arc<Event>, cl
                     "isPrimaryActive": is_primary_active,
                     "messageIds": ids,
                 }),
-            );
+            ).await;
         }
         Event::Presence(p) => {
             let raw_jid = canonical_jid_str(&p.from.to_string());
             let (jid, alt_jid) = resolve_dm_chat_pair_local(&runtime, &raw_jid, &[]).await;
-            runtime.emit_json(
+            runtime.emit_json_async(
                 "PRESENCE",
                 json!({
                     "jid": jid,
@@ -501,7 +501,7 @@ pub async fn handle_sdk_event(runtime: Arc<BridgeRuntime>, event: Arc<Event>, cl
                     "lastSeen": p.last_seen.map(|t| t.as_millis()).unwrap_or(0),
                     "timestamp": now_millis(),
                 }),
-            );
+            ).await;
         }
         Event::ChatPresence(cp) => {
             let (state, media) = match cp.state {
@@ -530,7 +530,7 @@ pub async fn handle_sdk_event(runtime: Arc<BridgeRuntime>, event: Arc<Event>, cl
             let raw_sender = canonical_jid_str(&cp.source.sender.to_string());
             let (sender_jid, alt_sender_jid) =
                 resolve_dm_chat_pair_local(&runtime, &raw_sender, &[&sender_hint]).await;
-            runtime.emit_json(
+            runtime.emit_json_async(
                 "CHAT_PRESENCE",
                 json!({
                     "chatJid": chat_jid,
@@ -540,7 +540,7 @@ pub async fn handle_sdk_event(runtime: Arc<BridgeRuntime>, event: Arc<Event>, cl
                     "state": state,
                     "media": media,
                 }),
-            );
+            ).await;
         }
         Event::PictureUpdate(pic) => {
             let raw_jid = canonical_jid_str(&pic.jid.to_string());
@@ -549,7 +549,7 @@ pub async fn handle_sdk_event(runtime: Arc<BridgeRuntime>, event: Arc<Event>, cl
                 clear_avatar_miss(&shared, &jid_str).await;
             }
             if pic.removed {
-                runtime.emit_json(
+                runtime.emit_json_async(
                     "PROFILE_UPDATE",
                     json!({
                         "jid": jid_str,
@@ -560,7 +560,7 @@ pub async fn handle_sdk_event(runtime: Arc<BridgeRuntime>, event: Arc<Event>, cl
                         "removed": true,
                         "timestamp": pic.timestamp.as_millis(),
                     }),
-                );
+                ).await;
             } else {
                 let rt_c = Arc::clone(&runtime);
                 let jid_c = pic.jid.clone();
@@ -576,7 +576,7 @@ pub async fn handle_sdk_event(runtime: Arc<BridgeRuntime>, event: Arc<Event>, cl
         Event::UserAboutUpdate(about) => {
             let raw_jid = canonical_jid_str(&about.jid.to_string());
             let (jid_str, alt_jid) = resolve_dm_chat_pair_local(&runtime, &raw_jid, &[]).await;
-            runtime.emit_json(
+            runtime.emit_json_async(
                 "PROFILE_UPDATE",
                 json!({
                     "jid": jid_str,
@@ -586,7 +586,7 @@ pub async fn handle_sdk_event(runtime: Arc<BridgeRuntime>, event: Arc<Event>, cl
                     "removed": false,
                     "timestamp": about.timestamp.as_millis(),
                 }),
-            );
+            ).await;
         }
         Event::GroupUpdate(gp) => {
             let g_jid = canonical_jid_str(&gp.group_jid.to_string());
@@ -596,7 +596,7 @@ pub async fn handle_sdk_event(runtime: Arc<BridgeRuntime>, event: Arc<Event>, cl
                     subject,
                     ..
                 } => {
-                    runtime.emit_json(
+                    runtime.emit_json_async(
                         "CHAT_META_UPDATE",
                         json!({
                             "kind": "GROUP_NAME",
@@ -605,19 +605,19 @@ pub async fn handle_sdk_event(runtime: Arc<BridgeRuntime>, event: Arc<Event>, cl
                             "name": subject,
                             "timestamp": ts,
                         }),
-                    );
+                    ).await;
                 }
                 whatsapp_rust::wacore::stanza::groups::GroupNotificationAction::Announce => {
-                    runtime.emit_json(
+                    runtime.emit_json_async(
                         "CHAT_META_UPDATE",
                         json!({ "kind": "GROUP_ANNOUNCE", "jid": g_jid, "locked": true, "timestamp": ts }),
-                    );
+                    ).await;
                 }
                 whatsapp_rust::wacore::stanza::groups::GroupNotificationAction::NotAnnounce => {
-                    runtime.emit_json(
+                    runtime.emit_json_async(
                         "CHAT_META_UPDATE",
                         json!({ "kind": "GROUP_ANNOUNCE", "jid": g_jid, "locked": false, "timestamp": ts }),
-                    );
+                    ).await;
                 }
                 _ => {}
             }
@@ -675,7 +675,7 @@ pub async fn handle_sdk_event(runtime: Arc<BridgeRuntime>, event: Arc<Event>, cl
                 };
                 let _ = upsert_contact_meta(&shared, &jid_str, lid_col, name, "", "").await;
             }
-            runtime.emit_json(
+            runtime.emit_json_async(
                 "CHAT_META_UPDATE",
                 json!({
                     "kind": "CONTACT",
@@ -684,14 +684,14 @@ pub async fn handle_sdk_event(runtime: Arc<BridgeRuntime>, event: Arc<Event>, cl
                     "name": name,
                     "timestamp": cu.timestamp.as_millis(),
                 }),
-            );
+            ).await;
         }
         Event::FavoriteStickerUpdate(fav) => {
             crate::sticker_sync::handle_favorite_update(&runtime, fav).await;
         }
         Event::PinUpdate(pin) => {
             let alt_jid = resolve_chat_alt_jid(&client, &pin.jid).await;
-            runtime.emit_json(
+            runtime.emit_json_async(
                 "CHAT_META_UPDATE",
                 json!({
                     "kind": "PIN",
@@ -700,12 +700,12 @@ pub async fn handle_sdk_event(runtime: Arc<BridgeRuntime>, event: Arc<Event>, cl
                     "pinned": pin.action.pinned.unwrap_or(false),
                     "timestamp": pin.timestamp.as_millis(),
                 }),
-            );
+            ).await;
         }
         Event::MuteUpdate(mute) => {
             let alt_jid = resolve_chat_alt_jid(&client, &mute.jid).await;
             let muted = mute.action.muted.unwrap_or(false);
-            runtime.emit_json(
+            runtime.emit_json_async(
                 "CHAT_META_UPDATE",
                 json!({
                     "kind": "MUTE",
@@ -715,11 +715,11 @@ pub async fn handle_sdk_event(runtime: Arc<BridgeRuntime>, event: Arc<Event>, cl
                     "muteEnd": mute.action.mute_end_timestamp.unwrap_or(0) * 1000,
                     "timestamp": mute.timestamp.as_millis(),
                 }),
-            );
+            ).await;
         }
         Event::ArchiveUpdate(arch) => {
             let alt_jid = resolve_chat_alt_jid(&client, &arch.jid).await;
-            runtime.emit_json(
+            runtime.emit_json_async(
                 "CHAT_META_UPDATE",
                 json!({
                     "kind": "ARCHIVE",
@@ -728,11 +728,11 @@ pub async fn handle_sdk_event(runtime: Arc<BridgeRuntime>, event: Arc<Event>, cl
                     "archived": arch.action.archived.unwrap_or(false),
                     "timestamp": arch.timestamp.as_millis(),
                 }),
-            );
+            ).await;
         }
         Event::MarkChatAsReadUpdate(read) => {
             let alt_jid = resolve_chat_alt_jid(&client, &read.jid).await;
-            runtime.emit_json(
+            runtime.emit_json_async(
                 "CHAT_META_UPDATE",
                 json!({
                     "kind": "MARK_READ",
@@ -741,11 +741,11 @@ pub async fn handle_sdk_event(runtime: Arc<BridgeRuntime>, event: Arc<Event>, cl
                     "read": read.action.read.unwrap_or(true),
                     "timestamp": read.timestamp.as_millis(),
                 }),
-            );
+            ).await;
         }
         Event::DeleteChatUpdate(del) => {
             let alt_jid = resolve_chat_alt_jid(&client, &del.jid).await;
-            runtime.emit_json(
+            runtime.emit_json_async(
                 "CHAT_META_UPDATE",
                 json!({
                     "kind": "DELETE_CHAT",
@@ -753,11 +753,11 @@ pub async fn handle_sdk_event(runtime: Arc<BridgeRuntime>, event: Arc<Event>, cl
                     "altJid": alt_jid,
                     "timestamp": del.timestamp.as_millis(),
                 }),
-            );
+            ).await;
         }
         Event::ClearChatUpdate(clr) => {
             let alt_jid = resolve_chat_alt_jid(&client, &clr.jid).await;
-            runtime.emit_json(
+            runtime.emit_json_async(
                 "CHAT_META_UPDATE",
                 json!({
                     "kind": "CLEAR_CHAT",
@@ -765,7 +765,7 @@ pub async fn handle_sdk_event(runtime: Arc<BridgeRuntime>, event: Arc<Event>, cl
                     "altJid": alt_jid,
                     "timestamp": clr.timestamp.as_millis(),
                 }),
-            );
+            ).await;
         }
         Event::FavoriteStickerUpdate(fav) => {
             let fhash = fav
@@ -774,13 +774,13 @@ pub async fn handle_sdk_event(runtime: Arc<BridgeRuntime>, event: Arc<Event>, cl
                 .as_deref()
                 .map(|b| b.iter().map(|x| format!("{x:02x}")).collect::<String>())
                 .unwrap_or_else(|| fav.filehash.clone());
-            runtime.emit_json(
+            runtime.emit_json_async(
                 "STICKER_ACTION",
                 json!({
                     "fileEncSha256": fhash,
                     "isFavorite": fav.action.is_favorite.unwrap_or(false),
                 }),
-            );
+            ).await;
         }
         Event::ScheduledMessageRevealed(revealed) => {
             crate::scheduled::on_revealed(&runtime, revealed).await;
@@ -810,7 +810,7 @@ pub async fn handle_sdk_event(runtime: Arc<BridgeRuntime>, event: Arc<Event>, cl
             let (sender_jid, alt_sender_jid) =
                 resolve_dm_chat_pair_local(&runtime, &raw_sender, &[&sender_hint]).await;
             if und.unavailable_type == UnavailableType::ViewOnce {
-                runtime.emit_json(
+                runtime.emit_json_async(
                     "VIEW_ONCE_STRIPPED",
                     json!({
                         "id": und.info.id.to_string(),
@@ -826,7 +826,7 @@ pub async fn handle_sdk_event(runtime: Arc<BridgeRuntime>, event: Arc<Event>, cl
                         "viewOnceState": "AVAILABLE",
                         "reason": "",
                     }),
-                );
+                ).await;
             } else if !und.is_unavailable {
                 if und.decrypt_fail_mode == DecryptFailMode::Hide {
                     runtime.emit_log(format!(
@@ -844,7 +844,7 @@ pub async fn handle_sdk_event(runtime: Arc<BridgeRuntime>, event: Arc<Event>, cl
                         "Undecryptable message {} in {chat_jid} (type={:?})",
                         und.info.id, und.unavailable_type
                     ));
-                    runtime.emit_json(
+                    runtime.emit_json_async(
                         "UNDECRYPTABLE_STUB",
                         json!({
                             "id": und.info.id.to_string(),
@@ -857,7 +857,7 @@ pub async fn handle_sdk_event(runtime: Arc<BridgeRuntime>, event: Arc<Event>, cl
                             "timestamp": und.info.timestamp.as_millis(),
                             "unavailableType": unavailable_type,
                         }),
-                    );
+                    ).await;
                 }
             }
         }
@@ -885,7 +885,7 @@ pub async fn handle_sdk_event(runtime: Arc<BridgeRuntime>, event: Arc<Event>, cl
                 } else {
                     resolve_dm_chat_pair_local(&runtime, &raw_part, &[]).await
                 };
-                runtime.emit_json(
+                runtime.emit_json_async(
                     "MESSAGE_REVOKE",
                     json!({
                         "chatJid": chat_jid,
@@ -897,14 +897,14 @@ pub async fn handle_sdk_event(runtime: Arc<BridgeRuntime>, event: Arc<Event>, cl
                         "isStatus": false,
                         "isDeleteForMe": true,
                     }),
-                );
+                ).await;
             }
         }
         Event::DisappearingModeChanged(dm) => {
             let raw_jid = canonical_jid_str(&dm.from.to_string());
             let (jid_s, alt_jid) = resolve_dm_chat_pair_local(&runtime, &raw_jid, &[]).await;
             runtime.set_chat_ephemeral(&jid_s, dm.duration);
-            runtime.emit_json(
+            runtime.emit_json_async(
                 "CHAT_META_UPDATE",
                 json!({
                     "kind": "EPHEMERAL",
@@ -913,7 +913,7 @@ pub async fn handle_sdk_event(runtime: Arc<BridgeRuntime>, event: Arc<Event>, cl
                     "ephemeralSec": dm.duration,
                     "timestamp": dm.setting_timestamp.as_millis(),
                 }),
-            );
+            ).await;
         }
         Event::IncomingCall(call) => {
             runtime.voip.on_incoming_call_event(call, &runtime);
@@ -1069,7 +1069,7 @@ async fn emit_call_log_record(
         resolve_dm_chat_pair_local(runtime, &raw_sender_jid, &[]).await;
     let (body, duration_sec) = format_call_record_body(record, from_me);
 
-    runtime.emit_json(
+    runtime.emit_json_async(
         "CALL_LOG_UPSERT",
         json!({
             "id": msg_id,
@@ -1085,7 +1085,7 @@ async fn emit_call_log_record(
             "msgType": "CALL",
             "isSync": is_sync,
         }),
-    );
+    ).await;
 }
 
 fn pick_individual_sender<'a>(candidates: &[Option<&'a str>]) -> Option<&'a str> {
@@ -1296,7 +1296,7 @@ async fn process_history_sync(runtime: Arc<BridgeRuntime>, lazy: LazyHistorySync
             }
         }
         if !history_lid_mappings.is_empty() {
-            runtime.emit_json("LID_PN_MAPPINGS", json!({ "mappings": history_lid_mappings }));
+            runtime.emit_json_async("LID_PN_MAPPINGS", json!({ "mappings": history_lid_mappings })).await;
         }
         for p in &rem.pushnames {
             let Some(jid_s) = p.id.as_deref() else { continue };
@@ -1375,10 +1375,10 @@ async fn process_history_sync(runtime: Arc<BridgeRuntime>, lazy: LazyHistorySync
                 history_member_labels(&conv.participant, &lid_to_pn, &pn_to_lid, shared.as_ref())
                     .await;
             if !labels.is_empty() {
-                runtime.emit_json(
+                runtime.emit_json_async(
                     "MEMBER_LABELS_SYNC",
                     json!({ "groupJid": chat_jid, "labels": labels }),
-                );
+                ).await;
             }
         }
         let conv_eph = conv.ephemeral_expiration.unwrap_or(0);
@@ -1719,7 +1719,7 @@ async fn process_history_sync(runtime: Arc<BridgeRuntime>, lazy: LazyHistorySync
                         .filter(|known| known.len() > def.options.len())
                         .map(|options| crate::polls::PollDefinition { options, selectable: def.selectable })
                         .unwrap_or(def);
-                    crate::polls::apply_history_votes(&runtime, &poll_chat, &msg_id, &def, &web_msg.poll_updates);
+                    crate::polls::apply_history_votes(&runtime, &poll_chat, &msg_id, &def, &web_msg.poll_updates).await;
                 }
             }
 
@@ -1737,7 +1737,7 @@ async fn process_history_sync(runtime: Arc<BridgeRuntime>, lazy: LazyHistorySync
             }
 
             if msgs_batch.len() + statuses_batch.len() >= BATCH_LIMIT {
-                runtime.emit_json(
+                runtime.emit_json_async(
                     "HISTORY_SYNC_BATCH",
                     json!({
                         "syncType": sync_type,
@@ -1751,7 +1751,7 @@ async fn process_history_sync(runtime: Arc<BridgeRuntime>, lazy: LazyHistorySync
                         "revokes": std::mem::take(&mut revokes_batch),
                         "isFinal": false,
                     }),
-                );
+                ).await;
             }
         }
     }
@@ -1769,7 +1769,7 @@ async fn process_history_sync(runtime: Arc<BridgeRuntime>, lazy: LazyHistorySync
         .await;
     }
 
-    runtime.emit_json(
+    runtime.emit_json_async(
         "HISTORY_SYNC_BATCH",
         json!({
             "syncType": sync_type,
@@ -1783,7 +1783,7 @@ async fn process_history_sync(runtime: Arc<BridgeRuntime>, lazy: LazyHistorySync
             "revokes": revokes_batch,
             "isFinal": true,
         }),
-    );
+    ).await;
 }
 
 #[cfg(test)]

@@ -1,4 +1,4 @@
-//! Priority event lanes between the Rust engine and the JVM callback pump (Part A2.1).
+//! Priority event lanes between the Rust engine and the JVM callback pump (Parts A2.1 & A2.2).
 //!
 //! Every bridge event type is classified in one authoritative table ([`EVENT_LANE_TABLE`]) into
 //! four isolated lanes so bulk sync traffic (history sync, contact sync, avatar fetches,
@@ -8,18 +8,23 @@
 //!   connection/pairing lifecycle.
 //! - [`EventLane::Normal`]: chat/group/contact updates, app-state changes, media status, stickers.
 //! - [`EventLane::Merge`]: typing, presence, online, last seen — coalesced in place to keep only
-//!   the latest state per `(event_type, chat_key)`.
+//!   the latest state per `(event_type, chat_key)` and drained each tick.
 //! - [`EventLane::Bulk`]: history sync, contact sync, group/newsletter sync, avatar fetches,
 //!   newsletter backfill, bridge logs.
 //!
-//! This module intentionally uses only `std` (no Tokio dependency) so callers from any thread
-//! (Tokio workers, native VoIP threads, logger callbacks, JNI threads) can enqueue safely without
-//! requiring an active Tokio reactor, while the permanently JVM-attached `wupp-jni-events` OS
+//! Async producers call [`EventLaneQueue::send`] which applies per-lane backpressure via a
+//! [`tokio::sync::Semaphore`] on `Critical`, `Normal`, and `Bulk` so high-volume sync bursts pause
+//! the producer instead of silently dropping events. Synchronous non-blocking callers (logger,
+//! real-time audio callbacks) can still use [`EventLaneQueue::try_enqueue`], and a dropped-event
+//! counter is always tracked for diagnostics. The permanently JVM-attached `wupp-jni-events` OS
 //! thread sleeps on a single [`Condvar`] at 0% idle CPU.
 
 use std::borrow::Cow;
 use std::collections::{HashMap, VecDeque};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Condvar, Mutex};
+
+use tokio::sync::Semaphore;
 
 /// Priority lane for a Rust -> JVM bridge event.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -209,7 +214,7 @@ pub enum EnqueueOutcome {
     },
 }
 
-/// Snapshot of queue depths and drop/coalesce counters (used in diagnostics & tests).
+/// Snapshot of queue depths, drop/coalesce counters, and backpressure waits (used in diagnostics & tests).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct LaneMetricsSnapshot {
     pub critical_len: usize,
@@ -221,10 +226,10 @@ pub struct LaneMetricsSnapshot {
     pub merge_evicted: u64,
     pub bulk_dropped: u64,
     pub merge_coalesced: u64,
+    pub backpressure_waits: u64,
 }
 
 impl LaneMetricsSnapshot {
-    #[allow(dead_code)]
     pub fn total_dropped(self) -> u64 {
         self.critical_dropped + self.normal_dropped + self.merge_evicted + self.bulk_dropped
     }
@@ -285,30 +290,151 @@ impl LaneState {
         }
         None
     }
+
+    fn drain_merge_all(&mut self) -> Vec<QueuedEvent> {
+        let mut out = Vec::with_capacity(self.merge_latest.len());
+        while let Some(key) = self.merge_order.pop_front() {
+            if let Some(ev) = self.merge_latest.remove(&key) {
+                out.push(ev);
+            }
+        }
+        out
+    }
 }
 
 /// Thread-safe 4-lane priority queue feeding the JNI event pump thread.
+///
+/// Each FIFO lane (`Critical`, `Normal`, `Bulk`) is backed by a [`Semaphore`] with permits equal
+/// to its capacity. Every push consumes 1 permit (`permit.forget()`) and every pop returns 1
+/// permit (`sem.add_permits(1)`). Async callers wait via [`EventLaneQueue::send`] when a lane is
+/// full instead of dropping events; sync callers use [`EventLaneQueue::try_enqueue`].
 pub struct EventLaneQueue {
     caps: LaneCapacities,
+    critical_sem: Semaphore,
+    normal_sem: Semaphore,
+    bulk_sem: Semaphore,
+    backpressure_waits: AtomicU64,
     state: Mutex<LaneState>,
     not_empty: Condvar,
 }
 
 impl EventLaneQueue {
     pub fn new(caps: LaneCapacities) -> Self {
+        let safe_caps = LaneCapacities {
+            critical: caps.critical.max(1),
+            normal: caps.normal.max(1),
+            merge_max_keys: caps.merge_max_keys.max(1),
+            bulk: caps.bulk.max(1),
+        };
         Self {
-            caps: LaneCapacities {
-                critical: caps.critical.max(1),
-                normal: caps.normal.max(1),
-                merge_max_keys: caps.merge_max_keys.max(1),
-                bulk: caps.bulk.max(1),
-            },
-            state: Mutex::new(LaneState::new(caps)),
+            caps: safe_caps,
+            critical_sem: Semaphore::new(safe_caps.critical),
+            normal_sem: Semaphore::new(safe_caps.normal),
+            bulk_sem: Semaphore::new(safe_caps.bulk),
+            backpressure_waits: AtomicU64::new(0),
+            state: Mutex::new(LaneState::new(safe_caps)),
             not_empty: Condvar::new(),
         }
     }
 
-    /// Enqueues an event into `lane`.
+    fn lane_semaphore(&self, lane: EventLane) -> Option<&Semaphore> {
+        match lane {
+            EventLane::Critical => Some(&self.critical_sem),
+            EventLane::Normal => Some(&self.normal_sem),
+            EventLane::Bulk => Some(&self.bulk_sem),
+            EventLane::Merge => None,
+        }
+    }
+
+    fn release_permit(&self, lane: EventLane) {
+        if let Some(sem) = self.lane_semaphore(lane) {
+            sem.add_permits(1);
+        }
+    }
+
+    fn resolve_effective_lane<'a>(
+        lane: EventLane,
+        merge_chat_key: Option<&'a str>,
+    ) -> (EventLane, Option<&'a str>) {
+        let trimmed = merge_chat_key.map(str::trim).filter(|s| !s.is_empty());
+        match (lane, trimmed) {
+            (EventLane::Merge, None) => (EventLane::Normal, None),
+            (l, k) => (l, k),
+        }
+    }
+
+    /// Enqueues an event with async backpressure on `Critical`, `Normal`, and `Bulk`.
+    ///
+    /// When the target FIFO lane is full, the caller awaits until the JNI pump frees a slot —
+    /// no silent drops. `Merge` never waits: it updates the latest entry for `(event_type, chat_key)`
+    /// in place. Returns [`EnqueueOutcome::Dropped`] only if the queue has been closed.
+    pub async fn send(
+        &self,
+        lane: EventLane,
+        event_type: Cow<'static, str>,
+        payload_json: String,
+        merge_chat_key: Option<&str>,
+    ) -> EnqueueOutcome {
+        let (effective_lane, clean_key) = Self::resolve_effective_lane(lane, merge_chat_key);
+
+        if effective_lane == EventLane::Merge {
+            return self.upsert_merge(event_type, payload_json, clean_key.expect("non-empty merge key"));
+        }
+
+        let sem = self
+            .lane_semaphore(effective_lane)
+            .expect("non-Merge lane always has a semaphore");
+
+        // Fast path avoids async suspension overhead when capacity is available.
+        let permit = match sem.try_acquire() {
+            Ok(p) => p,
+            Err(_) => {
+                self.backpressure_waits.fetch_add(1, Ordering::Relaxed);
+                match sem.acquire().await {
+                    Ok(p) => p,
+                    Err(_) => {
+                        let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
+                        let total = Self::record_drop(&mut guard, effective_lane);
+                        return EnqueueOutcome::Dropped {
+                            lane: effective_lane,
+                            lane_dropped_total: total,
+                        };
+                    }
+                }
+            }
+        };
+
+        let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        if guard.closed {
+            // Dropping `permit` without `forget()` returns it cleanly.
+            let total = Self::record_drop(&mut guard, effective_lane);
+            return EnqueueOutcome::Dropped {
+                lane: effective_lane,
+                lane_dropped_total: total,
+            };
+        }
+
+        let was_empty = guard.is_all_empty();
+        let event = QueuedEvent {
+            event_type,
+            payload_json,
+        };
+        match effective_lane {
+            EventLane::Critical => guard.critical.push_back(event),
+            EventLane::Normal => guard.normal.push_back(event),
+            EventLane::Bulk => guard.bulk.push_back(event),
+            EventLane::Merge => unreachable!(),
+        }
+        // Transfer permit ownership to the queued item; released when popped.
+        permit.forget();
+
+        if was_empty {
+            self.not_empty.notify_one();
+        }
+        EnqueueOutcome::Enqueued
+    }
+
+    /// Non-blocking enqueue for synchronous callers that cannot `.await` (logger, real-time audio).
     ///
     /// For [`EventLane::Merge`], pass the normalized chat/contact key in `merge_chat_key`.
     /// If `merge_chat_key` is missing or empty, the event is routed to [`EventLane::Normal`]
@@ -320,9 +446,23 @@ impl EventLaneQueue {
         payload_json: String,
         merge_chat_key: Option<&str>,
     ) -> EnqueueOutcome {
-        let effective_lane = match (lane, merge_chat_key.map(str::trim).filter(|s| !s.is_empty())) {
-            (EventLane::Merge, None) => EventLane::Normal,
-            (l, _) => l,
+        let (effective_lane, clean_key) = Self::resolve_effective_lane(lane, merge_chat_key);
+
+        if effective_lane == EventLane::Merge {
+            return self.upsert_merge(event_type, payload_json, clean_key.expect("non-empty merge key"));
+        }
+
+        let sem = self
+            .lane_semaphore(effective_lane)
+            .expect("non-Merge lane always has a semaphore");
+
+        let Ok(permit) = sem.try_acquire() else {
+            let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            let total = Self::record_drop(&mut guard, effective_lane);
+            return EnqueueOutcome::Dropped {
+                lane: effective_lane,
+                lane_dropped_total: total,
+            };
         };
 
         let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
@@ -336,75 +476,65 @@ impl EventLaneQueue {
 
         let was_empty = guard.is_all_empty();
         let event = QueuedEvent {
+            event_type,
+            payload_json,
+        };
+        match effective_lane {
+            EventLane::Critical => guard.critical.push_back(event),
+            EventLane::Normal => guard.normal.push_back(event),
+            EventLane::Bulk => guard.bulk.push_back(event),
+            EventLane::Merge => unreachable!(),
+        }
+        permit.forget();
+
+        if was_empty {
+            self.not_empty.notify_one();
+        }
+        EnqueueOutcome::Enqueued
+    }
+
+    fn upsert_merge(
+        &self,
+        event_type: Cow<'static, str>,
+        payload_json: String,
+        chat_key: &str,
+    ) -> EnqueueOutcome {
+        let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        if guard.closed {
+            let total = Self::record_drop(&mut guard, EventLane::Merge);
+            return EnqueueOutcome::Dropped {
+                lane: EventLane::Merge,
+                lane_dropped_total: total,
+            };
+        }
+
+        let was_empty = guard.is_all_empty();
+        let key = MergeKey {
             event_type: event_type.clone(),
+            chat_key: chat_key.to_string(),
+        };
+        let event = QueuedEvent {
+            event_type,
             payload_json,
         };
 
-        let outcome = match effective_lane {
-            EventLane::Critical => {
-                if guard.critical.len() >= self.caps.critical {
-                    let total = Self::record_drop(&mut guard, EventLane::Critical);
-                    EnqueueOutcome::Dropped {
-                        lane: EventLane::Critical,
-                        lane_dropped_total: total,
-                    }
-                } else {
-                    guard.critical.push_back(event);
-                    EnqueueOutcome::Enqueued
+        let outcome = if let Some(slot) = guard.merge_latest.get_mut(&key) {
+            *slot = event;
+            guard.merge_coalesced += 1;
+            EnqueueOutcome::Coalesced
+        } else {
+            if guard.merge_latest.len() >= self.caps.merge_max_keys {
+                if let Some(evicted_key) = guard.merge_order.pop_front() {
+                    guard.merge_latest.remove(&evicted_key);
+                    guard.merge_evicted += 1;
                 }
             }
-            EventLane::Normal => {
-                if guard.normal.len() >= self.caps.normal {
-                    let total = Self::record_drop(&mut guard, EventLane::Normal);
-                    EnqueueOutcome::Dropped {
-                        lane: EventLane::Normal,
-                        lane_dropped_total: total,
-                    }
-                } else {
-                    guard.normal.push_back(event);
-                    EnqueueOutcome::Enqueued
-                }
-            }
-            EventLane::Merge => {
-                let chat_key = merge_chat_key
-                    .map(str::trim)
-                    .expect("non-empty merge key checked above")
-                    .to_string();
-                let key = MergeKey {
-                    event_type,
-                    chat_key,
-                };
-                if let Some(slot) = guard.merge_latest.get_mut(&key) {
-                    *slot = event;
-                    guard.merge_coalesced += 1;
-                    EnqueueOutcome::Coalesced
-                } else {
-                    if guard.merge_latest.len() >= self.caps.merge_max_keys {
-                        if let Some(evicted_key) = guard.merge_order.pop_front() {
-                            guard.merge_latest.remove(&evicted_key);
-                            guard.merge_evicted += 1;
-                        }
-                    }
-                    guard.merge_order.push_back(key.clone());
-                    guard.merge_latest.insert(key, event);
-                    EnqueueOutcome::Enqueued
-                }
-            }
-            EventLane::Bulk => {
-                if guard.bulk.len() >= self.caps.bulk {
-                    let total = Self::record_drop(&mut guard, EventLane::Bulk);
-                    EnqueueOutcome::Dropped {
-                        lane: EventLane::Bulk,
-                        lane_dropped_total: total,
-                    }
-                } else {
-                    guard.bulk.push_back(event);
-                    EnqueueOutcome::Enqueued
-                }
-            }
+            guard.merge_order.push_back(key.clone());
+            guard.merge_latest.insert(key, event);
+            EnqueueOutcome::Enqueued
         };
 
-        if was_empty && matches!(outcome, EnqueueOutcome::Enqueued | EnqueueOutcome::Coalesced) {
+        if was_empty {
             self.not_empty.notify_one();
         }
         outcome
@@ -434,35 +564,59 @@ impl EventLaneQueue {
     /// Blocks until an event is available in any lane, returning the highest-priority pending
     /// event (`Critical` > `Normal` > `Merge` > `Bulk`), or `None` once closed and drained.
     pub fn recv_blocking(&self) -> Option<(EventLane, QueuedEvent)> {
-        let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        loop {
-            if let Some(item) = guard.pop_highest_priority() {
-                return Some(item);
+        let popped = {
+            let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            loop {
+                if let Some(item) = guard.pop_highest_priority() {
+                    break Some(item);
+                }
+                if guard.closed {
+                    break None;
+                }
+                guard = self.not_empty.wait(guard).unwrap_or_else(|e| e.into_inner());
             }
-            if guard.closed {
-                return None;
-            }
-            guard = self.not_empty.wait(guard).unwrap_or_else(|e| e.into_inner());
+        };
+        if let Some((lane, _)) = &popped {
+            self.release_permit(*lane);
         }
+        popped
     }
 
     /// Non-blocking dequeue of the highest-priority pending event.
     #[allow(dead_code)]
     pub fn try_recv(&self) -> Option<(EventLane, QueuedEvent)> {
-        let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        guard.pop_highest_priority()
+        let popped = {
+            let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            guard.pop_highest_priority()
+        };
+        if let Some((lane, _)) = &popped {
+            self.release_permit(*lane);
+        }
+        popped
     }
 
-    /// Marks the queue closed and wakes any waiting consumer thread after pending events drain.
+    /// Drains the entire `Merge` lane (`HashMap<key, latest>`) for one tick in FIFO key order.
+    #[allow(dead_code)]
+    pub fn drain_merge_tick(&self) -> Vec<QueuedEvent> {
+        let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        guard.drain_merge_all()
+    }
+
+    /// Marks the queue closed, unblocks all awaiting `send().await` producers, and wakes any
+    /// waiting consumer thread after pending events drain.
     #[allow(dead_code)]
     pub fn close(&self) {
-        let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        guard.closed = true;
+        {
+            let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            guard.closed = true;
+        }
+        self.critical_sem.close();
+        self.normal_sem.close();
+        self.bulk_sem.close();
         self.not_empty.notify_all();
     }
 
-    /// Returns a point-in-time snapshot of lane queue lengths and drop/coalesce counters.
-    #[allow(dead_code)]
+    /// Returns a point-in-time snapshot of lane queue lengths, dropped counts, and waits.
     pub fn metrics_snapshot(&self) -> LaneMetricsSnapshot {
         let guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
         LaneMetricsSnapshot {
@@ -475,6 +629,7 @@ impl EventLaneQueue {
             merge_evicted: guard.merge_evicted,
             bulk_dropped: guard.bulk_dropped,
             merge_coalesced: guard.merge_coalesced,
+            backpressure_waits: self.backpressure_waits.load(Ordering::Relaxed),
         }
     }
 }
@@ -735,9 +890,13 @@ mod tests {
         let mut found_count = 0usize;
         let needles = [
             "emit_json(",
+            "emit_json_async(",
             "emit_raw_json(",
+            "emit_raw_json_async(",
             "emit_json_in_lane(",
+            "emit_json_in_lane_async(",
             "emit_raw_json_in_lane(",
+            "emit_raw_json_in_lane_async(",
         ];
 
         for entry in entries.flatten() {
@@ -755,7 +914,7 @@ mod tests {
                     let after_call = search_from + pos + needle.len();
                     search_from = after_call;
                     // Find the first quoted string literal within the next 120 bytes (covers multiline calls
-                    // and `emit_json_in_lane(EventLane::Bulk, "EVENT", ...)`).
+                    // and `emit_json_in_lane_async(EventLane::Bulk, "EVENT", ...)`).
                     let window_end = (after_call + 120).min(content.len());
                     let window = &content[after_call..window_end];
                     if let Some(q1) = window.find('"') {
@@ -786,5 +945,215 @@ mod tests {
             unmapped.is_empty(),
             "found unmapped event type(s) missing from EVENT_LANE_TABLE: {unmapped:?}"
         );
+    }
+
+    #[test]
+    fn drain_merge_tick_drains_all_latest_keys_in_one_tick() {
+        let q = EventLaneQueue::new(LaneCapacities::default());
+        q.try_enqueue(EventLane::Merge, Cow::Borrowed("PRESENCE"), "a1".into(), Some("a@s"));
+        q.try_enqueue(EventLane::Merge, Cow::Borrowed("PRESENCE"), "a2".into(), Some("a@s"));
+        q.try_enqueue(EventLane::Merge, Cow::Borrowed("CHAT_PRESENCE"), "t1".into(), Some("a@s"));
+        q.try_enqueue(EventLane::Merge, Cow::Borrowed("PRESENCE"), "b1".into(), Some("b@s"));
+
+        let tick = q.drain_merge_tick();
+        assert_eq!(tick.len(), 3);
+        assert_eq!(tick[0].payload_json, "a2");
+        assert_eq!(tick[1].payload_json, "t1");
+        assert_eq!(tick[2].payload_json, "b1");
+        assert!(q.drain_merge_tick().is_empty());
+        assert_eq!(q.metrics_snapshot().merge_len, 0);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn stress_replay_10k_events_across_all_lanes_loses_zero() {
+        // Deliberately tiny capacities (16 slots per FIFO lane) to force heavy backpressure.
+        let q = Arc::new(EventLaneQueue::new(LaneCapacities {
+            critical: 16,
+            normal: 16,
+            merge_max_keys: 64,
+            bulk: 16,
+        }));
+
+        const CRIT_COUNT: usize = 2_000;
+        const NORM_COUNT: usize = 2_000;
+        const BULK_COUNT: usize = 6_000;
+        const MERGE_COUNT: usize = 1_000;
+
+        let q_cons = Arc::clone(&q);
+        let consumer = thread::spawn(move || {
+            let mut crit_seen = Vec::with_capacity(CRIT_COUNT);
+            let mut norm_seen = Vec::with_capacity(NORM_COUNT);
+            let mut bulk_seen = Vec::with_capacity(BULK_COUNT);
+            let mut merge_seen = 0usize;
+
+            while let Some((lane, ev)) = q_cons.recv_blocking() {
+                match lane {
+                    EventLane::Critical => crit_seen.push(ev.payload_json),
+                    EventLane::Normal => norm_seen.push(ev.payload_json),
+                    EventLane::Bulk => bulk_seen.push(ev.payload_json),
+                    EventLane::Merge => merge_seen += 1,
+                }
+            }
+            (crit_seen, norm_seen, bulk_seen, merge_seen)
+        });
+
+        let q_c = Arc::clone(&q);
+        let p_crit = tokio::spawn(async move {
+            for i in 0..CRIT_COUNT {
+                let res = q_c
+                    .send(
+                        EventLane::Critical,
+                        Cow::Borrowed("MESSAGE_UPSERT"),
+                        i.to_string(),
+                        None,
+                    )
+                    .await;
+                assert_eq!(res, EnqueueOutcome::Enqueued);
+            }
+        });
+
+        let q_n = Arc::clone(&q);
+        let p_norm = tokio::spawn(async move {
+            for i in 0..NORM_COUNT {
+                let res = q_n
+                    .send(
+                        EventLane::Normal,
+                        Cow::Borrowed("CHAT_META_UPDATE"),
+                        i.to_string(),
+                        None,
+                    )
+                    .await;
+                assert_eq!(res, EnqueueOutcome::Enqueued);
+            }
+        });
+
+        let q_b = Arc::clone(&q);
+        let p_bulk = tokio::spawn(async move {
+            for i in 0..BULK_COUNT {
+                let res = q_b
+                    .send(
+                        EventLane::Bulk,
+                        Cow::Borrowed("HISTORY_SYNC_BATCH"),
+                        i.to_string(),
+                        None,
+                    )
+                    .await;
+                assert_eq!(res, EnqueueOutcome::Enqueued);
+            }
+        });
+
+        let q_m = Arc::clone(&q);
+        let p_merge = tokio::spawn(async move {
+            for i in 0..MERGE_COUNT {
+                let key = format!("chat_{}@s.whatsapp.net", i % 10);
+                let res = q_m
+                    .send(
+                        EventLane::Merge,
+                        Cow::Borrowed("CHAT_PRESENCE"),
+                        i.to_string(),
+                        Some(&key),
+                    )
+                    .await;
+                assert!(matches!(res, EnqueueOutcome::Enqueued | EnqueueOutcome::Coalesced));
+            }
+        });
+
+        p_crit.await.unwrap();
+        p_norm.await.unwrap();
+        p_bulk.await.unwrap();
+        p_merge.await.unwrap();
+        q.close();
+
+        let (crit_seen, norm_seen, bulk_seen, merge_seen) = consumer.join().unwrap();
+        let snap = q.metrics_snapshot();
+
+        assert_eq!(snap.total_dropped(), 0, "stress replay must lose 0 events: {snap:?}");
+        assert!(
+            snap.backpressure_waits > 0,
+            "expected backpressure waits on 16-slot queue with 10,000 events"
+        );
+        assert_eq!(crit_seen.len(), CRIT_COUNT);
+        assert_eq!(norm_seen.len(), NORM_COUNT);
+        assert_eq!(bulk_seen.len(), BULK_COUNT);
+        assert!(merge_seen > 0);
+
+        // Verify strict FIFO order preserved inside every FIFO lane.
+        for (i, v) in crit_seen.iter().enumerate() {
+            assert_eq!(v, &i.to_string());
+        }
+        for (i, v) in norm_seen.iter().enumerate() {
+            assert_eq!(v, &i.to_string());
+        }
+        for (i, v) in bulk_seen.iter().enumerate() {
+            assert_eq!(v, &i.to_string());
+        }
+    }
+
+    #[tokio::test]
+    async fn send_await_cancellation_does_not_leak_permits() {
+        let q = Arc::new(EventLaneQueue::new(LaneCapacities {
+            critical: 1,
+            normal: 1,
+            merge_max_keys: 4,
+            bulk: 1,
+        }));
+
+        // Fill the single Critical slot.
+        assert_eq!(
+            q.send(EventLane::Critical, Cow::Borrowed("RECEIPT"), "1".into(), None)
+                .await,
+            EnqueueOutcome::Enqueued
+        );
+
+        // Start a second send that blocks on backpressure, then cancel it via timeout.
+        let timed = tokio::time::timeout(
+            std::time::Duration::from_millis(20),
+            q.send(EventLane::Critical, Cow::Borrowed("RECEIPT"), "2".into(), None),
+        )
+        .await;
+        assert!(timed.is_err(), "second send should block while slot is full");
+
+        // Pop the first item; permit must be cleanly returned so a third send succeeds immediately.
+        let (_, popped) = q.try_recv().unwrap();
+        assert_eq!(popped.payload_json, "1");
+
+        assert_eq!(
+            q.try_enqueue(EventLane::Critical, Cow::Borrowed("RECEIPT"), "3".into(), None),
+            EnqueueOutcome::Enqueued
+        );
+    }
+
+    #[tokio::test]
+    async fn close_unblocks_waiting_async_senders() {
+        let q = Arc::new(EventLaneQueue::new(LaneCapacities {
+            critical: 1,
+            normal: 1,
+            merge_max_keys: 4,
+            bulk: 1,
+        }));
+        assert_eq!(
+            q.send(EventLane::Bulk, Cow::Borrowed("HISTORY_SYNC_BATCH"), "1".into(), None)
+                .await,
+            EnqueueOutcome::Enqueued
+        );
+
+        let q_waiter = Arc::clone(&q);
+        let waiter = tokio::spawn(async move {
+            q_waiter
+                .send(EventLane::Bulk, Cow::Borrowed("HISTORY_SYNC_BATCH"), "2".into(), None)
+                .await
+        });
+
+        tokio::time::sleep(std::time::Duration::from_millis(15)).await;
+        q.close();
+
+        let outcome = waiter.await.unwrap();
+        assert!(matches!(
+            outcome,
+            EnqueueOutcome::Dropped {
+                lane: EventLane::Bulk,
+                ..
+            }
+        ));
     }
 }

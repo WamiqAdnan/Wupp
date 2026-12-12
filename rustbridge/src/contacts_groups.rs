@@ -212,7 +212,7 @@ pub async fn fetch_and_cache_avatar_if_needed(
     if !full_res {
         if let Some(existing) = cached_path {
             let local_path = existing.to_string_lossy().into_owned();
-            runtime.emit_json_in_lane(
+            runtime.emit_json_in_lane_async(
                 EventLane::Bulk,
                 "PROFILE_UPDATE",
                 json!({
@@ -224,7 +224,7 @@ pub async fn fetch_and_cache_avatar_if_needed(
                     "removed": false,
                     "timestamp": now_millis(),
                 }),
-            );
+            ).await;
             return Ok(local_path);
         }
         if let Some(ref sdb) = shared {
@@ -283,7 +283,7 @@ pub async fn fetch_and_cache_avatar_if_needed(
                 }
                 let local_path = out_path.to_string_lossy().into_owned();
                 let lane = if full_res { EventLane::Normal } else { EventLane::Bulk };
-                runtime.emit_json_in_lane(
+                runtime.emit_json_in_lane_async(
                     lane,
                     "PROFILE_UPDATE",
                     json!({
@@ -295,7 +295,7 @@ pub async fn fetch_and_cache_avatar_if_needed(
                         "removed": false,
                         "timestamp": now_millis(),
                     }),
-                );
+                ).await;
                 return Ok(local_path);
             }
         }
@@ -379,7 +379,7 @@ pub async fn fetch_and_cache_avatar_if_needed(
 
     let local_path = out_path.to_string_lossy().into_owned();
     let lane = if full_res { EventLane::Normal } else { EventLane::Bulk };
-    runtime.emit_json_in_lane(
+    runtime.emit_json_in_lane_async(
         lane,
         "PROFILE_UPDATE",
         json!({
@@ -391,7 +391,7 @@ pub async fn fetch_and_cache_avatar_if_needed(
             "removed": false,
             "timestamp": now_millis(),
         }),
-    );
+    ).await;
     Ok(local_path)
 }
 
@@ -486,7 +486,7 @@ async fn sync_inner(
                 avatar_targets.push(g.id);
             }
             if !group_batch.is_empty() {
-                runtime.emit_json("GROUPS_SYNC_BATCH", json!({ "groups": group_batch }));
+                runtime.emit_json_async("GROUPS_SYNC_BATCH", json!({ "groups": group_batch })).await;
             }
         }
 
@@ -522,7 +522,7 @@ async fn sync_inner(
                 nl_tasks.push((nl_jid, nl.preview_url, nl.picture_url));
             }
             if !ch_batch.is_empty() {
-                runtime.emit_json("NEWSLETTERS_SYNC_BATCH", json!({ "channels": ch_batch }));
+                runtime.emit_json_async("NEWSLETTERS_SYNC_BATCH", json!({ "channels": ch_batch })).await;
             }
             if !nl_tasks.is_empty() {
                 let rt_nl = Arc::clone(runtime);
@@ -557,7 +557,7 @@ async fn sync_inner(
                                         }
                                         if fs::write(&out_path, &bytes).is_ok() {
                                             let local = out_path.to_string_lossy().into_owned();
-                                            rt_nl.emit_json_in_lane(
+                                            rt_nl.emit_json_in_lane_async(
                                                 EventLane::Bulk,
                                                 "PROFILE_UPDATE",
                                                 json!({
@@ -569,7 +569,7 @@ async fn sync_inner(
                                                     "removed": false,
                                                     "timestamp": now_millis(),
                                                 }),
-                                            );
+                                            ).await;
                                         }
                                         break;
                                     }
@@ -699,7 +699,7 @@ async fn sync_inner(
                                 }));
                             }
                             if let Some(about) = ui.status.filter(|s| !s.is_empty()) {
-                                runtime.emit_json_in_lane(
+                                runtime.emit_json_in_lane_async(
                                     EventLane::Bulk,
                                     "PROFILE_UPDATE",
                                     json!({
@@ -710,7 +710,7 @@ async fn sync_inner(
                                         "removed": false,
                                         "timestamp": now_millis(),
                                     }),
-                                );
+                                ).await;
                             }
                         }
                     }
@@ -723,10 +723,10 @@ async fn sync_inner(
                 }
             }
             if !contact_batch.is_empty() && runtime.is_session_authenticated(session_gen) {
-                runtime.emit_json("CONTACTS_SYNC_BATCH", json!({ "contacts": contact_batch }));
+                runtime.emit_json_async("CONTACTS_SYNC_BATCH", json!({ "contacts": contact_batch })).await;
             }
             if !username_batch.is_empty() && runtime.is_session_authenticated(session_gen) {
-                runtime.emit_json("USERNAMES_UPDATE", json!({ "users": username_batch }));
+                runtime.emit_json_async("USERNAMES_UPDATE", json!({ "users": username_batch })).await;
             }
         }
     }
@@ -964,7 +964,7 @@ pub async fn resolve_participant_names_json(runtime: &BridgeRuntime, jids_csv: &
             }
         }
         if !discovered_mappings.is_empty() {
-            runtime.emit_json("LID_PN_MAPPINGS", json!({ "mappings": discovered_mappings }));
+            runtime.emit_json_async("LID_PN_MAPPINGS", json!({ "mappings": discovered_mappings })).await;
         }
     }
 
@@ -1114,7 +1114,7 @@ async fn persist_and_emit_group_participant_mappings(
         mappings.push(json!({ "pn": pn, "lid": lid }));
     }
     if !mappings.is_empty() {
-        runtime.emit_json("LID_PN_MAPPINGS", json!({ "mappings": mappings }));
+        runtime.emit_json_async("LID_PN_MAPPINGS", json!({ "mappings": mappings })).await;
     }
 }
 
@@ -1261,14 +1261,14 @@ pub async fn fetch_group_lock_state(
         }
     };
     let locked = meta.is_announcement;
-    runtime.emit_json(
+    runtime.emit_json_async(
         "CHAT_META_UPDATE",
         json!({
             "kind": "GROUP_ANNOUNCE",
             "jid": canonical_jid_str(&meta.id.to_string()),
             "locked": locked,
         }),
-    );
+    ).await;
     Ok(Some(locked))
 }
 
@@ -1356,7 +1356,7 @@ pub async fn fetch_newsletter_messages_inner(
             } else {
                 EventLane::Critical
             };
-            runtime.emit_json_in_lane(lane, "MESSAGE_UPSERT", payload);
+            runtime.emit_json_in_lane_async(lane, "MESSAGE_UPSERT", payload).await;
         }
     }
 }

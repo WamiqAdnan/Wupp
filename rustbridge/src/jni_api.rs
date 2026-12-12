@@ -1718,3 +1718,17 @@ pub extern "system" fn Java_com_wa_bridge_whatsbridge_Whatsbridge_nativePostStat
         }
     }
 }
+
+/// Returns JSON counters for the Rust 4-lane event queue (dropped, coalesced, backpressure waits,
+/// and current queue lengths) for the Diagnostics report (A2.2).
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_wa_bridge_whatsbridge_Whatsbridge_nativeGetEventLaneStatsJson<'a>(
+    mut env: JNIEnv<'a>,
+    _cls: JClass<'a>,
+) -> jstring {
+    let Some(rt) = BridgeRuntime::get() else {
+        return new_jstr(&mut env, "");
+    };
+    let json = rt.event_lane_stats_json();
+    new_jstr(&mut env, &json)
+}
