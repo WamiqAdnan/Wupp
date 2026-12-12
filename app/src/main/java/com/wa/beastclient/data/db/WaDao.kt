@@ -114,8 +114,15 @@ interface WaDao {
     @Query("UPDATE contacts SET about_text = :aboutText WHERE jid = :jid")
     suspend fun updateContactAbout(jid: String, aboutText: String)
 
-    @Transaction
     suspend fun upsertContacts(incoming: List<ContactEntity>) {
+        if (incoming.isEmpty()) return
+        runChunkedBulkWrites(incoming, BULK_DB_TX_BATCH_SIZE) { chunk ->
+            upsertContactsChunk(chunk)
+        }
+    }
+
+    @Transaction
+    suspend fun upsertContactsChunk(incoming: List<ContactEntity>) {
         if (incoming.isEmpty()) return
         for (c in incoming) {
             val cleanJid = c.jid.trim()
@@ -297,8 +304,20 @@ interface WaDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertContactUsernames(rows: List<ContactUsernameEntity>)
 
+    suspend fun upsertContactUsernamesBatched(rows: List<ContactUsernameEntity>) {
+        runChunkedBulkWrites(rows, BULK_DB_TX_BATCH_SIZE) { chunk ->
+            upsertContactUsernames(chunk)
+        }
+    }
+
     @Query("DELETE FROM contact_usernames WHERE jid IN (:jids)")
     suspend fun deleteContactUsernames(jids: List<String>)
+
+    suspend fun deleteContactUsernamesBatched(jids: List<String>) {
+        runChunkedBulkWrites(jids, BULK_DB_TX_BATCH_SIZE) { chunk ->
+            deleteContactUsernames(chunk)
+        }
+    }
 
     @Query("SELECT username FROM contact_usernames WHERE jid IN (:jids) AND username != '' ORDER BY updated_at DESC LIMIT 1")
     fun observeUsernameFor(jids: List<String>): Flow<String?>
@@ -552,8 +571,14 @@ interface WaDao {
     @Query("UPDATE chats SET last_message_preview = 'Photo', last_message_type = 'VIEW_ONCE_IMAGE' WHERE last_message_preview LIKE 'View once media%' OR last_message_preview LIKE 'View once image%' OR last_message_preview LIKE 'View once text%' OR last_message_preview = 'View once photo'")
     suspend fun normalizeViewOncePreviews()
 
-    @Transaction
     suspend fun upsertSyncedNewsletters(channels: List<ChatEntity>) {
+        runChunkedBulkWrites(channels, BULK_DB_TX_BATCH_SIZE) { chunk ->
+            upsertSyncedNewslettersChunk(chunk)
+        }
+    }
+
+    @Transaction
+    suspend fun upsertSyncedNewslettersChunk(channels: List<ChatEntity>) {
         for (ch in channels) {
             val existing = getChat(ch.jid)
             if (existing == null) {
@@ -578,8 +603,14 @@ interface WaDao {
         }
     }
 
-    @Transaction
     suspend fun upsertSyncedGroups(groups: List<ChatEntity>) {
+        runChunkedBulkWrites(groups, BULK_DB_TX_BATCH_SIZE) { chunk ->
+            upsertSyncedGroupsChunk(chunk)
+        }
+    }
+
+    @Transaction
+    suspend fun upsertSyncedGroupsChunk(groups: List<ChatEntity>) {
         for (group in groups) {
             val existing = getChat(group.jid)
             if (existing == null) {
@@ -1694,12 +1725,45 @@ interface WaDao {
         deleteChatRow(duplicateJid)
     }
 
-    @Transaction
+    /**
+     * Persists a history sync batch in ~200-row Room transactions (Part A2.6), yielding between
+     * chunks so live Critical single-row writes can acquire SQLite's write lock without waiting
+     * for a multi-thousand-row sync to finish.
+     */
     suspend fun insertHistorySyncBatch(chats: List<ChatEntity>, messages: List<MessageEntity>) {
+        val chatJidsWithMessages = messages.asSequence().map { it.chatJid }.toHashSet()
+        runChunkedBulkWrites(chats, BULK_DB_TX_BATCH_SIZE) { chunk ->
+            upsertHistorySyncChatsChunk(chunk, chatJidsWithMessages)
+        }
+        runChunkedBulkWrites(messages, BULK_DB_TX_BATCH_SIZE) { chunk ->
+            insertHistorySyncMessagesChunk(chunk)
+        }
+        if (messages.isNotEmpty()) {
+            val summaries = messages.groupBy { it.chatJid }.mapNotNull { (jid, list) ->
+                val latest = list.maxByOrNull { it.timestamp } ?: return@mapNotNull null
+                val newestAcked = list.asSequence()
+                    .filter { it.isFromMe && deliveryRank(it.deliveryStatus) >= 2 }
+                    .maxByOrNull { it.timestamp }
+                HistorySyncChatSummary(
+                    chatJid = jid,
+                    newestAckedOwn = newestAcked,
+                    latestMessage = latest
+                )
+            }
+            runChunkedBulkWrites(summaries, BULK_DB_TX_BATCH_SIZE) { chunk ->
+                applyHistorySyncChatSummariesChunk(chunk)
+            }
+        }
+    }
+
+    @Transaction
+    suspend fun upsertHistorySyncChatsChunk(
+        chats: List<ChatEntity>,
+        chatJidsWithMessages: Set<String>
+    ) {
         val isCurrentlyOpenForBatch: (String) -> Boolean = { jid ->
             com.wa.beastclient.core.service.WaRealtimeService.isChatActivelyVisible(jid)
         }
-        val chatJidsWithMessages = messages.asSequence().map { it.chatJid }.toHashSet()
         for (chat in chats) {
             if (chat.jid == "status@broadcast" || chat.jid.endsWith("@broadcast")) continue
             val isCurrentlyOpen = isCurrentlyOpenForBatch(chat.jid)
@@ -1764,10 +1828,12 @@ interface WaDao {
                 )
             }
         }
+    }
+
+    @Transaction
+    suspend fun insertHistorySyncMessagesChunk(messages: List<MessageEntity>) {
         // Preserve existing rows that may already have local Anti-Delete or Edit flags
-        messages.chunked(250).forEach { chunk ->
-            insertMessagesIgnore(chunk)
-        }
+        insertMessagesIgnore(messages)
         // Heal / upgrade existing outgoing delivery statuses, backfill missing group senders, and sync reactions
         messages.forEach { m ->
             if (!m.isFromMe && m.chatJid.endsWith("@g.us")) {
@@ -1797,22 +1863,23 @@ interface WaDao {
                 fillReactionSummaryIfBlank(m.id, m.reactionSummary)
             }
         }
-        // Ensure chat last message previews are refreshed for any newly inserted latest message
-        val grouped = messages.groupBy { it.chatJid }
+    }
+
+    @Transaction
+    suspend fun applyHistorySyncChatSummariesChunk(summaries: List<HistorySyncChatSummary>) {
         // Old synced messages often carry no tick state; the newest delivered/read one covers them.
-        for ((jid, list) in grouped) {
-            val newestAcked = list.asSequence()
-                .filter { it.isFromMe && deliveryRank(it.deliveryStatus) >= 2 }
-                .maxByOrNull { it.timestamp } ?: continue
+        for (summary in summaries) {
+            val newestAcked = summary.newestAckedOwn ?: continue
             // Played only applies to that voice note; earlier messages count as read.
             val rank = deliveryRank(newestAcked.deliveryStatus).coerceAtMost(3)
             val status = if (rank >= 3) "READ" else "DELIVERED"
-            promoteOlderOwnStatuses(jid, newestAcked.timestamp, status, rank)
-            promoteChatLastOwnStatus(jid, newestAcked.timestamp, status, rank)
+            promoteOlderOwnStatuses(summary.chatJid, newestAcked.timestamp, status, rank)
+            promoteChatLastOwnStatus(summary.chatJid, newestAcked.timestamp, status, rank)
         }
-        for ((jid, list) in grouped) {
-            val latest = list.maxByOrNull { it.timestamp } ?: continue
-            val chat = getChat(jid)
+        // Ensure chat last message previews are refreshed for any newly inserted latest message
+        for (summary in summaries) {
+            val latest = summary.latestMessage
+            val chat = getChat(summary.chatJid)
             if (chat != null && (latest.timestamp >= chat.lastMessageTimestamp || chat.lastMessagePreview.isBlank())) {
                 val upgradedStatus = if (deliveryRank(latest.deliveryStatus) >= deliveryRank(chat.lastMessageStatus)) {
                     latest.deliveryStatus

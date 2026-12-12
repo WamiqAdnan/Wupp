@@ -50,8 +50,11 @@ import com.wa.beastclient.data.db.MessageReactionEntity
 import com.wa.beastclient.data.db.PresenceLogEntity
 import com.wa.beastclient.data.db.ProfileHistoryEntity
 import com.wa.beastclient.data.db.StatusEntity
+import com.wa.beastclient.data.db.BULK_DB_TX_BATCH_SIZE
 import com.wa.beastclient.data.db.WaDao
 import com.wa.beastclient.data.db.WaUiDatabase
+import com.wa.beastclient.data.db.runChunkedBulkWrites
+import com.wa.beastclient.data.db.withChunkedBulkTransactions
 import com.wa.beastclient.data.media.CustomStickerStore
 import com.wa.beastclient.data.media.EagerMediaVault
 import com.wa.beastclient.data.media.VoiceWaveform
@@ -440,10 +443,16 @@ class WaRealtimeService : Service() {
         val unverified = pairs.filter { (lid, _) -> !verifiedCleanDuplicateLids.contains(lid) }
         if (unverified.isEmpty()) return
         val localLids = dao.collectLocalLidJids()
-        for ((lid, pn) in unverified) {
-            if (localLids.contains(lid)) {
-                dao.mergeDuplicateChatAlias(canonicalJid = pn, duplicateJid = lid)
-            }
+        val toMerge = unverified.filter { (lid, _) -> localLids.contains(lid) }
+        if (toMerge.isNotEmpty()) {
+            WaUiDatabase.getInstance(applicationContext)
+                .withChunkedBulkTransactions(toMerge, BULK_DB_TX_BATCH_SIZE) { chunk ->
+                    for ((lid, pn) in chunk) {
+                        dao.mergeDuplicateChatAlias(canonicalJid = pn, duplicateJid = lid)
+                    }
+                }
+        }
+        for ((lid, _) in unverified) {
             markDuplicateLidCleaned(lid)
         }
     }
@@ -1842,44 +1851,50 @@ class WaRealtimeService : Service() {
         try {
             val syncedContacts = ArrayList<ContactEntity>(128)
             val pushArr = json.optJSONArray("pushnames")
-            if (pushArr != null) {
+            if (pushArr != null && pushArr.length() > 0) {
+                val pushItems = ArrayList<JSONObject>(pushArr.length())
                 for (i in 0 until pushArr.length()) {
-                    val item = pushArr.optJSONObject(i) ?: continue
-                    val jid = item.optString("jid")
-                    val altJid = item.optString("altJid")
-                    val name = item.optString("name").trim()
-                    val canonicalJid = if (altJid.isNotBlank()) canonicalizeAndMergeAlias(jid, altJid) else (chatAliasToCanonical[jid] ?: jid)
-                    if (canonicalJid.isNotBlank() && DeviceContactFallbackResolver.isUsableDisplayName(name, canonicalJid, altJid)) {
-                        val prevName = pushnameCache.put(canonicalJid, name)
-                        val existingChat = dao.getChat(canonicalJid)
-                        val shouldOverwrite = existingChat != null && DeviceContactFallbackResolver.isServerNameMissing(existingChat.name, canonicalJid, altJid)
-                        if (shouldOverwrite) {
-                            dao.updateChatName(canonicalJid, name, overwrite = true)
-                        }
-                        if (prevName != name) {
-                            propagateStatusAndSenderName(canonicalJid, name, overwriteStatus = false)
-                        }
-                        syncedContacts.add(
-                            ContactEntity(
-                                jid = canonicalJid,
-                                name = name,
-                                isSaved = false,
-                                updatedAt = System.currentTimeMillis()
-                            )
-                        )
-                    }
-                    if (jid != canonicalJid && jid.isNotBlank() && DeviceContactFallbackResolver.isUsableDisplayName(name, jid, altJid)) {
-                        if (pushnameCache.put(jid, name) != name) {
-                            propagateStatusAndSenderName(jid, name, overwriteStatus = false)
-                        }
-                    }
-                    if (altJid.isNotBlank() && DeviceContactFallbackResolver.isUsableDisplayName(name, altJid, canonicalJid)) {
-                        if (pushnameCache.put(altJid, name) != name) {
-                            dao.updateChatName(altJid, name, overwrite = false)
-                            propagateStatusAndSenderName(altJid, name, overwriteStatus = false)
-                        }
-                    }
+                    pushArr.optJSONObject(i)?.let { pushItems.add(it) }
                 }
+                WaUiDatabase.getInstance(applicationContext)
+                    .withChunkedBulkTransactions(pushItems, BULK_DB_TX_BATCH_SIZE) { chunk ->
+                        for (item in chunk) {
+                            val jid = item.optString("jid")
+                            val altJid = item.optString("altJid")
+                            val name = item.optString("name").trim()
+                            val canonicalJid = if (altJid.isNotBlank()) canonicalizeAndMergeAlias(jid, altJid) else (chatAliasToCanonical[jid] ?: jid)
+                            if (canonicalJid.isNotBlank() && DeviceContactFallbackResolver.isUsableDisplayName(name, canonicalJid, altJid)) {
+                                val prevName = pushnameCache.put(canonicalJid, name)
+                                val existingChat = dao.getChat(canonicalJid)
+                                val shouldOverwrite = existingChat != null && DeviceContactFallbackResolver.isServerNameMissing(existingChat.name, canonicalJid, altJid)
+                                if (shouldOverwrite) {
+                                    dao.updateChatName(canonicalJid, name, overwrite = true)
+                                }
+                                if (prevName != name) {
+                                    propagateStatusAndSenderName(canonicalJid, name, overwriteStatus = false)
+                                }
+                                syncedContacts.add(
+                                    ContactEntity(
+                                        jid = canonicalJid,
+                                        name = name,
+                                        isSaved = false,
+                                        updatedAt = System.currentTimeMillis()
+                                    )
+                                )
+                            }
+                            if (jid != canonicalJid && jid.isNotBlank() && DeviceContactFallbackResolver.isUsableDisplayName(name, jid, altJid)) {
+                                if (pushnameCache.put(jid, name) != name) {
+                                    propagateStatusAndSenderName(jid, name, overwriteStatus = false)
+                                }
+                            }
+                            if (altJid.isNotBlank() && DeviceContactFallbackResolver.isUsableDisplayName(name, altJid, canonicalJid)) {
+                                if (pushnameCache.put(altJid, name) != name) {
+                                    dao.updateChatName(altJid, name, overwrite = false)
+                                    propagateStatusAndSenderName(altJid, name, overwriteStatus = false)
+                                }
+                            }
+                        }
+                    }
             }
 
             val chatsMap = LinkedHashMap<String, ChatEntity>()
@@ -2091,31 +2106,47 @@ class WaRealtimeService : Service() {
                     }
                 }
                 if (statusMap.isNotEmpty()) {
-                    statusMap.values.chunked(200).forEach { chunk ->
+                    runChunkedBulkWrites(statusMap.values.toList(), BULK_DB_TX_BATCH_SIZE) { chunk ->
                         dao.upsertStatuses(chunk)
                     }
                     sweepExpiredStatuses()
                 }
             }
+            val historyDb = WaUiDatabase.getInstance(applicationContext)
             val rxArr = json.optJSONArray("reactions")
-            if (rxArr != null) {
+            if (rxArr != null && rxArr.length() > 0) {
+                val rxItems = ArrayList<JSONObject>(rxArr.length())
                 for (i in 0 until rxArr.length()) {
-                    val rxObj = rxArr.optJSONObject(i) ?: continue
-                    handleReaction(rxObj)
+                    rxArr.optJSONObject(i)?.let { rxItems.add(it) }
+                }
+                historyDb.withChunkedBulkTransactions(rxItems, BULK_DB_TX_BATCH_SIZE) { chunk ->
+                    for (rxObj in chunk) {
+                        handleReaction(rxObj)
+                    }
                 }
             }
             val pinsArr = json.optJSONArray("pins")
-            if (pinsArr != null) {
+            if (pinsArr != null && pinsArr.length() > 0) {
+                val pinItems = ArrayList<JSONObject>(pinsArr.length())
                 for (i in 0 until pinsArr.length()) {
-                    val pinObj = pinsArr.optJSONObject(i) ?: continue
-                    handleMessagePinInChat(pinObj)
+                    pinsArr.optJSONObject(i)?.let { pinItems.add(it) }
+                }
+                historyDb.withChunkedBulkTransactions(pinItems, BULK_DB_TX_BATCH_SIZE) { chunk ->
+                    for (pinObj in chunk) {
+                        handleMessagePinInChat(pinObj)
+                    }
                 }
             }
             val revokesArr = json.optJSONArray("revokes")
-            if (revokesArr != null) {
+            if (revokesArr != null && revokesArr.length() > 0) {
+                val revItems = ArrayList<JSONObject>(revokesArr.length())
                 for (i in 0 until revokesArr.length()) {
-                    val revObj = revokesArr.optJSONObject(i) ?: continue
-                    handleMessageRevoke(revObj)
+                    revokesArr.optJSONObject(i)?.let { revItems.add(it) }
+                }
+                historyDb.withChunkedBulkTransactions(revItems, BULK_DB_TX_BATCH_SIZE) { chunk ->
+                    for (revObj in chunk) {
+                        handleMessageRevoke(revObj)
+                    }
                 }
             }
             for (entity in msgList) {
@@ -3084,8 +3115,8 @@ class WaRealtimeService : Service() {
             if (username.isBlank()) removals += ids
             else ids.forEach { upserts += ContactUsernameEntity(it, username, now) }
         }
-        if (removals.isNotEmpty()) dao.deleteContactUsernames(removals)
-        if (upserts.isNotEmpty()) dao.upsertContactUsernames(upserts)
+        if (removals.isNotEmpty()) dao.deleteContactUsernamesBatched(removals)
+        if (upserts.isNotEmpty()) dao.upsertContactUsernamesBatched(upserts)
     }
 
     private suspend fun handleReaction(json: JSONObject) {
@@ -3672,65 +3703,71 @@ class WaRealtimeService : Service() {
         val now = System.currentTimeMillis()
         val preferPhonebook = DeviceContactFallbackResolver.isPreferPhonebookEnabled()
         var namesChanged = false
+        val contactItems = ArrayList<JSONObject>(arr.length())
         for (i in 0 until arr.length()) {
-            val item = arr.optJSONObject(i) ?: continue
-            val rawJid = item.optString("jid")
-            val altJid = item.optString("altJid")
-            val serverName = item.optString("name").trim()
-            val isCustom = item.optBoolean("isCustom", false)
-            val canonicalJid = if (altJid.isNotBlank()) canonicalizeAndMergeAlias(rawJid, altJid) else (chatAliasToCanonical[rawJid] ?: rawJid)
-            if (serverName.isBlank()) continue
-            val localPhonebookName = if (preferPhonebook && canonicalJid.isNotBlank()) {
-                DeviceContactFallbackResolver.lookupForParticipant(applicationContext, canonicalJid, altJid)
-            } else null
-            val effectiveName = localPhonebookName ?: serverName
-            val effectiveIsSaved = isCustom || !localPhonebookName.isNullOrBlank()
-            if (canonicalJid.isNotBlank() && DeviceContactFallbackResolver.isUsableDisplayName(effectiveName, canonicalJid, altJid)) {
-                DeviceContactFallbackResolver.recordServerNameBackup(applicationContext, canonicalJid, serverName)
-                pushnameCache[canonicalJid] = effectiveName
-                val existingChat = existingChats[canonicalJid]
-                val existingContact = existingContacts[canonicalJid]
-                val overwrite = effectiveIsSaved || (existingChat != null && DeviceContactFallbackResolver.isServerNameMissing(existingChat.name, canonicalJid, altJid))
-                val nameChanged = existingContact?.name != effectiveName
-                if (existingChat != null && overwrite && existingChat.name != effectiveName) {
-                    dao.updateChatName(canonicalJid, effectiveName, overwrite = true)
-                    namesChanged = true
-                }
-                if (nameChanged) {
-                    propagateStatusAndSenderName(canonicalJid, effectiveName, overwriteStatus = effectiveIsSaved)
-                    namesChanged = true
-                }
-                if (existingContact == null ||
-                    existingContact.name != effectiveName ||
-                    (effectiveIsSaved && !existingContact.isSaved)
-                ) {
-                    contactEntities.add(
-                        ContactEntity(
-                            jid = canonicalJid,
-                            name = effectiveName,
-                            isSaved = effectiveIsSaved || (existingContact?.isSaved == true),
-                            updatedAt = now
-                        )
-                    )
-                }
-            }
-            if (altJid.isNotBlank() && DeviceContactFallbackResolver.isUsableDisplayName(effectiveName, altJid, canonicalJid)) {
-                DeviceContactFallbackResolver.recordServerNameBackup(applicationContext, altJid, serverName)
-                pushnameCache[altJid] = effectiveName
-                val existingAltChat = existingChats[altJid]
-                val existingAltContact = existingContacts[altJid]
-                if (existingAltChat != null && existingAltChat.name != effectiveName &&
-                    (effectiveIsSaved || DeviceContactFallbackResolver.isServerNameMissing(existingAltChat.name, altJid, canonicalJid))
-                ) {
-                    dao.updateChatName(altJid, effectiveName, overwrite = effectiveIsSaved)
-                    namesChanged = true
-                }
-                if (existingAltContact?.name != effectiveName) {
-                    propagateStatusAndSenderName(altJid, effectiveName, overwriteStatus = effectiveIsSaved)
-                    namesChanged = true
-                }
-            }
+            arr.optJSONObject(i)?.let { contactItems.add(it) }
         }
+        WaUiDatabase.getInstance(applicationContext)
+            .withChunkedBulkTransactions(contactItems, BULK_DB_TX_BATCH_SIZE) { chunk ->
+                for (item in chunk) {
+                    val rawJid = item.optString("jid")
+                    val altJid = item.optString("altJid")
+                    val serverName = item.optString("name").trim()
+                    val isCustom = item.optBoolean("isCustom", false)
+                    val canonicalJid = if (altJid.isNotBlank()) canonicalizeAndMergeAlias(rawJid, altJid) else (chatAliasToCanonical[rawJid] ?: rawJid)
+                    if (serverName.isBlank()) continue
+                    val localPhonebookName = if (preferPhonebook && canonicalJid.isNotBlank()) {
+                        DeviceContactFallbackResolver.lookupForParticipant(applicationContext, canonicalJid, altJid)
+                    } else null
+                    val effectiveName = localPhonebookName ?: serverName
+                    val effectiveIsSaved = isCustom || !localPhonebookName.isNullOrBlank()
+                    if (canonicalJid.isNotBlank() && DeviceContactFallbackResolver.isUsableDisplayName(effectiveName, canonicalJid, altJid)) {
+                        DeviceContactFallbackResolver.recordServerNameBackup(applicationContext, canonicalJid, serverName)
+                        pushnameCache[canonicalJid] = effectiveName
+                        val existingChat = existingChats[canonicalJid]
+                        val existingContact = existingContacts[canonicalJid]
+                        val overwrite = effectiveIsSaved || (existingChat != null && DeviceContactFallbackResolver.isServerNameMissing(existingChat.name, canonicalJid, altJid))
+                        val nameChanged = existingContact?.name != effectiveName
+                        if (existingChat != null && overwrite && existingChat.name != effectiveName) {
+                            dao.updateChatName(canonicalJid, effectiveName, overwrite = true)
+                            namesChanged = true
+                        }
+                        if (nameChanged) {
+                            propagateStatusAndSenderName(canonicalJid, effectiveName, overwriteStatus = effectiveIsSaved)
+                            namesChanged = true
+                        }
+                        if (existingContact == null ||
+                            existingContact.name != effectiveName ||
+                            (effectiveIsSaved && !existingContact.isSaved)
+                        ) {
+                            contactEntities.add(
+                                ContactEntity(
+                                    jid = canonicalJid,
+                                    name = effectiveName,
+                                    isSaved = effectiveIsSaved || (existingContact?.isSaved == true),
+                                    updatedAt = now
+                                )
+                            )
+                        }
+                    }
+                    if (altJid.isNotBlank() && DeviceContactFallbackResolver.isUsableDisplayName(effectiveName, altJid, canonicalJid)) {
+                        DeviceContactFallbackResolver.recordServerNameBackup(applicationContext, altJid, serverName)
+                        pushnameCache[altJid] = effectiveName
+                        val existingAltChat = existingChats[altJid]
+                        val existingAltContact = existingContacts[altJid]
+                        if (existingAltChat != null && existingAltChat.name != effectiveName &&
+                            (effectiveIsSaved || DeviceContactFallbackResolver.isServerNameMissing(existingAltChat.name, altJid, canonicalJid))
+                        ) {
+                            dao.updateChatName(altJid, effectiveName, overwrite = effectiveIsSaved)
+                            namesChanged = true
+                        }
+                        if (existingAltContact?.name != effectiveName) {
+                            propagateStatusAndSenderName(altJid, effectiveName, overwriteStatus = effectiveIsSaved)
+                            namesChanged = true
+                        }
+                    }
+                }
+            }
         if (contactEntities.isNotEmpty()) {
             dao.upsertContacts(contactEntities)
         }
