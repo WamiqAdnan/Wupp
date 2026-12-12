@@ -7,10 +7,13 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use jni::objects::{GlobalRef, JByteArray, JClass, JObject, JValue};
 use jni::JavaVM;
 use tokio::runtime::Runtime;
-use tokio::sync::{mpsc, Semaphore};
+use tokio::sync::Semaphore;
 use whatsapp_rust::client::Client;
 use whatsapp_rust_sqlite_storage::SharedSqlite;
 
+use crate::event_lanes::{
+    lane_for_event, EnqueueOutcome, EventLane, EventLaneQueue, LaneCapacities, LaneMetricsSnapshot,
+};
 use crate::voip::VoipRegistry;
 
 static BRIDGE: OnceLock<Arc<BridgeRuntime>> = OnceLock::new();
@@ -27,7 +30,7 @@ pub struct BridgeRuntime {
     jvm: JavaVM,
     callback: RwLock<Option<GlobalRef>>,
     http_bridge_class: RwLock<Option<GlobalRef>>,
-    event_tx: mpsc::Sender<(Cow<'static, str>, String)>,
+    event_queue: Arc<EventLaneQueue>,
 
     pub files_dir: RwLock<String>,
     pub client: RwLock<Option<Arc<Client>>>,
@@ -90,14 +93,15 @@ impl BridgeRuntime {
             .build()
             .map_err(|e| format!("failed to build tokio runtime: {e}"))?;
 
-        let (event_tx, event_rx) = mpsc::channel::<(Cow<'static, str>, String)>(2048);
+        let event_queue = Arc::new(EventLaneQueue::new(LaneCapacities::default()));
+        let pump_queue = Arc::clone(&event_queue);
 
         let runtime = Arc::new(Self {
             rt,
             jvm,
             callback: RwLock::new(Some(callback)),
             http_bridge_class: RwLock::new(None),
-            event_tx,
+            event_queue,
             files_dir: RwLock::new(String::new()),
             client: RwLock::new(None),
             shared_db: RwLock::new(None),
@@ -138,7 +142,7 @@ impl BridgeRuntime {
         let pump_ref = Arc::clone(&runtime);
         std::thread::Builder::new()
             .name("wupp-jni-events".to_string())
-            .spawn(move || pump_events(pump_ref, event_rx))
+            .spawn(move || pump_events(pump_ref, pump_queue))
             .map_err(|e| format!("failed to spawn JNI event pump: {e}"))?;
 
         let _ = BRIDGE.set(Arc::clone(&runtime));
@@ -402,21 +406,92 @@ impl BridgeRuntime {
             .unwrap_or(0)
     }
 
-    /// Enqueues a JSON event onto the JVM callback thread without blocking async tasks.
+    /// Enqueues a JSON event onto its default lane from `event_lanes::EVENT_LANE_TABLE`.
     pub fn emit_json(&self, event_type: &'static str, payload: serde_json::Value) {
+        self.emit_json_in_lane(lane_for_event(event_type), event_type, payload);
+    }
+
+    /// Enqueues a JSON event onto an explicit [`EventLane`] (used for dual-use event types such
+    /// as background avatar `PROFILE_UPDATE` or newsletter backfill `MESSAGE_UPSERT`).
+    pub fn emit_json_in_lane(
+        &self,
+        lane: EventLane,
+        event_type: &'static str,
+        payload: serde_json::Value,
+    ) {
+        let merge_key = if lane == EventLane::Merge {
+            extract_merge_chat_key(event_type, &payload).map(str::to_owned)
+        } else {
+            None
+        };
         if let Ok(json_str) = serde_json::to_string(&payload) {
-            if let Err(err) = self.event_tx.try_send((Cow::Borrowed(event_type), json_str)) {
-                log::warn!("Dropping event {event_type} (queue full/closed): {err}");
+            let outcome = self.event_queue.try_enqueue(
+                lane,
+                Cow::Borrowed(event_type),
+                json_str,
+                merge_key.as_deref(),
+            );
+            if let EnqueueOutcome::Dropped {
+                lane: drop_lane,
+                lane_dropped_total,
+            } = outcome
+            {
+                // Never log a drop of BRIDGE_LOG itself or DualBridgeLogger would re-enter.
+                if event_type != "BRIDGE_LOG" {
+                    log::warn!(
+                        "Dropping event {event_type} on lane {} (total dropped={lane_dropped_total})",
+                        drop_lane.as_str()
+                    );
+                }
             }
         }
     }
 
-    /// Sends a pre-serialized JSON string to the Kotlin service callback.
+    /// Sends a pre-serialized JSON string to its default lane.
     #[allow(dead_code)]
     pub fn emit_raw_json(&self, event_type: &'static str, json_str: String) {
-        if let Err(err) = self.event_tx.try_send((Cow::Borrowed(event_type), json_str)) {
-            log::warn!("Dropping event {event_type} (queue full/closed): {err}");
+        self.emit_raw_json_in_lane(lane_for_event(event_type), event_type, json_str);
+    }
+
+    /// Sends a pre-serialized JSON string onto an explicit [`EventLane`].
+    #[allow(dead_code)]
+    pub fn emit_raw_json_in_lane(
+        &self,
+        lane: EventLane,
+        event_type: &'static str,
+        json_str: String,
+    ) {
+        let merge_key = if lane == EventLane::Merge {
+            serde_json::from_str::<serde_json::Value>(&json_str)
+                .ok()
+                .and_then(|v| extract_merge_chat_key(event_type, &v).map(str::to_owned))
+        } else {
+            None
+        };
+        let outcome = self.event_queue.try_enqueue(
+            lane,
+            Cow::Borrowed(event_type),
+            json_str,
+            merge_key.as_deref(),
+        );
+        if let EnqueueOutcome::Dropped {
+            lane: drop_lane,
+            lane_dropped_total,
+        } = outcome
+        {
+            if event_type != "BRIDGE_LOG" {
+                log::warn!(
+                    "Dropping event {event_type} on lane {} (total dropped={lane_dropped_total})",
+                    drop_lane.as_str()
+                );
+            }
         }
+    }
+
+    /// Snapshot of current Rust event lane depths and dropped/coalesced counts.
+    #[allow(dead_code)]
+    pub fn event_lane_metrics(&self) -> LaneMetricsSnapshot {
+        self.event_queue.metrics_snapshot()
     }
 
     /// Emits a bridge diagnostic log line both to logcat and the JVM UI console.
@@ -584,7 +659,24 @@ pub fn now_millis() -> i64 {
         .unwrap_or(0)
 }
 
-fn pump_events(runtime: Arc<BridgeRuntime>, mut rx: mpsc::Receiver<(Cow<'static, str>, String)>) {
+/// Extracts the chat/contact coalescing key for `Merge`-lane events (`PRESENCE`, `CHAT_PRESENCE`)
+/// directly from the JSON value before serialization (zero extra parsing).
+pub(crate) fn extract_merge_chat_key<'a>(
+    event_type: &str,
+    payload: &'a serde_json::Value,
+) -> Option<&'a str> {
+    let field = |name: &str| payload.get(name)?.as_str().map(str::trim).filter(|s| !s.is_empty());
+    match event_type {
+        "PRESENCE" => field("jid").or_else(|| field("altJid")),
+        "CHAT_PRESENCE" => field("chatJid").or_else(|| field("altChatJid")),
+        _ => field("chatJid")
+            .or_else(|| field("jid"))
+            .or_else(|| field("altChatJid"))
+            .or_else(|| field("altJid")),
+    }
+}
+
+fn pump_events(runtime: Arc<BridgeRuntime>, queue: Arc<EventLaneQueue>) {
     let mut env = match runtime.jvm.attach_current_thread_permanently() {
         Ok(env) => env,
         Err(e) => {
@@ -593,7 +685,7 @@ fn pump_events(runtime: Arc<BridgeRuntime>, mut rx: mpsc::Receiver<(Cow<'static,
         }
     };
 
-    while let Some((event_type, json_payload)) = rx.blocking_recv() {
+    while let Some((_lane, event)) = queue.recv_blocking() {
         let cb_opt = runtime
             .callback
             .read()
@@ -604,8 +696,8 @@ fn pump_events(runtime: Arc<BridgeRuntime>, mut rx: mpsc::Receiver<(Cow<'static,
         };
 
         let res: jni::errors::Result<()> = env.with_local_frame(16, |env| {
-            let j_type = env.new_string(event_type.as_ref())?;
-            let j_payload = env.new_string(&json_payload)?;
+            let j_type = env.new_string(event.event_type.as_ref())?;
+            let j_payload = env.new_string(&event.payload_json)?;
             let obj: &JObject = cb_ref.as_obj();
             env.call_method(
                 obj,
@@ -618,14 +710,14 @@ fn pump_events(runtime: Arc<BridgeRuntime>, mut rx: mpsc::Receiver<(Cow<'static,
 
         if let Err(err) = res {
             let _ = env.exception_clear();
-            log::error!("JNI callback error on {event_type}: {err}");
+            log::error!("JNI callback error on {}: {err}", event.event_type);
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::is_express_media_download;
+    use super::{extract_merge_chat_key, is_express_media_download};
 
     #[test]
     fn live_voice_notes_and_user_requests_use_express_lane() {
@@ -636,5 +728,26 @@ mod tests {
         assert!(!is_express_media_download("PTT", true, false));
         assert!(is_express_media_download("STICKER", false, false));
         assert!(!is_express_media_download("STICKER", true, false));
+    }
+
+    #[test]
+    fn merge_chat_key_extracts_jid_and_chat_jid_with_fallbacks() {
+        let p = serde_json::json!({ "jid": "111@s.whatsapp.net", "altJid": "222@lid" });
+        assert_eq!(extract_merge_chat_key("PRESENCE", &p), Some("111@s.whatsapp.net"));
+
+        let p_alt = serde_json::json!({ "jid": "", "altJid": "222@lid" });
+        assert_eq!(extract_merge_chat_key("PRESENCE", &p_alt), Some("222@lid"));
+
+        let cp = serde_json::json!({ "chatJid": "grp@g.us", "senderJid": "111@s.whatsapp.net" });
+        assert_eq!(extract_merge_chat_key("CHAT_PRESENCE", &cp), Some("grp@g.us"));
+
+        let cp_alt = serde_json::json!({ "chatJid": "   ", "altChatJid": "333@s.whatsapp.net" });
+        assert_eq!(
+            extract_merge_chat_key("CHAT_PRESENCE", &cp_alt),
+            Some("333@s.whatsapp.net")
+        );
+
+        let empty = serde_json::json!({});
+        assert_eq!(extract_merge_chat_key("PRESENCE", &empty), None);
     }
 }

@@ -2,6 +2,9 @@
 
 ## [1.1.4-pre.2] - 2026-12-12
 
+### ⚡ Improvements
+- Live messages and calls now get priority over background history and contact sync.
+
 ### 🐛 Fixes
 - Wupp no longer crashes when you swipe back while a screen is closing.
 - Picking a very large photo, like a 200 MP camera shot, no longer crashes the send preview.

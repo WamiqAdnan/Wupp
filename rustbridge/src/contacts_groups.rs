@@ -13,6 +13,7 @@ use whatsapp_rust::proto_helpers::MessageExt;
 use whatsapp_rust::wacore::iq::privacy::{PrivacyCategory, PrivacyValue};
 use whatsapp_rust::wacore_binary::{Jid, JidExt};
 
+use crate::event_lanes::EventLane;
 use crate::jid_helpers::{canonical_jid_str, parse_jid_flexible, phone_digits_from_jid, split_csv};
 use crate::meta_db::{
     avatar_file_path, clear_avatar_miss, get_contact_meta, list_contact_lid_pn_pairs, mark_avatar_miss,
@@ -211,7 +212,8 @@ pub async fn fetch_and_cache_avatar_if_needed(
     if !full_res {
         if let Some(existing) = cached_path {
             let local_path = existing.to_string_lossy().into_owned();
-            runtime.emit_json(
+            runtime.emit_json_in_lane(
+                EventLane::Bulk,
                 "PROFILE_UPDATE",
                 json!({
                     "jid": jid_canon,
@@ -280,7 +282,9 @@ pub async fn fetch_and_cache_avatar_if_needed(
                     clear_avatar_miss(sdb, &jid_canon).await;
                 }
                 let local_path = out_path.to_string_lossy().into_owned();
-                runtime.emit_json(
+                let lane = if full_res { EventLane::Normal } else { EventLane::Bulk };
+                runtime.emit_json_in_lane(
+                    lane,
                     "PROFILE_UPDATE",
                     json!({
                         "jid": jid_canon,
@@ -374,7 +378,9 @@ pub async fn fetch_and_cache_avatar_if_needed(
     }
 
     let local_path = out_path.to_string_lossy().into_owned();
-    runtime.emit_json(
+    let lane = if full_res { EventLane::Normal } else { EventLane::Bulk };
+    runtime.emit_json_in_lane(
+        lane,
         "PROFILE_UPDATE",
         json!({
             "jid": jid_canon,
@@ -551,7 +557,8 @@ async fn sync_inner(
                                         }
                                         if fs::write(&out_path, &bytes).is_ok() {
                                             let local = out_path.to_string_lossy().into_owned();
-                                            rt_nl.emit_json(
+                                            rt_nl.emit_json_in_lane(
+                                                EventLane::Bulk,
                                                 "PROFILE_UPDATE",
                                                 json!({
                                                     "jid": nl_jid,
@@ -692,7 +699,8 @@ async fn sync_inner(
                                 }));
                             }
                             if let Some(about) = ui.status.filter(|s| !s.is_empty()) {
-                                runtime.emit_json(
+                                runtime.emit_json_in_lane(
+                                    EventLane::Bulk,
                                     "PROFILE_UPDATE",
                                     json!({
                                         "jid": jid_s,
@@ -1343,7 +1351,12 @@ pub async fn fetch_newsletter_messages_inner(
                 payload["reactionSummary"] = json!(reaction_summary);
             }
             payload["isSync"] = json!(is_sync);
-            runtime.emit_json("MESSAGE_UPSERT", payload);
+            let lane = if is_sync {
+                EventLane::Bulk
+            } else {
+                EventLane::Critical
+            };
+            runtime.emit_json_in_lane(lane, "MESSAGE_UPSERT", payload);
         }
     }
 }
