@@ -422,7 +422,7 @@ impl BridgeRuntime {
         payload: serde_json::Value,
     ) {
         let merge_key = if lane == EventLane::Merge {
-            extract_merge_chat_key(event_type, &payload).map(str::to_owned)
+            extract_merge_chat_key(event_type, &payload)
         } else {
             None
         };
@@ -465,7 +465,7 @@ impl BridgeRuntime {
         payload: serde_json::Value,
     ) {
         let merge_key = if lane == EventLane::Merge {
-            extract_merge_chat_key(event_type, &payload).map(str::to_owned)
+            extract_merge_chat_key(event_type, &payload)
         } else {
             None
         };
@@ -509,7 +509,7 @@ impl BridgeRuntime {
         let merge_key = if lane == EventLane::Merge {
             serde_json::from_str::<serde_json::Value>(&json_str)
                 .ok()
-                .and_then(|v| extract_merge_chat_key(event_type, &v).map(str::to_owned))
+                .and_then(|v| extract_merge_chat_key(event_type, &v))
         } else {
             None
         };
@@ -728,18 +728,24 @@ pub fn now_millis() -> i64 {
 
 /// Extracts the chat/contact coalescing key for `Merge`-lane events (`PRESENCE`, `CHAT_PRESENCE`)
 /// directly from the JSON value before serialization (zero extra parsing).
-pub(crate) fn extract_merge_chat_key<'a>(
-    event_type: &str,
-    payload: &'a serde_json::Value,
-) -> Option<&'a str> {
+pub(crate) fn extract_merge_chat_key(event_type: &str, payload: &serde_json::Value) -> Option<String> {
     let field = |name: &str| payload.get(name)?.as_str().map(str::trim).filter(|s| !s.is_empty());
     match event_type {
-        "PRESENCE" => field("jid").or_else(|| field("altJid")),
-        "CHAT_PRESENCE" => field("chatJid").or_else(|| field("altChatJid")),
+        "PRESENCE" => field("jid").or_else(|| field("altJid")).map(str::to_owned),
+        // Typing is per person: in a group, one member's "paused" must never overwrite another
+        // member's "composing", so the key is chat + sender. 1:1 chats have one sender anyway.
+        "CHAT_PRESENCE" => {
+            let chat = field("chatJid").or_else(|| field("altChatJid"))?;
+            match field("senderJid").or_else(|| field("altSenderJid")) {
+                Some(sender) => Some(format!("{chat}|{sender}")),
+                None => Some(chat.to_owned()),
+            }
+        }
         _ => field("chatJid")
             .or_else(|| field("jid"))
             .or_else(|| field("altChatJid"))
-            .or_else(|| field("altJid")),
+            .or_else(|| field("altJid"))
+            .map(str::to_owned),
     }
 }
 
@@ -854,22 +860,61 @@ mod tests {
 
     #[test]
     fn merge_chat_key_extracts_jid_and_chat_jid_with_fallbacks() {
+        let key = |e: &str, v: serde_json::Value| extract_merge_chat_key(e, &v);
+
         let p = serde_json::json!({ "jid": "111@s.whatsapp.net", "altJid": "222@lid" });
-        assert_eq!(extract_merge_chat_key("PRESENCE", &p), Some("111@s.whatsapp.net"));
+        assert_eq!(key("PRESENCE", p).as_deref(), Some("111@s.whatsapp.net"));
 
         let p_alt = serde_json::json!({ "jid": "", "altJid": "222@lid" });
-        assert_eq!(extract_merge_chat_key("PRESENCE", &p_alt), Some("222@lid"));
+        assert_eq!(key("PRESENCE", p_alt).as_deref(), Some("222@lid"));
 
         let cp = serde_json::json!({ "chatJid": "grp@g.us", "senderJid": "111@s.whatsapp.net" });
-        assert_eq!(extract_merge_chat_key("CHAT_PRESENCE", &cp), Some("grp@g.us"));
-
-        let cp_alt = serde_json::json!({ "chatJid": "   ", "altChatJid": "333@s.whatsapp.net" });
         assert_eq!(
-            extract_merge_chat_key("CHAT_PRESENCE", &cp_alt),
-            Some("333@s.whatsapp.net")
+            key("CHAT_PRESENCE", cp).as_deref(),
+            Some("grp@g.us|111@s.whatsapp.net")
         );
 
+        let cp_alt = serde_json::json!({ "chatJid": "   ", "altChatJid": "333@s.whatsapp.net" });
+        assert_eq!(key("CHAT_PRESENCE", cp_alt).as_deref(), Some("333@s.whatsapp.net"));
+
+        let cp_alt_sender = serde_json::json!({
+            "chatJid": "grp@g.us", "senderJid": "", "altSenderJid": "444@lid"
+        });
+        assert_eq!(key("CHAT_PRESENCE", cp_alt_sender).as_deref(), Some("grp@g.us|444@lid"));
+
         let empty = serde_json::json!({});
-        assert_eq!(extract_merge_chat_key("PRESENCE", &empty), None);
+        assert_eq!(key("PRESENCE", empty), None);
+    }
+
+    #[test]
+    fn group_typing_from_two_members_never_coalesces() {
+        use crate::event_lanes::{EnqueueOutcome, EventLane, EventLaneQueue, LaneCapacities};
+        use std::borrow::Cow;
+
+        let q = EventLaneQueue::new(LaneCapacities::default());
+        let alice = serde_json::json!({
+            "chatJid": "grp@g.us", "senderJid": "alice@s.whatsapp.net", "state": "composing"
+        });
+        let bob = serde_json::json!({
+            "chatJid": "grp@g.us", "senderJid": "bob@s.whatsapp.net", "state": "paused"
+        });
+        let alice_again = serde_json::json!({
+            "chatJid": "grp@g.us", "senderJid": "alice@s.whatsapp.net", "state": "paused"
+        });
+        for (payload, expected) in [
+            (&alice, EnqueueOutcome::Enqueued),
+            (&bob, EnqueueOutcome::Enqueued),
+            (&alice_again, EnqueueOutcome::Coalesced),
+        ] {
+            let k = extract_merge_chat_key("CHAT_PRESENCE", payload);
+            let out = q.try_enqueue(
+                EventLane::Merge,
+                Cow::Borrowed("CHAT_PRESENCE"),
+                payload.to_string(),
+                k.as_deref(),
+            );
+            assert_eq!(out, expected);
+        }
+        assert_eq!(q.metrics_snapshot().merge_len, 2);
     }
 }
