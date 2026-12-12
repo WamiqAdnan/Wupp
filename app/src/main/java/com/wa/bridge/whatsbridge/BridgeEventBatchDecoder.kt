@@ -2,6 +2,7 @@ package com.wa.bridge.whatsbridge
 
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Decodes batched Rust -> JVM event arrays (`[{"t":"EVENT_TYPE","p":<raw json>}, ...]`, Part A2.4)
@@ -13,6 +14,20 @@ import org.json.JSONObject
  * formatting (such as reordered keys).
  */
 object BridgeEventBatchDecoder {
+
+    // Counters for batches that couldn't be read in one go (shown in the diagnostics report).
+    private val unreadableBatches = AtomicLong(0L)
+    private val salvagedEvents = AtomicLong(0L)
+    private val lostEvents = AtomicLong(0L)
+
+    /** One diagnostics line, or null when every batch was read cleanly. */
+    @JvmStatic
+    fun diagnosticsLine(): String? {
+        val bad = unreadableBatches.get()
+        if (bad == 0L) return null
+        return "Bridge event batches: unreadable=$bad, salvagedEvents=${salvagedEvents.get()}, " +
+            "lostEvents>=${lostEvents.get()}"
+    }
 
     /**
      * Decodes [batchJson] and invokes [onEvent] for each entry. Returns the number of events
@@ -129,21 +144,75 @@ object BridgeEventBatchDecoder {
                 val item = arr.optJSONObject(idx) ?: continue
                 val eventType = item.optString("t", "")
                 if (eventType.isEmpty()) continue
-                val rawPayload = item.opt("p")
-                val payloadJson = when (rawPayload) {
-                    null, JSONObject.NULL -> "{}"
-                    is JSONObject -> rawPayload.toString()
-                    is JSONArray -> rawPayload.toString()
-                    is String -> JSONObject.quote(rawPayload)
-                    else -> rawPayload.toString()
-                }
-                deliverSafely(eventType, payloadJson, onEvent)
+                deliverSafely(eventType, payloadToJson(item.opt("p")), onEvent)
                 count++
             }
             count
         } catch (_: Throwable) {
-            0
+            // One malformed payload must not cost the whole batch (up to 64 live events).
+            salvageElements(batchJson, onEvent)
         }
+    }
+
+    /**
+     * Last resort when the batch isn't valid JSON as a whole: walk the top-level array element by
+     * element, deliver every element that parses, and count the rest. Logs counts only, never
+     * payloads (they can hold message text and diagnostics get shared publicly).
+     */
+    private fun salvageElements(
+        batchJson: String,
+        onEvent: (String, String) -> Unit
+    ): Int {
+        unreadableBatches.incrementAndGet()
+        val len = batchJson.length
+        var i = skipWs(batchJson, 0, len)
+        var delivered = 0
+        var lost = 0
+        if (i >= len || batchJson[i] != '[') {
+            lost = 1
+        } else {
+            i++
+            while (true) {
+                i = skipWs(batchJson, i, len)
+                if (i >= len || batchJson[i] == ']') break
+                if (batchJson[i] == ',') {
+                    i++
+                    continue
+                }
+                val end = scanJsonValueEnd(batchJson, i, len)
+                if (end <= i) {
+                    // Can't find where this element ends, so the rest can't be split safely.
+                    lost++
+                    break
+                }
+                val item = runCatching { JSONObject(batchJson.substring(i, end)) }.getOrNull()
+                val eventType = item?.optString("t", "").orEmpty()
+                if (item == null || eventType.isEmpty()) {
+                    lost++
+                } else {
+                    deliverSafely(eventType, payloadToJson(item.opt("p")), onEvent)
+                    delivered++
+                }
+                i = end
+            }
+        }
+        salvagedEvents.addAndGet(delivered.toLong())
+        lostEvents.addAndGet(lost.toLong())
+        runCatching {
+            android.util.Log.e(
+                "Whatsbridge",
+                "Unreadable bridge event batch (${batchJson.length} chars): delivered=$delivered, lost>=$lost"
+            )
+        }
+        return delivered
+    }
+
+    private fun payloadToJson(rawPayload: Any?): String = when (rawPayload) {
+        null, JSONObject.NULL -> "{}"
+        is JSONObject -> rawPayload.toString()
+        is JSONArray -> rawPayload.toString()
+        is String -> JSONObject.quote(rawPayload)
+        else -> rawPayload.toString()
     }
 
     private fun skipWs(s: String, start: Int, len: Int): Int {

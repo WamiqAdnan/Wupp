@@ -4,6 +4,7 @@ import android.app.Application
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -131,5 +132,34 @@ class BridgeEventBatchDecoderTest {
             ),
             seen
         )
+    }
+
+    @Test
+    fun oneBrokenElementDoesNotCostTheRestOfTheBatch() {
+        // The middle element is missing the comma between "t" and "p": the fast path and
+        // JSONArray both reject the whole batch, so the salvage path must split it.
+        val json = "[" +
+            """{"t":"MESSAGE_UPSERT","p":{"id":"a"}},""" +
+            """{"t":"RECEIPT" "p":{"id":"b"}},""" +
+            """{"t":"MESSAGE_UPSERT","p":{"id":"c","text":"hi, [there] {x}"}}""" +
+            "]"
+        val seen = mutableListOf<Pair<String, String>>()
+        val delivered = BridgeEventBatchDecoder.dispatch(json) { t, p -> seen.add(t to p) }
+
+        assertEquals(2, delivered)
+        assertEquals(listOf("MESSAGE_UPSERT", "MESSAGE_UPSERT"), seen.map { it.first })
+        assertEquals("a", JSONObject(seen[0].second).getString("id"))
+        assertEquals("hi, [there] {x}", JSONObject(seen[1].second).getString("text"))
+        val diag = BridgeEventBatchDecoder.diagnosticsLine()
+        assertNotNull(diag)
+        assertTrue(diag!!.startsWith("Bridge event batches: unreadable="))
+    }
+
+    @Test
+    fun garbageInputDeliversNothingAndIsCounted() {
+        val seen = mutableListOf<Pair<String, String>>()
+        assertEquals(0, BridgeEventBatchDecoder.dispatch("not json at all") { t, p -> seen.add(t to p) })
+        assertEquals(0, seen.size)
+        assertNotNull(BridgeEventBatchDecoder.diagnosticsLine())
     }
 }

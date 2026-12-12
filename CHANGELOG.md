@@ -3,12 +3,8 @@
 ## [1.1.4-pre.2] - 2026-12-12
 
 ### ⚡ Improvements
-- Live messages and calls now get priority over background history and contact sync.
-- Heavy sync bursts now pause briefly instead of dropping messages or updates.
-- Live messages jump ahead of background sync right away instead of waiting for big sync batches to finish.
-- Engine updates now travel to the app in grouped batches instead of one by one, cutting overhead during busy chats and syncs.
-- Background sync queues are now capped in memory so long history syncs keep RAM usage steady while calls and live messages stay fast.
-- History and contact sync now save to the database in steady 200-item chunks so live messages save right away without stuttering.
+- New messages and calls now arrive right away, even during a big history sync.
+- Busy syncs no longer drop messages or updates, and they use steady memory.
 
 ### 🐛 Fixes
 - Wupp no longer crashes when you swipe back while a screen is closing.

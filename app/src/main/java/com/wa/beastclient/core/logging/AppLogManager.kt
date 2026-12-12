@@ -351,6 +351,12 @@ object AppLogManager {
                 if (!kotlinLaneLine.isNullOrBlank()) {
                     appendLine(kotlinLaneLine)
                 }
+                val batchDecoderLine = runCatching {
+                    com.wa.bridge.whatsbridge.BridgeEventBatchDecoder.diagnosticsLine()
+                }.getOrNull()
+                if (!batchDecoderLine.isNullOrBlank()) {
+                    appendLine(batchDecoderLine)
+                }
                 if (crashFile.exists() && crashFile.length() > 0L) {
                     appendLine()
                     appendLine("--- Latest Crash Report ---")
