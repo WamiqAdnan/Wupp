@@ -1034,7 +1034,7 @@ fun MediaVaultSheet(
     previewMediaItem?.let { item ->
         val fullBmp by produceState<ImageBitmap?>(initialValue = null, item.file.absolutePath) {
             value = withContext(Dispatchers.IO) {
-                BitmapFactory.decodeFile(item.file.absolutePath)?.asImageBitmap()
+                decodeBoundedBitmap(item.file.absolutePath)?.asImageBitmap()
             }
         }
         AlertDialog(

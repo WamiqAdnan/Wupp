@@ -4,7 +4,6 @@ import com.wa.beastclient.core.i18n.appString
 
 import android.content.ContentValues
 import android.content.Context
-import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -63,6 +62,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -198,13 +198,22 @@ fun OutboundMediaPreviewDialog(
     var showTextInputDialog by remember(staged.file.absolutePath) { mutableStateOf(false) }
     var showEmojiSheet by remember(staged.file.absolutePath) { mutableStateOf(false) }
 
-    val previewBitmap = remember(staged.file.absolutePath, staged.isVideo) {
-        if (!staged.isVideo) {
-            runCatching { BitmapFactory.decodeFile(staged.file.absolutePath)?.asImageBitmap() }.getOrNull()
+    // Shrunk for the screen and decoded off the main thread: a 200 MP photo at full size crashed
+    // Android's drawing ("trying to draw too large bitmap"). Sending still uses the original file.
+    val previewBitmapState = produceState<androidx.compose.ui.graphics.ImageBitmap?>(
+        initialValue = null,
+        staged.file.absolutePath,
+        staged.isVideo
+    ) {
+        value = if (!staged.isVideo) {
+            withContext(Dispatchers.IO) {
+                runCatching { decodeBoundedBitmap(staged.file.absolutePath)?.asImageBitmap() }.getOrNull()
+            }
         } else {
             null
         }
     }
+    val previewBitmap = previewBitmapState.value
 
     val player = remember(staged.file.absolutePath, staged.isVideo) {
         if (staged.isVideo) {

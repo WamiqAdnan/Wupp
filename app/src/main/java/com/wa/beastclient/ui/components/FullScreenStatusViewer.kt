@@ -3,7 +3,6 @@ package com.wa.beastclient.ui.components
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.wa.beastclient.core.i18n.appString
 
-import android.graphics.BitmapFactory
 import android.net.Uri
 import android.widget.Toast
 import androidx.compose.animation.core.Animatable
@@ -452,7 +451,7 @@ private fun StatusGroupPage(
     val isMediaStatus = isStatusMediaType(current.msgType, current.mimeType)
     val bitmap = remember(mediaFile, isVideo) {
         if (!isVideo && mediaFile != null) {
-            runCatching { BitmapFactory.decodeFile(mediaFile.absolutePath)?.asImageBitmap() }.getOrNull()
+            runCatching { decodeBoundedBitmap(mediaFile.absolutePath)?.asImageBitmap() }.getOrNull()
         } else {
             null
         }
