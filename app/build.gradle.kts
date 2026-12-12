@@ -197,6 +197,10 @@ dependencies {
     implementation("androidx.emoji2:emoji2-emojipicker:1.7.0")
     implementation("androidx.biometric:biometric:1.1.0")
     implementation("androidx.activity:activity-compose:1.13.0")
+    // Back gestures go through Navigation Event. 1.2.0 ignores a back swipe's events once the
+    // screen it started on is gone; 1.1.x crashed with "This input is not added to any dispatcher".
+    implementation("androidx.navigationevent:navigationevent:1.2.0")
+    implementation("androidx.navigationevent:navigationevent-compose:1.2.0")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.11.0")
     // Installs the baseline profile (src/main/baseline-prof.txt plus the profiles AndroidX
     // libraries ship) on sideloaded installs. Without it, a GitHub APK runs uncompiled

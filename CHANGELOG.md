@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.1.4-pre.2] - 2026-12-12
+
+### 🐛 Fixes
+- Wupp no longer crashes when you swipe back while a screen is closing.
+
 ## [1.1.4-pre.1] - 2026-12-10
 
 ### ✨ New
