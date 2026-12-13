@@ -112,6 +112,12 @@ object WuppMotion {
     /** One breath of a pulsing ring, like the glow around a ringing call. */
     const val PULSE_LOOP_MS = 1200
 
+    /** One pass of the live waveform while you record a voice message. */
+    const val RECORDING_WAVE_LOOP_MS = 1150
+
+    /** One fade of the red dot while you record. */
+    const val RECORDING_DOT_MS = 620
+
     // ---- Ready-made specs ----
 
     /** Something arriving, over [durationMs] (a token above). */

@@ -59,9 +59,7 @@ class MotionTokenScanTest {
 
     companion object {
         /** Raw timing numbers per file when the tokens were added (Dec 13, 2026). Only goes down. */
-        val BASELINE: Map<String, Int> = mapOf(
-            "com/wa/beastclient/ui/screens/ChatScreen.kt" to 16
-        )
+        val BASELINE: Map<String, Int> = emptyMap()
 
         private const val TOKENS_FILE = "com/wa/beastclient/ui/motion/WuppMotion.kt"
         private const val MAX_ARGS_CHARS = 600

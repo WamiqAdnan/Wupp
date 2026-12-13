@@ -388,6 +388,7 @@ import com.wa.beastclient.ui.components.MessageInfoPage
 import com.wa.beastclient.ui.components.SendContactPreviewDialog
 import com.wa.beastclient.ui.components.SharedContactPreview
 import com.wa.beastclient.ui.components.isContactMessage
+import com.wa.beastclient.ui.motion.WuppMotion
 import com.wa.beastclient.ui.theme.LocalWaColors
 import com.wa.beastclient.ui.theme.LocalWuppStickerSizeDp
 import com.wa.beastclient.ui.theme.LocalWaMonoFamily
@@ -2756,7 +2757,7 @@ fun ChatScreen(
                                 isSelected -> colors.brightGreen.copy(alpha = 0.16f)
                                 else -> Color.Transparent
                             },
-                            animationSpec = tween(durationMillis = 360),
+                            animationSpec = WuppMotion.fade(WuppMotion.LONG_MS),
                             label = "msg_row_highlight_bg"
                         )
 
@@ -3232,8 +3233,10 @@ fun ChatScreen(
                     }
                     androidx.compose.animation.AnimatedVisibility(
                         visible = showFloatingDate && topVisibleTimestamp > 0L && actionMenuTarget == null,
-                        enter = fadeIn(tween(150)),
-                        exit = fadeOut(tween(250)),
+                        // Fades out slower than it came in on purpose: it leaves on its own once
+                        // scrolling stops, so a soft exit reads calmer than a quick one.
+                        enter = fadeIn(WuppMotion.fade(WuppMotion.MEDIUM_SHORT_MS)),
+                        exit = fadeOut(WuppMotion.fade(WuppMotion.LONG_MS)),
                         modifier = Modifier
                             .align(Alignment.TopCenter)
                             // Clear of the header, past the edge where messages fade out.
@@ -3784,8 +3787,10 @@ fun ChatScreen(
                 ) {
                     androidx.compose.animation.AnimatedVisibility(
                         visible = forwardProgress != null,
-                        enter = fadeIn(tween(180)) + slideInVertically(tween(180)) { -it / 2 },
-                        exit = fadeOut(tween(180)) + slideOutVertically(tween(180)) { -it / 2 }
+                        enter = fadeIn(WuppMotion.fade(WuppMotion.MEDIUM_MS)) +
+                            slideInVertically(WuppMotion.enter(WuppMotion.MEDIUM_MS)) { -it / 2 },
+                        exit = fadeOut(WuppMotion.fade(WuppMotion.exitMs(WuppMotion.MEDIUM_MS))) +
+                            slideOutVertically(WuppMotion.exit(WuppMotion.MEDIUM_MS)) { -it / 2 }
                     ) {
                         val fp = forwardProgress
                         if (fp != null) {
@@ -3826,10 +3831,10 @@ fun ChatScreen(
                     androidx.compose.animation.AnimatedVisibility(
                         visible = readReceiptBannerTitle != null && actionMenuTarget == null,
                         // Slides in from the edge it sits on.
-                        enter = fadeIn(tween(220)) +
-                            slideInVertically(tween(220)) { if (readPopupOnTop) -it / 2 else it / 2 },
-                        exit = fadeOut(tween(200)) +
-                            slideOutVertically(tween(200)) { if (readPopupOnTop) -it / 2 else it / 2 }
+                        enter = fadeIn(WuppMotion.fade(WuppMotion.MEDIUM_MS)) +
+                            slideInVertically(WuppMotion.enter(WuppMotion.MEDIUM_MS)) { if (readPopupOnTop) -it / 2 else it / 2 },
+                        exit = fadeOut(WuppMotion.fade(WuppMotion.exitMs(WuppMotion.MEDIUM_MS))) +
+                            slideOutVertically(WuppMotion.exit(WuppMotion.MEDIUM_MS)) { if (readPopupOnTop) -it / 2 else it / 2 }
                     ) {
                         val toastBg = if (colors.isDark) Color(0xED15181C) else Color(0xF5FFFFFF)
                         val toastBorder = if (colors.isDark) Color.White.copy(alpha = 0.11f) else Color.Black.copy(alpha = 0.08f)
@@ -4007,7 +4012,10 @@ fun ChatScreen(
                 // - Normal: (+) Attach left + Unified Capsule (Embedded Quote Preview w/ thumbnail + Message left + Emoji/Sticker inside right) + Camera & Mic (or Send) right
                 AnimatedContent(
                     targetState = isRecordingVoice,
-                    transitionSpec = { fadeIn(tween(170)) togetherWith fadeOut(tween(150)) },
+                    transitionSpec = {
+                        fadeIn(WuppMotion.fade(WuppMotion.MEDIUM_SHORT_MS)) togetherWith
+                            fadeOut(WuppMotion.fade(WuppMotion.exitMs(WuppMotion.MEDIUM_SHORT_MS)))
+                    },
                     label = "composer_voice_mode"
                 ) { recording ->
                     if (recording) {
@@ -4016,7 +4024,7 @@ fun ChatScreen(
                             initialValue = 0f,
                             targetValue = 6.2831855f,
                             animationSpec = infiniteRepeatable(
-                                animation = tween(durationMillis = 1150, easing = LinearEasing),
+                                animation = tween(durationMillis = WuppMotion.RECORDING_WAVE_LOOP_MS, easing = LinearEasing),
                                 repeatMode = RepeatMode.Restart
                             ),
                             label = "voice_rec_phase"
@@ -4025,7 +4033,7 @@ fun ChatScreen(
                             initialValue = 0.35f,
                             targetValue = 1f,
                             animationSpec = infiniteRepeatable(
-                                animation = tween(durationMillis = 620, easing = LinearEasing),
+                                animation = tween(durationMillis = WuppMotion.RECORDING_DOT_MS, easing = LinearEasing),
                                 repeatMode = RepeatMode.Reverse
                             ),
                             label = "voice_rec_dot"
@@ -5065,9 +5073,12 @@ fun ChatScreen(
                 }
                 val animatedDockDp by animateDpAsState(
                     targetValue = targetDockDp,
-                    animationSpec = tween(
-                        durationMillis = if (imeExclusivePx > 0 || holdDockForIme) 0 else 200
-                    ),
+                    // Snaps while the keyboard is taking over, so the two never fight over the space.
+                    animationSpec = if (imeExclusivePx > 0 || holdDockForIme) {
+                        WuppMotion.none()
+                    } else {
+                        WuppMotion.move(WuppMotion.MEDIUM_MS)
+                    },
                     label = "emoji_dock_height"
                 )
                 if (showEmojiPicker || animatedDockDp > 0.dp) {
@@ -8953,7 +8964,7 @@ private fun SystemNoticePill(text: String) {
 }
 
 /** How long a new message takes to fade in. */
-private const val MESSAGE_FADE_IN_MS = 200
+private const val MESSAGE_FADE_IN_MS = WuppMotion.MEDIUM_MS
 
 /** How long a jump waits for the stretch around its target to load (Part A3.5). */
 private const val JUMP_LOAD_TIMEOUT_MS = 4_000L
