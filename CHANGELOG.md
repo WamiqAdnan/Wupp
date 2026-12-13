@@ -5,6 +5,7 @@
 ### ⚡ Improvements
 - New messages and calls now arrive right away, even during a big history sync.
 - Busy syncs no longer drop messages or updates, and they use steady memory.
+- Opening and scrolling large chats is faster thanks to a better message index.
 
 ### 🐛 Fixes
 - Wupp no longer crashes when you swipe back while a screen is closing.

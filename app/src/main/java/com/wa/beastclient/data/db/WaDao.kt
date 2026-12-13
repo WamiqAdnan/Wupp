@@ -585,7 +585,7 @@ interface WaDao {
           AND timestamp >= :minTimestamp
           AND (sender_jid = '' OR sender_jid LIKE '%@g.us')
           AND (sender_name = '' OR sender_name = 'Participant')
-        ORDER BY timestamp DESC, rowid DESC
+        ORDER BY timestamp DESC, id DESC
         LIMIT 1
         """
     )
@@ -812,7 +812,7 @@ interface WaDao {
           AND (msg_type = 'IMAGE' OR msg_type = 'VIDEO')
           AND local_media_path IS NOT NULL
           AND local_media_path != ''
-        ORDER BY timestamp ASC, rowid ASC
+        ORDER BY timestamp ASC, id ASC
         """
     )
     fun observeChatGalleryMedia(chatJid: String): Flow<List<MessageEntity>>
@@ -824,7 +824,7 @@ interface WaDao {
           AND is_view_once = 0
           AND is_deleted_by_sender = 0
           AND (msg_type = 'IMAGE' OR msg_type = 'VIDEO')
-        ORDER BY timestamp DESC, rowid DESC
+        ORDER BY timestamp DESC, id DESC
         LIMIT 400
         """
     )
@@ -841,7 +841,7 @@ interface WaDao {
               OR LOWER(mime_type) LIKE 'application/%'
               OR (file_size > 0 AND msg_type = 'TEXT')
           )
-        ORDER BY timestamp DESC, rowid DESC
+        ORDER BY timestamp DESC, id DESC
         LIMIT 300
         """
     )
@@ -858,7 +858,7 @@ interface WaDao {
               OR LOWER(body) LIKE '%https://%'
               OR LOWER(body) LIKE '%www.%'
           )
-        ORDER BY timestamp DESC, rowid DESC
+        ORDER BY timestamp DESC, id DESC
         LIMIT 300
         """
     )
@@ -885,7 +885,7 @@ interface WaDao {
         """
         SELECT id FROM messages
         WHERE chat_jid = :chatJid AND is_from_me = 0 AND delivery_status != 'READ' AND delivery_status != 'PLAYED'
-        ORDER BY timestamp DESC, rowid DESC
+        ORDER BY timestamp DESC, id DESC
         LIMIT 25
         """
     )
@@ -895,7 +895,7 @@ interface WaDao {
         """
         SELECT id, sender_jid FROM messages
         WHERE chat_jid = :chatJid AND is_from_me = 0 AND delivery_status != 'READ' AND delivery_status != 'PLAYED'
-        ORDER BY timestamp DESC, rowid DESC
+        ORDER BY timestamp DESC, id DESC
         LIMIT 25
         """
     )
@@ -905,7 +905,7 @@ interface WaDao {
         """
         SELECT id, sender_jid FROM messages
         WHERE chat_jid = :chatJid AND is_from_me = 0
-        ORDER BY timestamp DESC, rowid DESC
+        ORDER BY timestamp DESC, id DESC
         LIMIT :limit
         """
     )
@@ -924,7 +924,7 @@ interface WaDao {
               AND is_view_once = 0
               AND is_deleted_by_sender = 0
           )
-        ORDER BY timestamp DESC, rowid DESC
+        ORDER BY timestamp DESC, id DESC
         LIMIT :limit
         """
     )

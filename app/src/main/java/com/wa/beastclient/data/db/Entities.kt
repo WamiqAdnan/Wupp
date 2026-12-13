@@ -84,7 +84,7 @@ data class ChatEntity(
 @Entity(
     tableName = "messages",
     indices = [
-        Index(value = ["chat_jid", "timestamp"]),
+        Index(value = ["chat_jid", "timestamp", "id"]),
         Index(value = ["is_view_once", "timestamp"]),
         Index(value = ["chat_jid", "is_pinned"]),
         Index(value = ["sender_jid"]),

@@ -28,7 +28,7 @@ import java.io.File
         OutboxEntity::class,
         OrphanEventEntity::class
     ],
-    version = 20,
+    version = 21,
     exportSchema = true
 )
 abstract class WaUiDatabase : RoomDatabase() {
@@ -252,6 +252,17 @@ abstract class WaUiDatabase : RoomDatabase() {
             }
         }
 
+        /** Composite (chat_jid, timestamp, id) index eliminates temp B-tree sorts on chat queries (Part A3.2). */
+        internal val MIGRATION_20_21 = object : Migration(20, 21) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_messages_chat_jid_timestamp_id` " +
+                        "ON `messages` (`chat_jid`, `timestamp`, `id`)"
+                )
+                db.execSQL("DROP INDEX IF EXISTS `index_messages_chat_jid_timestamp`")
+            }
+        }
+
         fun getInstance(context: Context): WaUiDatabase {
             AccountManager.init(context)
             return INSTANCE ?: synchronized(this) {
@@ -279,7 +290,8 @@ abstract class WaUiDatabase : RoomDatabase() {
                         MIGRATION_16_17,
                         MIGRATION_17_18,
                         MIGRATION_18_19,
-                        MIGRATION_19_20
+                        MIGRATION_19_20,
+                        MIGRATION_20_21
                     )
                     .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
                     .addCallback(object : Callback() {

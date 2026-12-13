@@ -45,7 +45,7 @@ class OrphanEventMigrationAndReplayTest {
         }
 
         val room = Room.databaseBuilder(context, WaUiDatabase::class.java, dbFile.absolutePath)
-            .addMigrations(WaUiDatabase.MIGRATION_19_20)
+            .addMigrations(WaUiDatabase.MIGRATION_19_20, WaUiDatabase.MIGRATION_20_21)
             .allowMainThreadQueries()
             .build()
         try {
