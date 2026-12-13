@@ -428,7 +428,21 @@ impl BridgeRuntime {
         } else {
             None
         };
-        if let Ok(json_str) = serde_json::to_string(&payload) {
+        if let Ok(raw_json) = serde_json::to_string(&payload) {
+            let json_str = if crate::event_journal::is_durable_event(event_type)
+                && let Some(shared) = self.shared_db_arc()
+            {
+                match crate::event_journal::append_event(&shared, lane, event_type, &raw_json).await
+                {
+                    Ok(seq) => crate::event_journal::inject_journal_seq_raw(&raw_json, seq),
+                    Err(err) => {
+                        log::warn!("Event journal append failed for {event_type}: {err}");
+                        raw_json
+                    }
+                }
+            } else {
+                raw_json
+            };
             let outcome = self
                 .event_queue
                 .send(
@@ -451,6 +465,42 @@ impl BridgeRuntime {
                 }
             }
         }
+    }
+
+    /// Replays any unacknowledged durable events left in `wa_event_journal` after a mid-sync
+    /// process kill, in exact `seq ASC` order (Part A2.9).
+    pub async fn replay_unacked_journal_events(&self) -> usize {
+        let Some(shared) = self.shared_db_arc() else {
+            return 0;
+        };
+        let pending = crate::event_journal::load_unacked_events(&shared).await;
+        if pending.is_empty() {
+            return 0;
+        }
+        let count = pending.len();
+        log::info!("[A2.9] Replaying {count} unacknowledged durable bridge events from journal");
+        for ev in pending {
+            let json_with_seq =
+                crate::event_journal::inject_journal_seq_raw(&ev.payload_json, ev.seq);
+            let _ = self
+                .event_queue
+                .send(ev.lane, Cow::Owned(ev.event_type), json_with_seq, None)
+                .await;
+        }
+        count
+    }
+
+    /// Deletes acknowledged `wa_event_journal` rows after Kotlin commits them to Room (Part A2.9).
+    pub fn ack_journal_events(&self, seqs: Vec<i64>) {
+        if seqs.is_empty() {
+            return;
+        }
+        let Some(shared) = self.shared_db_arc() else {
+            return;
+        };
+        self.rt.spawn(async move {
+            let _ = crate::event_journal::ack_events(&shared, &seqs).await;
+        });
     }
 
     /// Non-blocking enqueue onto its default lane for synchronous callers that cannot `.await`

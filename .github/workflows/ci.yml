@@ -59,6 +59,7 @@ jobs:
       - name: Run Rust event lane and runtime tests
         run: |
           cargo test --lib event_lanes::tests
+          cargo test --lib event_journal::tests
           cargo test --lib runtime::tests
 
   android-build:

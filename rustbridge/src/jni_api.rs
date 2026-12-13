@@ -1745,3 +1745,22 @@ pub extern "system" fn Java_com_wa_bridge_whatsbridge_Whatsbridge_nativeSetBulkD
     let Some(rt) = BridgeRuntime::get() else { return };
     rt.set_bulk_delivery_paused(paused != JNI_FALSE);
 }
+
+/// Acknowledges durable journal event sequence numbers ONLY AFTER Kotlin has committed them to
+/// Room (Part A2.9). Unacknowledged events replay cleanly on the next startup after a process kill.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_wa_bridge_whatsbridge_Whatsbridge_nativeAckBridgeEvents<'a>(
+    env: JNIEnv<'a>,
+    _cls: JClass<'a>,
+    seqs: jni::objects::JLongArray<'a>,
+) {
+    let Some(rt) = BridgeRuntime::get() else { return };
+    let Ok(len) = env.get_array_length(&seqs) else { return };
+    if len <= 0 {
+        return;
+    }
+    let mut buf = vec![0i64; len as usize];
+    if env.get_long_array_region(&seqs, 0, &mut buf).is_ok() {
+        rt.ack_journal_events(buf);
+    }
+}

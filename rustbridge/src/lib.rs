@@ -1,6 +1,7 @@
 mod android_http;
 mod client;
 mod contacts_groups;
+mod event_journal;
 mod event_lanes;
 mod events;
 mod interactive;

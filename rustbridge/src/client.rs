@@ -56,6 +56,7 @@ pub async fn init_client(runtime: Arc<BridgeRuntime>, files_dir: String) -> Resu
         let shared = backend.shared();
         init_storage(&files_dir, &shared).await?;
         *runtime.shared_db.write().unwrap_or_else(|e| e.into_inner()) = Some(shared);
+        let _ = runtime.replay_unacked_journal_events().await;
 
         let (session, outcome) =
             prepare_mobile_companion_session(Arc::clone(&backend), cfg, &*clock).await?;
@@ -102,6 +103,7 @@ pub async fn init_client(runtime: Arc<BridgeRuntime>, files_dir: String) -> Resu
         let shared = backend.shared();
         init_storage(&files_dir, &shared).await?;
         *runtime.shared_db.write().unwrap_or_else(|e| e.into_inner()) = Some(shared);
+        let _ = runtime.replay_unacked_journal_events().await;
 
         if let Some(shared_arc) = runtime.shared_db_arc()
             && let Ok(true) = reset_stale_web_version_cache(&shared_arc, false).await

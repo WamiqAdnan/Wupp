@@ -816,6 +816,7 @@ object Whatsbridge {
     private external fun nativeVoipVideoTargetBitrate(callId: String, encoderMaxBps: Int): Int
     private external fun nativeGetEventLaneStatsJson(): String?
     private external fun nativeSetBulkDeliveryPaused(paused: Boolean)
+    private external fun nativeAckBridgeEvents(seqs: LongArray)
 
     /**
      * Asks the engine to hold (`true`) or resume (`false`) Bulk sync delivery while the app's own
@@ -825,6 +826,16 @@ object Whatsbridge {
     fun setBulkDeliveryPaused(paused: Boolean) {
         if (!isNativeLoaded) return
         runCatching { nativeSetBulkDeliveryPaused(paused) }
+    }
+
+    /**
+     * Acknowledges durable journal event sequence numbers ONLY AFTER Room has committed them
+     * (Part A2.9). Unacknowledged events replay cleanly on the next startup after a process kill.
+     */
+    @JvmStatic
+    fun ackBridgeEvents(seqs: LongArray) {
+        if (!isNativeLoaded || seqs.isEmpty()) return
+        runCatching { nativeAckBridgeEvents(seqs) }
     }
 
     @JvmStatic

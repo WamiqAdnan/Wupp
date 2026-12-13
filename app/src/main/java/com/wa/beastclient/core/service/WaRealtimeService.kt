@@ -280,6 +280,10 @@ class WaRealtimeService : Service() {
     private val eventLanes = KotlinEventLanes(
         onBulkDeliveryPaused = { paused -> Whatsbridge.setBulkDeliveryPaused(paused) }
     )
+    private val bridgeEventAckBatcher = BridgeEventAckBatcher(
+        scope = serviceScope,
+        sendAck = { seqs -> Whatsbridge.ackBridgeEvents(seqs) }
+    )
     private val pendingDownloadedMedia = ConcurrentHashMap<String, PendingDownloadedMedia>()
     private lateinit var dao: WaDao
     private var wakeLock: PowerManager.WakeLock? = null
@@ -1102,6 +1106,7 @@ class WaRealtimeService : Service() {
     override fun onDestroy() {
         unregisterNetworkWatcher()
         releaseSyncWakeLock()
+        bridgeEventAckBatcher.flushNow()
         runCatching { Whatsbridge.disconnectClient() }
         eventLanes.cancel()
         serviceScope.cancel()
@@ -1529,8 +1534,12 @@ class WaRealtimeService : Service() {
                 val startNs = System.nanoTime()
                 val json = JSONObject(payloadJson)
                 val parseNs = System.nanoTime() - startNs
+                val journalSeq = json.optLong("__seq", 0L)
                 val msgCount = json.optJSONArray("messages")?.length() ?: 0
                 dispatchEvent(eventType, json)
+                if (journalSeq > 0L) {
+                    bridgeEventAckBatcher.ack(journalSeq, immediate = true)
+                }
                 val totalNs = System.nanoTime() - startNs
                 HistorySyncTimingTracker.record(
                     parseNs = parseNs,
@@ -1538,7 +1547,12 @@ class WaRealtimeService : Service() {
                     messageCount = msgCount
                 )
             } else {
-                dispatchEvent(eventType, JSONObject(payloadJson))
+                val json = JSONObject(payloadJson)
+                val journalSeq = json.optLong("__seq", 0L)
+                dispatchEvent(eventType, json)
+                if (journalSeq > 0L) {
+                    bridgeEventAckBatcher.ack(journalSeq, immediate = false)
+                }
             }
         }.onFailure { err ->
             Log.e(TAG, "Error dispatching $eventType: ${err.message}", err)
