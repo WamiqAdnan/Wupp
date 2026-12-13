@@ -260,8 +260,6 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
-import com.wa.beastclient.domain.drafts.ChatDraftManager
-import com.wa.beastclient.domain.mentions.UnreadMentionManager
 import com.wa.beastclient.domain.appearance.HomeAppearanceConfig
 import com.wa.beastclient.domain.appearance.HomeAppearanceManager
 import com.wa.beastclient.domain.appearance.DEFAULT_NAV_TAB_ORDER
@@ -4607,14 +4605,18 @@ internal fun localizeStoredPreview(preview: String): String {
     }
 }
 
-internal fun resolveChatSubtitlePreview(chat: ChatEntity): String {
-    val base = chatPreviewBase(chat)
-    val sender = chatPreviewSender(chat, base)
+/**
+ * A chat's last-message line as text. [typing] and [typingSender] come from
+ * [com.wa.beastclient.core.service.ChatLiveState]; while someone types, the line says so.
+ */
+internal fun resolveChatSubtitlePreview(chat: ChatEntity, typing: String = "", typingSender: String = ""): String {
+    val base = chatPreviewBase(chat, typing, typingSender)
+    val sender = chatPreviewSender(chat, base, typing)
     return if (sender.isNotBlank()) "$sender: $base" else base
 }
 
 /** The last message's text alone, without the group sender in front. */
-private fun chatPreviewBase(chat: ChatEntity): String {
+private fun chatPreviewBase(chat: ChatEntity, typing: String, typingSender: String): String {
     val isViewOncePreview = chat.lastMessageType.startsWith("VIEW_ONCE") ||
         chat.lastMessagePreview.startsWith("View once")
 
@@ -4628,9 +4630,9 @@ private fun chatPreviewBase(chat: ChatEntity): String {
         else -> ""
     }
     return when {
-        chat.chatPresence.isNotBlank() -> com.wa.beastclient.ui.components.typingStatusLabel(
-            chat.chatPresence,
-            if (chat.isGroup) WaRealtimeService.typingSenderNames.value[chat.jid].orEmpty() else ""
+        typing.isNotBlank() -> com.wa.beastclient.ui.components.typingStatusLabel(
+            typing,
+            if (chat.isGroup) typingSender else ""
         )
         isViewOncePreview && !chat.lastMessageIsDeleted -> when {
             chat.lastMessagePreview.startsWith("Opened") -> localizeStoredPreview(chat.lastMessagePreview)
@@ -4649,7 +4651,7 @@ private fun chatPreviewBase(chat: ChatEntity): String {
 }
 
 /** The group member's name to put before the preview, or "" when none is shown. */
-private fun chatPreviewSender(chat: ChatEntity, baseSubtitle: String): String {
+private fun chatPreviewSender(chat: ChatEntity, baseSubtitle: String, typing: String): String {
     val rawSender = chat.lastMessageSenderName.trim()
     val cleanSender = when {
         rawSender.isBlank() -> ""
@@ -4664,7 +4666,7 @@ private fun chatPreviewSender(chat: ChatEntity, baseSubtitle: String): String {
     return if (
         chat.isGroup &&
         !chat.lastMessageFromMe &&
-        chat.chatPresence.isBlank() &&
+        typing.isBlank() &&
         cleanSender.isNotBlank() &&
         baseSubtitle.isNotBlank() &&
         !baseSubtitle.startsWith("$cleanSender:") &&
@@ -4712,13 +4714,18 @@ internal fun stripPreviewEmoji(text: String): String {
     return t.removePrefix(hit).trimStart()
 }
 
-internal fun resolveChatRowPreview(chat: ChatEntity, unsavedSender: Boolean = false): ChatRowPreview {
-    val base = chatPreviewBase(chat)
-    val sender = chatPreviewSender(chat, base)
+internal fun resolveChatRowPreview(
+    chat: ChatEntity,
+    unsavedSender: Boolean = false,
+    typing: String = "",
+    typingSender: String = ""
+): ChatRowPreview {
+    val base = chatPreviewBase(chat, typing, typingSender)
+    val sender = chatPreviewSender(chat, base, typing)
     // "~ " only before a WhatsApp name, never before a bare phone number.
     val tilde = unsavedSender && sender.isNotBlank() &&
         sender.firstOrNull()?.let { it == '+' || it.isDigit() } != true
-    val plain = chat.chatPresence.isBlank() &&
+    val plain = typing.isBlank() &&
         !chat.lastMessageIsDeleted &&
         !chat.lastMessageType.startsWith("VIEW_ONCE") &&
         !chat.lastMessagePreview.startsWith("View once") &&
@@ -4879,12 +4886,14 @@ internal fun ChatListRow(
     onAvatarClick: () -> Unit,
     onRowClick: () -> Unit,
     onRowLongClick: () -> Unit = {},
-    onBoundsChanged: (Rect) -> Unit = {}
+    onBoundsChanged: (Rect) -> Unit = {},
+    // Typing, online, last seen, draft and @mention, from this chat's own small flow (Part A3.6).
+    live: com.wa.beastclient.ui.components.ChatRowLive =
+        com.wa.beastclient.ui.components.rememberChatRowLive(chat.jid, chat.isGroup).value
 ) {
-    val chatDrafts by ChatDraftManager.drafts.collectAsStateWithLifecycle()
-    val draftText = chatDrafts[chat.jid].orEmpty()
-    val unreadMentionsByChat by UnreadMentionManager.unreadMentionsByChat.collectAsStateWithLifecycle()
-    val hasUnreadMention = chat.isGroup && !unreadMentionsByChat[chat.jid].isNullOrEmpty()
+    val draftText = live.draft
+    val hasUnreadMention = live.hasUnreadMention
+    val typing = live.typing
     val colors = LocalWaColors.current
     val mono = LocalWaMonoFamily.current
     val homeAccent = homeAppearance.accentStyle.resolve(colors.isDark)
@@ -4997,7 +5006,7 @@ internal fun ChatListRow(
                         modifier = Modifier.size(13.dp)
                     )
                 }
-            } else if (chat.isOnline && !hideStealthBadges) {
+            } else if (live.isOnline && !hideStealthBadges) {
                 Box(
                     modifier = Modifier
                         .size(13.dp)
@@ -5069,13 +5078,14 @@ internal fun ChatListRow(
                 // "28 minutes ago" from the last seen WhatsApp already sent for this contact (#381).
                 // Shown for a day; nothing extra is asked from the server for it.
                 val lastSeenNow = System.currentTimeMillis()
-                if (!chat.isGroup && !chat.isOnline && !hideStealthBadges &&
-                    chat.lastSeen > 0L && lastSeenNow - chat.lastSeen in 0..LAST_SEEN_PILL_MAX_AGE_MS
+                val lastSeen = live.lastSeenOr(chat.lastSeen)
+                if (!chat.isGroup && !live.isOnline && !hideStealthBadges &&
+                    lastSeen > 0L && lastSeenNow - lastSeen in 0..LAST_SEEN_PILL_MAX_AGE_MS
                 ) {
                     Text(
-                        text = remember(chat.lastSeen, lastSeenNow / 60_000L) {
+                        text = remember(lastSeen, lastSeenNow / 60_000L) {
                             android.text.format.DateUtils.getRelativeTimeSpanString(
-                                chat.lastSeen,
+                                lastSeen,
                                 lastSeenNow,
                                 android.text.format.DateUtils.MINUTE_IN_MILLIS,
                                 android.text.format.DateUtils.FORMAT_ABBREV_RELATIVE
@@ -5106,10 +5116,12 @@ internal fun ChatListRow(
                 val isViewOncePreview = chat.lastMessageType.startsWith("VIEW_ONCE") ||
                     chat.lastMessagePreview.startsWith("View once")
 
-                val showDraft = draftText.isNotBlank() && chat.chatPresence.isBlank()
-                val unsavedGroupSenders = LocalUnsavedGroupSenders.current
-                val rowPreview = resolveChatRowPreview(chat, unsavedSender = chat.jid in unsavedGroupSenders)
-                if (chat.chatPresence.isBlank() && !showDraft) {
+                val showDraft = draftText.isNotBlank() && typing.isBlank()
+                val unsavedSender = chat.jid in LocalUnsavedGroupSenders.current
+                val rowPreview = remember(chat, unsavedSender, typing, live.typingSender) {
+                    resolveChatRowPreview(chat, unsavedSender, typing, live.typingSender)
+                }
+                if (typing.isBlank() && !showDraft) {
                     if (rowPreview.icon?.isCall == true) {
                         // Calls show no ticks, like WhatsApp.
                     } else if (chat.lastMessageIsDeleted) {
@@ -5186,7 +5198,7 @@ internal fun ChatListRow(
                         text = styledSubtitle,
                         inlineContent = inlineIcons,
                         color = when {
-                            chat.chatPresence.isNotBlank() -> homeAccent
+                            typing.isNotBlank() -> homeAccent
                             chat.lastMessageIsDeleted -> colors.antiDeleteRed
                             else -> colors.textSecondary
                         },
@@ -7112,14 +7124,14 @@ private fun CommunityGroupRow(
     val colors = LocalWaColors.current
     val homeAppearance by HomeAppearanceManager.config.collectAsStateWithLifecycle()
     val homeAccent = homeAppearance.accentStyle.resolve(colors.isDark)
-    val unreadMentionsByChat by UnreadMentionManager.unreadMentionsByChat.collectAsStateWithLifecycle()
-    val hasUnreadMention = chat.isGroup && !unreadMentionsByChat[chat.jid].isNullOrEmpty()
+    val live by com.wa.beastclient.ui.components.rememberChatRowLive(chat.jid, chat.isGroup)
+    val hasUnreadMention = live.hasUnreadMention
     val title = if (chat.isDefaultSubgroup && (chat.name.isBlank() || chat.name == chat.jid.substringBefore("@"))) {
         appString(R.string.home_announcements)
     } else {
         chat.name.ifBlank { chat.jid.substringBefore("@") }
     }
-    val subtitle = resolveChatSubtitlePreview(chat).ifBlank {
+    val subtitle = resolveChatSubtitlePreview(chat, live.typing, live.typingSender).ifBlank {
         chat.aboutText.ifBlank { if (chat.isDefaultSubgroup) appString(R.string.home_announcements) else "" }
     }
 

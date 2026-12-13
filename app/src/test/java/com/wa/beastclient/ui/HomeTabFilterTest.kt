@@ -105,18 +105,12 @@ class HomeTabFilterTest {
 
         val grpWithPresence = grp1.copy(
             lastMessageSenderName = "Sarah",
-            lastMessagePreview = "Hey team",
-            chatPresence = "typing..."
+            lastMessagePreview = "Hey team"
         )
-        // Shown in the app's language, not the raw stored state.
-        assertEquals("typing…", resolveChatSubtitlePreview(grpWithPresence))
+        // Typing comes from memory (Part A3.6). Shown in the app's language, not the raw state.
+        assertEquals("typing…", resolveChatSubtitlePreview(grpWithPresence, typing = "typing..."))
         // In a group, the member who is typing is named.
-        com.wa.beastclient.core.service.WaRealtimeService.setTypingSenderName(grp1.jid, "Sarah")
-        try {
-            assertEquals("Sarah is typing…", resolveChatSubtitlePreview(grpWithPresence))
-        } finally {
-            com.wa.beastclient.core.service.WaRealtimeService.setTypingSenderName(grp1.jid, "")
-        }
+        assertEquals("Sarah is typing…", resolveChatSubtitlePreview(grpWithPresence, "typing...", "Sarah"))
 
         val dm = dm1.copy(
             lastMessageSenderName = "Sarah",

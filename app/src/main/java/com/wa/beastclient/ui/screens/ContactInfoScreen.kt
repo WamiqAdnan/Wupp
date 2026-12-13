@@ -347,6 +347,8 @@ fun ContactInfoScreen(
     val dao = remember { WaUiDatabase.getInstance(context).waDao() }
 
     val chat by viewModel.observeChat(chatJid).collectAsStateWithLifecycle(initialValue = null)
+    // Online comes from memory, not the chat row (Part A3.6).
+    val presenceState = com.wa.beastclient.ui.components.rememberChatPresence(chatJid, chatJid.endsWith("@g.us"))
     val allChats by viewModel.allChats.collectAsStateWithLifecycle()
     val allContacts by viewModel.allContacts.collectAsStateWithLifecycle()
     val contact = remember(chatJid, allContacts) { allContacts.firstOrNull { it.jid == chatJid } }
@@ -709,16 +711,17 @@ fun ContactInfoScreen(
 
                     Spacer(modifier = Modifier.height(4.dp))
 
+                    val isOnlineNow = presenceState.value.isOnline
                     val subtitleText = when {
                         isGroup -> appString(R.string.contact_info_group_members, if (groupParticipants.isNotEmpty()) groupParticipants.size else 1)
                         isChannel -> appString(R.string.contact_info_public_channel)
-                        chat?.isOnline == true -> appString(R.string.contact_info_online)
+                        isOnlineNow -> appString(R.string.contact_info_online)
                         effectiveAbout.isNotBlank() -> effectiveAbout
                         else -> chatJid.substringBefore("@")
                     }
                     Text(
                         text = subtitleText,
-                        color = if (chat?.isOnline == true && !isGroup && !isChannel) colors.brightGreen else colors.textSecondary,
+                        color = if (isOnlineNow && !isGroup && !isChannel) colors.brightGreen else colors.textSecondary,
                         fontSize = WuppTextSize.Body,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,

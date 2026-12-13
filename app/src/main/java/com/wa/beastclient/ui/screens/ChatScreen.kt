@@ -476,12 +476,12 @@ fun ChatScreen(
     val channelsYouPostIn by remember { WaRealtimeService.channelsYouPostIn(context.applicationContext) }
         .collectAsStateWithLifecycle()
     val canPostInChannel = isChannel && chatJid in channelsYouPostIn
-    // Who's typing here: the bubble under the newest message and the header line both use it.
-    val typingSenderNames by WaRealtimeService.typingSenderNames.collectAsStateWithLifecycle()
-    val typingKindState = remember(chatJid) { derivedStateOf { typingKindOf(chat?.chatPresence) } }
-    val typingSenderNameState = remember(chatJid) {
-        derivedStateOf { if (chat?.isGroup == true) typingSenderNames[chatJid].orEmpty() else "" }
-    }
+    // Typing, online and last seen for this chat only, from memory (Part A3.6). Read through
+    // derived states, so a change redraws the header and the typing bubble, not the screen.
+    // The bubble under the newest message and the header line both use who's typing.
+    val presenceState = com.wa.beastclient.ui.components.rememberChatPresence(chatJid, chatJid.endsWith("@g.us"))
+    val typingKindState = remember(chatJid) { derivedStateOf { typingKindOf(presenceState.value.typing) } }
+    val typingSenderNameState = remember(chatJid) { derivedStateOf { presenceState.value.typingSender } }
     val bridgeStatus by viewModel.bridgeStatus.collectAsStateWithLifecycle()
     // Both start from what's already known, so an admin-only group opens with "Only admins can
     // send messages" on its first frame. It used to open with a working message bar and swap it
@@ -2231,7 +2231,9 @@ fun ChatScreen(
                                     // first frame so the name doesn't sit centred and then jump up.
                                     val reserveSubtitleLine = isChannel || chatJid.endsWith("@g.us")
                                     Row(verticalAlignment = Alignment.CenterVertically) {
-                                        val presence = chat?.chatPresence.orEmpty()
+                                        val livePresence = presenceState.value
+                                        val presence = livePresence.typing
+                                        val lastSeen = livePresence.lastSeenOr(chat?.lastSeen ?: 0L)
                                         if (presence.isNotBlank()) {
                                             TypingDots(
                                                 color = colors.brightGreen,
@@ -2249,10 +2251,10 @@ fun ChatScreen(
                                             val sub = when {
                                                 isChannel -> appString(R.string.chat_public_channel)
                                                 chat?.isGroup == true && groupMembersSubtitle.isNotBlank() -> groupMembersSubtitle
-                                                chat?.isOnline == true -> stringResource(R.string.chat_status_online)
-                                                (chat?.lastSeen ?: 0L) > 0L -> appString(
+                                                livePresence.isOnline -> stringResource(R.string.chat_status_online)
+                                                lastSeen > 0L -> appString(
                                                     R.string.chat_last_seen,
-                                                    formatLastSeenWhen(chat!!.lastSeen, includeSeconds = showSeconds, use24Hour = use24Hour)
+                                                    formatLastSeenWhen(lastSeen, includeSeconds = showSeconds, use24Hour = use24Hour)
                                                 )
                                                 effectiveAbout.isNotBlank() -> effectiveAbout
                                                 else -> ""
@@ -2275,7 +2277,7 @@ fun ChatScreen(
                                                 Text(
                                                     text = sub,
                                                     fontSize = WuppTextSize.BodySmall,
-                                                    color = if (chat?.isOnline == true && !isChannel && chat?.isGroup != true) colors.brightGreen else colors.textSecondary,
+                                                    color = if (livePresence.isOnline && !isChannel && chat?.isGroup != true) colors.brightGreen else colors.textSecondary,
                                                     maxLines = 1,
                                                     onTextLayout = { subTextWidthPx = it.size.width },
                                                     modifier = Modifier
@@ -2297,7 +2299,7 @@ fun ChatScreen(
                                         effectiveAbout.isNotBlank() &&
                                         !isChannel &&
                                         !chatJid.endsWith("@g.us") &&
-                                        (chat?.isOnline == true || (chat?.lastSeen ?: 0L) > 0L || !chat?.chatPresence.isNullOrBlank())
+                                        presenceState.value.let { it.isOnline || it.lastSeenOr(chat?.lastSeen ?: 0L) > 0L || it.typing.isNotBlank() }
                                     ) {
                                         Text(
                                             text = effectiveAbout,

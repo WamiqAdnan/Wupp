@@ -104,14 +104,17 @@ interface WaDao {
     suspend fun clearLocalMediaPaths(ids: List<String>)
 
 
+    /**
+     * Every chat for the chat list, archived ones too, pinned first (Part A3.6). One query feeds
+     * the main list, the archived list and the filters, with the last-message line capped.
+     */
     @Query(
         """
-        SELECT * FROM chats
-        WHERE (:includeArchived = 1 OR is_archived = 0)
+        SELECT $CHAT_LIST_COLUMNS FROM chats
         ORDER BY is_pinned DESC, (CASE WHEN is_pinned = 1 THEN pin_order ELSE 0 END) DESC, last_message_timestamp DESC
         """
     )
-    fun observeChats(includeArchived: Boolean = false): Flow<List<ChatEntity>>
+    fun observeChatList(): Flow<List<ChatEntity>>
 
     @Query("SELECT * FROM chats WHERE jid = :jid LIMIT 1")
     fun observeChat(jid: String): Flow<ChatEntity?>
@@ -122,7 +125,7 @@ interface WaDao {
     @Query("SELECT * FROM chats ORDER BY last_message_timestamp DESC")
     suspend fun getAllChatsOnce(): List<ChatEntity>
 
-    /** Slim 1-column query for unsaved-chat checks instead of full `observeChats(true)` (#645). */
+    /** Slim 1-column query for unsaved-chat checks instead of the full chat list (#645). */
     @Query("SELECT jid FROM chats WHERE is_group = 0")
     fun observePersonChatJids(): Flow<List<String>>
 
@@ -446,7 +449,7 @@ interface WaDao {
     suspend fun deleteChatRow(chatJid: String)
 
     @Query(
-        "UPDATE chats SET last_message_preview = :preview, last_message_type = :type, last_message_timestamp = :timestamp, unread_count = :unreadCount, last_message_sender_name = '' WHERE jid = :chatJid"
+        "UPDATE chats SET last_message_preview = substr(:preview, 1, $CHAT_PREVIEW_MAX_CHARS), last_message_type = :type, last_message_timestamp = :timestamp, unread_count = :unreadCount, last_message_sender_name = '' WHERE jid = :chatJid"
     )
     suspend fun updateChatPreviewAfterClear(
         chatJid: String,
@@ -505,16 +508,24 @@ interface WaDao {
         isFromMe: Boolean
     )
 
-    @Query("UPDATE chats SET is_online = :isOnline, last_seen = CASE WHEN :lastSeen > 0 THEN :lastSeen ELSE last_seen END WHERE jid = :jid")
-    suspend fun updateChatPresenceOnline(jid: String, isOnline: Boolean, lastSeen: Long)
+    /** Saves a last seen time unless a newer one is already saved. */
+    @Query("UPDATE chats SET last_seen = :lastSeen WHERE jid = :jid AND last_seen < :lastSeen")
+    suspend fun raiseLastSeen(jid: String, lastSeen: Long)
 
-    /** Nobody is "online" until WhatsApp says so again (stops stale green dots after a restart). */
+    /**
+     * Saves queued last seen times in one transaction, so the chat list reloads once for the
+     * whole batch (Part A3.6). Online and typing aren't saved at all; see ChatLiveState.
+     */
+    @Transaction
+    suspend fun saveLastSeenTimes(times: Map<String, Long>) {
+        for ((jid, lastSeen) in times) raiseLastSeen(jid, lastSeen)
+    }
+
+    /** Clears online flags saved by builds before Part A3.6. Nothing reads them anymore. */
     @Query("UPDATE chats SET is_online = 0 WHERE is_online = 1")
     suspend fun clearAllOnline()
 
-    @Query("UPDATE chats SET chat_presence = :presenceText WHERE jid = :jid")
-    suspend fun updateChatTypingState(jid: String, presenceText: String)
-
+    /** Clears typing states saved by builds before Part A3.6. Nothing reads them anymore. */
     @Query("UPDATE chats SET chat_presence = '' WHERE chat_presence != ''")
     suspend fun clearAllChatPresence()
 
@@ -2402,7 +2413,7 @@ interface WaDao {
     @Query("UPDATE messages SET body = :text WHERE id = :messageId AND body != :text")
     suspend fun setStreamedBody(messageId: String, text: String): Int
 
-    @Query("UPDATE chats SET last_message_preview = :text WHERE jid = :chatJid AND last_message_id = :messageId")
+    @Query("UPDATE chats SET last_message_preview = substr(:text, 1, $CHAT_PREVIEW_MAX_CHARS) WHERE jid = :chatJid AND last_message_id = :messageId")
     suspend fun setStreamedPreview(chatJid: String, messageId: String, text: String)
 
     /**
@@ -2440,7 +2451,7 @@ interface WaDao {
             upsertChat(
                 chat.copy(
                     hasEditedMessages = chat.hasEditedMessages || keepHistory,
-                    lastMessagePreview = if (chat.lastMessageId == targetId) newText else chat.lastMessagePreview
+                    lastMessagePreview = if (chat.lastMessageId == targetId) capChatPreview(newText) else chat.lastMessagePreview
                 )
             )
         }
@@ -2533,7 +2544,10 @@ interface WaDao {
             return ""
         }
 
-        fun previewTextFor(msg: ChatMessage): String {
+        /** The chat list's last-message line for [msg], capped at [CHAT_PREVIEW_MAX_CHARS]. */
+        fun previewTextFor(msg: ChatMessage): String = capChatPreview(fullPreviewTextFor(msg))
+
+        private fun fullPreviewTextFor(msg: ChatMessage): String {
             val voStripped = (msg.isViewOnce && msg.viewOnceState == "STRIPPED") ||
                 msg.msgType == "VIEW_ONCE_STRIPPED"
             return when {

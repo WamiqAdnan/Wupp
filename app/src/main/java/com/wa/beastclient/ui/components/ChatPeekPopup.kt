@@ -294,10 +294,12 @@ private fun ChatPeekPreviewCard(
         }
     }
 
+    // Typing and online come from memory, not the chat row (Part A3.6).
+    val presence by rememberChatPresence(chat.jid, chat.isGroup)
     val subtitle = when {
         // Typing state is stored as "typing..." / "recording audio..."; show it in the app's language.
-        chat.chatPresence.isNotBlank() -> typingStatusLabel(chat.chatPresence)
-        chat.isOnline -> stringResource(R.string.chat_status_online)
+        presence.typing.isNotBlank() -> typingStatusLabel(presence.typing, presence.typingSender)
+        presence.isOnline -> stringResource(R.string.chat_status_online)
         chat.isGroup -> stringResource(R.string.chat_peek_group_badge)
         else -> ""
     }
@@ -358,7 +360,7 @@ private fun ChatPeekPreviewCard(
                     if (subtitle.isNotBlank()) {
                         Text(
                             text = subtitle,
-                            color = if (chat.isOnline || chat.chatPresence.isNotBlank()) colors.brightGreen else colors.textSecondary,
+                            color = if (presence.isOnline || presence.typing.isNotBlank()) colors.brightGreen else colors.textSecondary,
                             fontSize = WuppTextSize.Label,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis

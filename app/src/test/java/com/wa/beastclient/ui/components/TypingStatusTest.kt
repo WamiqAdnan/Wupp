@@ -34,10 +34,10 @@ class TypingStatusTest {
     @Test
     fun typerNamesAreAddedAndRemoved() {
         val jid = "typing-test@g.us"
-        WaRealtimeService.setTypingSenderName(jid, "Ali")
-        assertEquals("Ali", WaRealtimeService.typingSenderNames.value[jid])
-        WaRealtimeService.setTypingSenderName(jid, "")
-        assertEquals(null, WaRealtimeService.typingSenderNames.value[jid])
+        com.wa.beastclient.core.service.ChatLiveState.setTyping(jid, WaRealtimeService.TYPING_STATE_TYPING, "Ali")
+        assertEquals("Ali", com.wa.beastclient.core.service.ChatLiveState.typingSenderNames.value[jid])
+        com.wa.beastclient.core.service.ChatLiveState.setTyping(jid, "")
+        assertEquals(null, com.wa.beastclient.core.service.ChatLiveState.typingSenderNames.value[jid])
     }
 
     @Test

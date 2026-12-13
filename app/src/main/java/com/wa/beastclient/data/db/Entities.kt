@@ -53,10 +53,13 @@ data class ChatEntity(
     val hasDeletedMessages: Boolean = false,
     @ColumnInfo(name = "has_edited_messages")
     val hasEditedMessages: Boolean = false,
+    /** Not used since Part A3.6: online lives in ChatLiveState. Kept so the table needn't change. */
     @ColumnInfo(name = "is_online")
     val isOnline: Boolean = false,
+    /** Saved last seen, written in batches. ChatLiveState may hold a newer one; show the larger. */
     @ColumnInfo(name = "last_seen")
     val lastSeen: Long = 0L,
+    /** Not used since Part A3.6: typing lives in ChatLiveState. Kept so the table needn't change. */
     @ColumnInfo(name = "chat_presence")
     val chatPresence: String = "",
     @ColumnInfo(name = "ephemeral_duration")

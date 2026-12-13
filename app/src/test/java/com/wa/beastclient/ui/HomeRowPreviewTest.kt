@@ -106,7 +106,7 @@ class HomeRowPreviewTest {
     @Test
     fun deletedAndTyping_haveNoIcon() {
         assertNull(resolveChatRowPreview(dm.copy(lastMessageType = "IMAGE", lastMessagePreview = "🚫 Deleted message", lastMessageIsDeleted = true)).icon)
-        assertNull(resolveChatRowPreview(dm.copy(lastMessageType = "IMAGE", lastMessagePreview = "x", chatPresence = "composing")).icon)
+        assertNull(resolveChatRowPreview(dm.copy(lastMessageType = "IMAGE", lastMessagePreview = "x"), typing = "composing").icon)
     }
 
     @Test

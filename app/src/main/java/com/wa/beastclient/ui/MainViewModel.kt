@@ -585,8 +585,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         .map { StealthMatrixManager.computeHeartbeatStatus(it) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), StealthMatrixManager.computeHeartbeatStatus())
 
+    // Part A3.6: the one chat list query. Typing, online and last seen aren't in it (they're in
+    // ChatLiveState), so it reloads for real changes only: a message, a read, a pin, a rename.
     private val allChatsIncludingArchived: StateFlow<List<ChatEntity>> = activeDaoFlow
-        .flatMapLatest { it.observeChats(true) }
+        .flatMapLatest { it.observeChatList() }
         .throttleLatest(DB_LIST_THROTTLE_MS)
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
@@ -615,9 +617,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    val allChats: StateFlow<List<ChatEntity>> = activeDaoFlow
-        .flatMapLatest { it.observeChats(false) }
-        .throttleLatest(DB_LIST_THROTTLE_MS)
+    /** Chats that aren't archived, in list order. Taken from the one query, not a second one. */
+    val allChats: StateFlow<List<ChatEntity>> = allChatsIncludingArchived
+        .map { chats -> chats.filterNot { it.isArchived } }
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 
@@ -801,7 +803,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             query = "",
             hideLocked = AppLockManager.shouldHideLockedChats(lockCfg, revealed)
         )
-    }.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 
     /** Chats-only / groups-only / everything, depending on which tab opened the Archived screen. */
     val archivedScreenGroupFilter: StateFlow<Boolean?> = combine(
@@ -817,7 +819,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         archivedScreenGroupFilter
     ) { threads, groupFilter ->
         archivedThreadsFor(threads, groupFilter)
-    }.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 
     val hiddenLockedChatsCount: StateFlow<Int> = combine(
         allChats,
@@ -834,7 +836,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 !it.isPhantomEmptyDm() &&
                 !(it.name.startsWith("@") && it.lastMessagePreview.isBlank())
         }
-    }.stateIn(viewModelScope, SharingStarted.Lazily, 0)
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Lazily, 0)
 
     private val localPinnedChats = stealthConfig
         .map { it.localPinnedChats }
@@ -880,7 +882,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             listJids = listJids,
             lidToPn = WaRealtimeService.persistedLidToPn
         )
-    }.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 
     val homeUnreadCounts: StateFlow<HomeUnreadCounts> = combine(
         homeFilterCriteria,
@@ -910,7 +912,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             listJids = listJids,
             lidToPn = WaRealtimeService.persistedLidToPn
         )
-    }.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 
     val channels: StateFlow<List<ChatEntity>> = allChats
         .map { chats ->
@@ -922,6 +924,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         .thenBy { it.name.lowercase() }
                 )
         }
+        .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 
     // #574: other people's statuses stay for the "Keep statuses for" time; the screens still

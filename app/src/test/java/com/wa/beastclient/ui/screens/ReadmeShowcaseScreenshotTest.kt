@@ -108,9 +108,11 @@ class ReadmeShowcaseScreenshotTest(private val dark: Boolean) {
         lastMessageStatus = status,
         lastMessageTimestamp = NOW - minutesAgo * MIN,
         lastMessageSenderName = sender,
-        lastMessageFromMe = fromMe,
-        chatPresence = typing
-    )
+        lastMessageFromMe = fromMe
+    ).also { typingByJid[it.jid] = typing }
+
+    /** Typing lives in memory since Part A3.6, so the rows get it passed in. */
+    private val typingByJid = HashMap<String, String>()
 
     @Test
     fun chatsList() {
@@ -150,7 +152,14 @@ class ReadmeShowcaseScreenshotTest(private val dark: Boolean) {
                         }
                         IosInlineSearchBar(query = "", onQueryChange = {}, placeholder = "Search chats or contacts…")
                         Spacer(Modifier.height(4.dp))
-                        chats.forEach { ChatListRow(chat = it, onAvatarClick = {}, onRowClick = {}) }
+                        chats.forEach {
+                            ChatListRow(
+                                chat = it,
+                                onAvatarClick = {},
+                                onRowClick = {},
+                                live = com.wa.beastclient.ui.components.ChatRowLive(typing = typingByJid[it.jid].orEmpty())
+                            )
+                        }
                     }
                     WuppGlassNavBar(
                         currentTab = 0,

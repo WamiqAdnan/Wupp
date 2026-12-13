@@ -87,7 +87,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -323,6 +322,7 @@ class WaRealtimeService : Service() {
     @Volatile
     private var lastStatusSweepElapsedMs: Long = 0L
     private val typingExpiryJobs = ConcurrentHashMap<String, Job>()
+    @Volatile private var lastSeenSaveJob: Job? = null
     private var postConnectSyncJob: Job? = null
     private var missingAvatarSyncJob: Job? = null
     private val orphanEvents = OrphanEventBuffer()
@@ -815,7 +815,10 @@ class WaRealtimeService : Service() {
         }
         typingExpiryJobs.values.forEach { it.cancel() }
         typingExpiryJobs.clear()
-        _typingSenderNames.value = emptyMap()
+        // The old account's database is about to close: drop its unsaved last seen times too.
+        lastSeenSaveJob?.cancel()
+        lastSeenSaveJob = null
+        ChatLiveState.clearAll()
         if (drainEventChannels) {
             eventLanes.drainAllPending()
         }
@@ -3671,11 +3674,10 @@ class WaRealtimeService : Service() {
         val isOnline = json.optBoolean("isOnline", false)
         val ts = json.optLong("timestamp", System.currentTimeMillis())
         if (jid.isBlank()) return
-        // #200: an "offline" update often has no timestamp. If we saw them online, they were
-        // last seen just now, so record that instead of keeping an old value.
+        // Online and last seen live in memory (Part A3.6); last seen is saved in batches. #200: an
+        // "offline" update without a time, for someone we saw online, means "last seen just now".
         val reportedLastSeen = json.optLong("lastSeen", 0L)
-        val lastSeen = if (!isOnline && reportedLastSeen <= 0L && dao.getChat(jid)?.isOnline == true) ts else reportedLastSeen
-        dao.updateChatPresenceOnline(jid, isOnline, lastSeen)
+        if (ChatLiveState.setPresence(jid, isOnline, reportedLastSeen, ts)) scheduleLastSeenSave()
         val resolvedName = resolveSenderNameLocally(jid, altJid, "", jid)
         val name = resolvedName.ifBlank {
             if (jid.endsWith("@s.whatsapp.net")) {
@@ -3712,35 +3714,50 @@ class WaRealtimeService : Service() {
             else -> ""
         }
         typingExpiryJobs.remove(chatJid)?.cancel()
-        dao.updateChatTypingState(chatJid, text)
         // Groups: remember who is typing, so the typing bubble can show their name.
         val isGroupChat = chatJid.endsWith("@g.us")
-        if (isGroupChat && text.isNotBlank() && rawSender.isNotBlank()) {
+        val senderName = if (isGroupChat && text.isNotBlank() && rawSender.isNotBlank()) {
             val sender = canonicalizeAndMergeAlias(rawSender, altSender).ifBlank { rawSender }
             val name = resolveSenderNameLocally(sender, altSender, "", chatJid).trim()
-            setTypingSenderName(chatJid, name.takeIf {
-                DeviceContactFallbackResolver.isUsableDisplayName(it, sender, altSender)
-            }.orEmpty())
+            name.takeIf { DeviceContactFallbackResolver.isUsableDisplayName(it, sender, altSender) }.orEmpty()
         } else {
-            setTypingSenderName(chatJid, "")
+            ""
         }
+        // In memory, not the chats table (Part A3.6): only this chat's row and header redraw.
+        ChatLiveState.setTyping(chatJid, text, senderName)
         if (text.isNotBlank()) {
             // Shown until they stop ("paused"), their message arrives, or this safety timeout
             // passes without a fresh "typing" (they closed the app mid-sentence).
             typingExpiryJobs[chatJid] = serviceScope.launch {
                 delay(TYPING_SAFETY_TIMEOUT_MS)
-                dao.updateChatTypingState(chatJid, "")
-                setTypingSenderName(chatJid, "")
+                ChatLiveState.setTyping(chatJid, "")
                 typingExpiryJobs.remove(chatJid)
             }
         }
     }
 
     /** Their message arrived, so they're done typing it: drop the typing state right away. */
-    private suspend fun clearTypingOnIncomingMessage(chatJid: String) {
+    private fun clearTypingOnIncomingMessage(chatJid: String) {
         if (typingExpiryJobs.remove(chatJid)?.also { it.cancel() } == null) return
-        dao.updateChatTypingState(chatJid, "")
-        setTypingSenderName(chatJid, "")
+        ChatLiveState.setTyping(chatJid, "")
+    }
+
+    /**
+     * Saves queued last seen times soon, all in one transaction, so a burst of presence updates
+     * reloads the chat list once instead of once per contact (Part A3.6).
+     */
+    private fun scheduleLastSeenSave() {
+        if (lastSeenSaveJob?.isActive == true) return
+        lastSeenSaveJob = serviceScope.launch {
+            // Keeps going while times keep coming in, so one heard during a save isn't left behind.
+            while (true) {
+                delay(ChatLiveState.LAST_SEEN_SAVE_DELAY_MS)
+                val batch = ChatLiveState.takePendingLastSeen()
+                if (batch.isEmpty()) break
+                runCatching { dao.saveLastSeenTimes(batch) }
+                    .onFailure { ChatLiveState.requeueLastSeen(batch) }
+            }
+        }
     }
 
     private suspend fun handleContactsSyncBatch(json: JSONObject) {
@@ -6171,21 +6188,6 @@ class WaRealtimeService : Service() {
          * closed app doesn't leave dots forever.
          */
         const val TYPING_SAFETY_TIMEOUT_MS = 25_000L
-
-        private val _typingSenderNames = MutableStateFlow<Map<String, String>>(emptyMap())
-
-        /** Group chat JID -> name of the member typing right now (only while they type). */
-        val typingSenderNames: StateFlow<Map<String, String>> = _typingSenderNames.asStateFlow()
-
-        internal fun setTypingSenderName(chatJid: String, name: String) {
-            _typingSenderNames.update { current ->
-                when {
-                    name.isNotBlank() -> if (current[chatJid] == name) current else current + (chatJid to name)
-                    chatJid in current -> current - chatJid
-                    else -> current
-                }
-            }
-        }
 
         val activeChatJid = MutableStateFlow<String?>(null)
         private val _announceLockedGroups = MutableStateFlow<Set<String>>(emptySet())
