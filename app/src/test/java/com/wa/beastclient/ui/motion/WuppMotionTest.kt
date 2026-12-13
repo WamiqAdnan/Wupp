@@ -82,4 +82,36 @@ class WuppMotionTest {
         assertEquals(1f, WuppMotion.springLayout<Float>().dampingRatio, 0f)
         assertTrue("a pop bounces a little", WuppMotion.springPop<Float>().dampingRatio < 1f)
     }
+
+    @Test
+    fun underneathListDimsOnlyWhenCoveredAndClearsInReducedMotion() {
+        assertEquals(
+            0f,
+            WuppMotion.underneathDimAlpha(androidx.compose.animation.EnterExitState.Visible, reducedMotion = false),
+            0f
+        )
+        assertEquals(
+            WuppMotion.BACKGROUND_DIM_ALPHA,
+            WuppMotion.underneathDimAlpha(androidx.compose.animation.EnterExitState.PostExit, reducedMotion = false),
+            0f
+        )
+        assertEquals(
+            WuppMotion.BACKGROUND_DIM_ALPHA,
+            WuppMotion.underneathDimAlpha(androidx.compose.animation.EnterExitState.PreEnter, reducedMotion = false),
+            0f
+        )
+        assertTrue(WuppMotion.BACKGROUND_DIM_ALPHA in 0.08f..0.25f)
+        assertEquals(
+            0f,
+            WuppMotion.underneathDimAlpha(androidx.compose.animation.EnterExitState.PostExit, reducedMotion = true),
+            0f
+        )
+    }
+
+    @Test
+    fun leadingEdgeDividerShowsOnlyWhileSliding() {
+        assertEquals(WuppMotion.EDGE_DIVIDER_ALPHA, WuppMotion.edgeDividerAlpha(isTransitioning = true, reducedMotion = false), 0f)
+        assertEquals(0f, WuppMotion.edgeDividerAlpha(isTransitioning = false, reducedMotion = false), 0f)
+        assertEquals(0f, WuppMotion.edgeDividerAlpha(isTransitioning = true, reducedMotion = true), 0f)
+    }
 }

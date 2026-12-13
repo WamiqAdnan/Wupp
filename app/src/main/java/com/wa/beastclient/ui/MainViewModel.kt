@@ -1285,13 +1285,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val prewarmJobs = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.Job>()
 
     /**
-     * Starts loading a chat's newest messages from the local database while the finger is still on
-     * its row, so the chat opens with them on its first frame. Reuses the same cached pages the
-     * chat screen reads. Local only: nothing goes to WhatsApp.
+     * Starts loading a chat's newest messages and group sender names from the local database while
+     * the finger is still on its row, so the chat opens ready on its first frame (Part C3 N1).
+     * Reuses the same cached pages the chat screen reads. Local only: nothing goes to WhatsApp.
      */
     fun prewarmChat(chatJid: String) {
         val jid = chatJid.trim()
         if (jid.isEmpty() || prewarmJobs[jid]?.isActive == true) return
+        prewarmChatNames(jid)
         val job = viewModelScope.launch { warmChatPages(jid) }
         prewarmJobs[jid] = job
         job.invokeOnCompletion { prewarmJobs.remove(jid, job) }

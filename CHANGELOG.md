@@ -5,6 +5,7 @@
 ### ⚡ Improvements
 - Fewer database writes for each new message, so busy chats use less battery.
 - Animations now share one set of timings, so they feel the same across the app.
+- Opening a chat starts loading the instant your finger touches the row, and gently dims the list behind it as it slides in.
 
 ## [1.1.4-pre.2] - 2026-12-13
 

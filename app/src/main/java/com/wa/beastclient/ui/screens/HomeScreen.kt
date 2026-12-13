@@ -423,6 +423,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.wa.beastclient.ui.motion.WuppMotion
+import com.wa.beastclient.ui.navigation.prewarmChatOnPressDown
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -4489,6 +4490,7 @@ private fun ChatsTabContent(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .prewarmChatOnPressDown(contact.jid)
                         .clickable { onChatClick(ChatEntity(jid = contact.jid, name = contact.name, avatarPath = contact.avatarPath)) }
                         .padding(horizontal = 16.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -4543,6 +4545,7 @@ private fun ChatsTabContent(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .prewarmChatOnPressDown(hit.chatJid)
                         .clickable { onChatClick(ChatEntity(jid = hit.chatJid, name = hitLabel)) }
                         .padding(horizontal = 16.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.SpaceBetween
@@ -4897,15 +4900,6 @@ internal fun ChatListRow(
     val selfChat = LocalSelfChatIdentity.current
     val isSelfChat = !chat.isGroup && selfChat.isSelfChat(chat.jid)
     val rowInteraction = remember { MutableInteractionSource() }
-    // Finger down on the row: start loading this chat so it opens with messages ready.
-    val prewarmChat = com.wa.beastclient.ui.navigation.LocalChatPrewarm.current
-    LaunchedEffect(rowInteraction, chat.jid) {
-        rowInteraction.interactions.collect { interaction ->
-            if (interaction is androidx.compose.foundation.interaction.PressInteraction.Press) {
-                prewarmChat(chat.jid)
-            }
-        }
-    }
     val cardBaseBg = if (homeAppearance.surfaceTone == HomeSurfaceTone.ELEVATED_CARDS) {
         if (colors.isDark) Color(0xFF191E26) else Color.White
     } else {
@@ -4930,6 +4924,7 @@ internal fun ChatListRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .prewarmChatOnPressDown(chatJid = chat.jid, enabled = !selected)
             .onGloballyPositioned { coords -> onBoundsChanged(coords.boundsInRoot()) }
             .then(if (reducedMotion) Modifier else Modifier.expressivePressScale(rowInteraction, pressedScale = 0.985f))
             .padding(

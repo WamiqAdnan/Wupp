@@ -1,6 +1,7 @@
 package com.wa.beastclient.ui.motion
 
 import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.FiniteAnimationSpec
@@ -151,10 +152,27 @@ object WuppMotion {
     /** The screen underneath moves this fraction of its width. */
     const val PARALLAX_FRACTION = 0.25f
 
+    /** Subtle black scrim over the list underneath while a screen slides over it (Part C3 N1). */
+    const val BACKGROUND_DIM_ALPHA = 0.14f
+
+    /** Crisp hairline along the leading edge of a sliding screen while in motion (Part C3 N1). */
+    const val EDGE_DIVIDER_ALPHA = 0.12f
+
     /** Reduced motion: a short cross-fade instead of sliding. */
     const val REDUCED_FADE_MS = MEDIUM_SHORT_MS
 
     fun <T> screenSpec(): FiniteAnimationSpec<T> = tween(SCREEN_MS, easing = ScreenEasing)
+
+    /** Linear screen-duration spec so predictive-back dim tracks the finger 1:1. */
+    fun <T> gestureScreenSpec(): FiniteAnimationSpec<T> = tween(SCREEN_MS, easing = GestureEasing)
+
+    /** Target scrim alpha for a base screen underneath a pushed route (0 when visible or reduced motion). */
+    fun underneathDimAlpha(state: EnterExitState, reducedMotion: Boolean): Float =
+        if (reducedMotion || state == EnterExitState.Visible) 0f else BACKGROUND_DIM_ALPHA
+
+    /** Leading-edge hairline alpha while a screen is sliding over another (0 once settled). */
+    fun edgeDividerAlpha(isTransitioning: Boolean, reducedMotion: Boolean): Float =
+        if (isTransitioning && !reducedMotion) EDGE_DIVIDER_ALPHA else 0f
 
     private val screenOffsetSpec: FiniteAnimationSpec<IntOffset> = tween(SCREEN_MS, easing = ScreenEasing)
 

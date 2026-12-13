@@ -86,6 +86,8 @@ import androidx.navigation3.ui.NavDisplay
 import com.wa.beastclient.core.shortcuts.AppShortcutManager
 import com.wa.beastclient.ui.navigation.WuppBackStackOps
 import com.wa.beastclient.ui.navigation.WuppRoute
+import com.wa.beastclient.ui.navigation.navLeadingEdgeDivider
+import com.wa.beastclient.ui.navigation.navUnderneathDim
 import com.wa.beastclient.ui.theme.WuppRadius
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -578,40 +580,47 @@ open class MainActivity : FragmentActivity() {
                             predictivePopTransitionSpec = { WuppMotion.predictivePop(isRtlLayout, reducedMotionNav) },
                             entryProvider = entryProvider {
                                 entry<WuppRoute.Home> {
+                                    val homeNavTransition = androidx.navigation3.ui.LocalNavAnimatedContentScope.current.transition
                                     androidx.compose.runtime.CompositionLocalProvider(
                                         com.wa.beastclient.ui.navigation.LocalChatPrewarm provides remember(vm) { { jid: String -> vm.prewarmChat(jid) } }
                                     ) {
-                                        HomeScreen(
-                                            viewModel = vm,
-                                            onOpenChat = { jid -> WuppBackStackOps.openChat(backStack, jid) },
-                                            onOpenContactInfo = { jid -> WuppBackStackOps.openContactInfo(backStack, jid) },
-                                            currentTab = homeTab,
-                                            onSelectTab = { homeTab = it },
-                                            chatsListState = chatsListState,
-                                            groupsListState = groupsListState,
-                                            updatesListState = updatesListState,
-                                            communitiesListState = communitiesListState,
-                                            callsListState = callsListState,
-                                            toolsListState = toolsListState,
-                                            highlightTelegramInSettings = highlightTelegramInSettings,
-                                            onTelegramSettingsHighlightConsumed = {
-                                                setupPrefs.edit()
-                                                    .putBoolean(PREF_TELEGRAM_SETTINGS_HIGHLIGHT_DONE, true)
-                                                    .apply()
-                                                telegramSettingsHighlightDone = true
-                                            },
-                                            pendingShortcutAction = requestedShortcutAction.takeIf { !isAppLocked },
-                                            onShortcutActionConsumed = { pendingShortcutAction.value = null },
-                                            onCameraCaptured = { media ->
-                                                // Photo or video first, then the usual "send to" picker (#297, #384).
-                                                if (media.isNotEmpty()) {
-                                                    pendingShareData.value = IncomingShareData(
-                                                        uris = media.map { it.uri },
-                                                        mimeType = media.first().mimeType
-                                                    )
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .navUnderneathDim(homeNavTransition, reducedMotionNav)
+                                        ) {
+                                            HomeScreen(
+                                                viewModel = vm,
+                                                onOpenChat = { jid -> WuppBackStackOps.openChat(backStack, jid) },
+                                                onOpenContactInfo = { jid -> WuppBackStackOps.openContactInfo(backStack, jid) },
+                                                currentTab = homeTab,
+                                                onSelectTab = { homeTab = it },
+                                                chatsListState = chatsListState,
+                                                groupsListState = groupsListState,
+                                                updatesListState = updatesListState,
+                                                communitiesListState = communitiesListState,
+                                                callsListState = callsListState,
+                                                toolsListState = toolsListState,
+                                                highlightTelegramInSettings = highlightTelegramInSettings,
+                                                onTelegramSettingsHighlightConsumed = {
+                                                    setupPrefs.edit()
+                                                        .putBoolean(PREF_TELEGRAM_SETTINGS_HIGHLIGHT_DONE, true)
+                                                        .apply()
+                                                    telegramSettingsHighlightDone = true
+                                                },
+                                                pendingShortcutAction = requestedShortcutAction.takeIf { !isAppLocked },
+                                                onShortcutActionConsumed = { pendingShortcutAction.value = null },
+                                                onCameraCaptured = { media ->
+                                                    // Photo or video first, then the usual "send to" picker (#297, #384).
+                                                    if (media.isNotEmpty()) {
+                                                        pendingShareData.value = IncomingShareData(
+                                                            uris = media.map { it.uri },
+                                                            mimeType = media.first().mimeType
+                                                        )
+                                                    }
                                                 }
-                                            }
-                                        )
+                                            )
+                                        }
                                     }
                                 }
                                 entry<WuppRoute.Chat> { route ->
@@ -631,13 +640,23 @@ open class MainActivity : FragmentActivity() {
                                         onDispose { com.wa.beastclient.core.perf.FrameJankMonitor.opening = false }
                                     }
                                     androidx.compose.runtime.CompositionLocalProvider(LocalScreenSettled provides chatSettled) {
-                                        ChatScreen(
-                                            chatJid = route.chatJid,
-                                            viewModel = vm,
-                                            onBack = { WuppBackStackOps.popBack(backStack) },
-                                            onOpenContactInfo = { jid -> WuppBackStackOps.openContactInfo(backStack, jid) },
-                                            onNavigateToChat = { jid -> WuppBackStackOps.pushChat(backStack, jid) }
-                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .navLeadingEdgeDivider(
+                                                    isTransitioning = { !chatSettled() },
+                                                    isRtl = isRtlLayout,
+                                                    reducedMotion = reducedMotionNav
+                                                )
+                                        ) {
+                                            ChatScreen(
+                                                chatJid = route.chatJid,
+                                                viewModel = vm,
+                                                onBack = { WuppBackStackOps.popBack(backStack) },
+                                                onOpenContactInfo = { jid -> WuppBackStackOps.openContactInfo(backStack, jid) },
+                                                onNavigateToChat = { jid -> WuppBackStackOps.pushChat(backStack, jid) }
+                                            )
+                                        }
                                     }
                                 }
                                 entry<WuppRoute.ContactInfo> { route ->
