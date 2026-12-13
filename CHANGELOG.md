@@ -1,24 +1,21 @@
 # Changelog
 
-## [1.1.4-pre.2] - 2026-12-12
+## [1.1.4-pre.2] - 2026-12-13
 
 ### ⚡ Improvements
-- New messages and calls now arrive right away, even during a big history sync.
-- Busy syncs no longer drop messages or updates, and they use steady memory.
-- Opening and scrolling large chats is faster thanks to a better message index.
-- Every message database query is now paged or capped so huge chats never spike memory.
-- Chats use less memory: very long messages load in full only when you open, copy, reply to or forward them.
-- Jumping to an old reply, mention or the unread line is now instant, even far back in a long chat.
-- The chat list stays smooth when people come online or start typing: only their own row updates.
-- Opening a long chat is faster, and unread counts stay right when you read only part of a chat on your phone.
+- New messages and calls arrive right away, even during a big sync.
+- Big chats open and scroll faster and use less memory.
+- Jumping to an old reply, mention or the unread line is instant.
+- The chat list stays smooth when people come online or type.
+- Unread counts stay right when you read part of a chat on your phone.
 
 ### 🐛 Fixes
-- Wupp no longer crashes when you swipe back while a screen is closing.
-- Picking a very large photo, like a 200 MP camera shot, no longer crashes the send preview.
-- Edits, deletes, reactions, and pins that arrive before their message now wait and apply automatically once the message arrives.
-- If Wupp is closed or killed in the middle of a sync, it now picks up right where it left off without losing messages.
-- Wupp no longer runs out of memory when loading large contact lists, exporting long chats, or opening huge messages.
-- Deleting or editing a very long message no longer cuts off its saved text.
+- No more crash when swiping back while a screen closes.
+- No more crash when sending a very large photo.
+- Edits, deletes, reactions and pins that arrive early now apply once the message shows up.
+- If Wupp is closed mid-sync, it picks up where it left off.
+- No more out-of-memory crashes with large contact lists or huge messages.
+- Deleting or editing a very long message no longer cuts its text.
 
 ## [1.1.4-pre.1] - 2026-12-10
 
