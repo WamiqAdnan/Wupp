@@ -758,7 +758,7 @@ private fun ThemePreviewCard(
                             modifier = Modifier
                                 .width(34.dp)
                                 .height(4.dp)
-                                .clip(RoundedCornerShape(2.dp))
+                                .clip(RoundedCornerShape(WuppRadius.XSmall))
                                 .background(preview.textPrimary.copy(alpha = 0.72f))
                         )
                         Spacer(modifier = Modifier.weight(1f))
@@ -789,7 +789,7 @@ private fun ThemePreviewCard(
                                 modifier = Modifier
                                     .width(34.dp)
                                     .height(3.5.dp)
-                                    .clip(RoundedCornerShape(2.dp))
+                                    .clip(RoundedCornerShape(WuppRadius.XSmall))
                                     .background(preview.textSecondary.copy(alpha = 0.65f))
                             )
                         }
@@ -812,7 +812,7 @@ private fun ThemePreviewCard(
                                     modifier = Modifier
                                         .width(38.dp)
                                         .height(3.5.dp)
-                                        .clip(RoundedCornerShape(2.dp))
+                                        .clip(RoundedCornerShape(WuppRadius.XSmall))
                                         .background(preview.textPrimary.copy(alpha = 0.85f))
                                 )
                                 Box(

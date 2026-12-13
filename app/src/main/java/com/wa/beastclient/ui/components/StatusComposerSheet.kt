@@ -235,7 +235,7 @@ internal fun TextStatusCanvas(
                 Text(
                     text = "T",
                     color = Color.White,
-                    fontSize = 24.sp,
+                    fontSize = WuppTextSize.HeadlineLarge,
                     fontFamily = font.family,
                     fontWeight = font.weight
                 )

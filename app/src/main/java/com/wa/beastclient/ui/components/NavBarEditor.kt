@@ -60,6 +60,8 @@ import com.wa.beastclient.domain.appearance.HomeAppearanceManager
 import com.wa.beastclient.domain.appearance.mergeNavTabSubset
 import com.wa.beastclient.domain.appearance.sanitizeNavTabOrder
 import com.wa.beastclient.ui.theme.LocalWaColors
+import com.wa.beastclient.ui.theme.WuppRadius
+import com.wa.beastclient.ui.theme.WuppTextSize
 
 /** Icon shown for a bottom bar tab, shared by the bar and its editor. */
 internal fun navTabIcon(tabId: Int): ImageVector = when (tabId) {
@@ -148,7 +150,7 @@ fun NavBarEditorDialog(
                 Text(
                     text = stringResource(R.string.nav_edit_hint),
                     color = colors.textSecondary,
-                    fontSize = 12.5.sp
+                    fontSize = WuppTextSize.BodySmall
                 )
                 Spacer(Modifier.height(10.dp))
                 ReorderableColumn(
@@ -175,9 +177,9 @@ fun NavBarEditorDialog(
                                     .height(EditorRowHeight)
                                     .graphicsLayer {
                                         shadowElevation = if (isDragging) 8.dp.toPx() else 0f
-                                        shape = RoundedCornerShape(14.dp)
+                                        shape = RoundedCornerShape(WuppRadius.Large)
                                     }
-                                    .clip(RoundedCornerShape(14.dp))
+                                    .clip(RoundedCornerShape(WuppRadius.Large))
                                     .background(
                                         if (isDragging) colors.appSurface else colors.appSurface.copy(alpha = 0.55f)
                                     ),
@@ -239,7 +241,7 @@ fun NavBarEditorDialog(
                                 Text(
                                     text = label,
                                     color = if (visible) colors.textPrimary else colors.textSecondary,
-                                    fontSize = 14.5.sp,
+                                    fontSize = WuppTextSize.BodyLarge,
                                     modifier = Modifier.weight(1f)
                                 )
                                 Switch(

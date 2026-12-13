@@ -171,6 +171,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resume
 import kotlin.math.roundToInt
 import com.wa.beastclient.ui.theme.WuppFixedColors
+import com.wa.beastclient.ui.theme.WuppRadius
+import com.wa.beastclient.ui.theme.WuppTextSize
 
 private val OrbBackground = Color(0xD914181D)
 private val OrbBorder = Color.White.copy(alpha = 0.14f)
@@ -959,7 +961,7 @@ private fun InAppCameraContent(
             Text(
                 text = hint.orEmpty(),
                 color = Color.White.copy(alpha = 0.85f),
-                fontSize = 13.sp,
+                fontSize = WuppTextSize.BodySmall,
                 textAlign = TextAlign.Center,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -1085,7 +1087,7 @@ private fun ShutterButton(
             Modifier
                 .size(62.dp)
                 .scale(innerScale)
-                .clip(if (isRecording) RoundedCornerShape(10.dp) else CircleShape)
+                .clip(if (isRecording) RoundedCornerShape(WuppRadius.Medium) else CircleShape)
                 .background(innerColor)
         )
     }
@@ -1113,7 +1115,7 @@ private fun SendSelectedButton(count: Int, onClick: () -> Unit) {
                 .background(Color.White),
             contentAlignment = Alignment.Center
         ) {
-            Text(count.toString(), color = Color.Black, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            Text(count.toString(), color = Color.Black, fontSize = WuppTextSize.BodySmall, fontWeight = FontWeight.Bold)
         }
     }
 }
@@ -1139,7 +1141,7 @@ private fun RecordingTimer(nanos: Long, muted: Boolean) {
         Text(
             text = CameraUiLogic.formatRecordingDuration(nanos),
             color = Color.White,
-            fontSize = 15.sp,
+            fontSize = WuppTextSize.BodyLarge,
             fontWeight = FontWeight.SemiBold
         )
         if (muted) {
@@ -1176,7 +1178,7 @@ private fun ModeSwitch(mode: CameraCaptureMode, onSelect: (CameraCaptureMode) ->
                 Text(
                     text = label,
                     color = if (active) Color.Black else Color.White,
-                    fontSize = 14.sp,
+                    fontSize = WuppTextSize.Body,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -1220,7 +1222,7 @@ private fun ZoomPresetRow(presets: List<Float>, current: Float, rotation: Float,
                 Text(
                     text = label,
                     color = if (highlighted) Color(0xFFFFD54F) else Color.White,
-                    fontSize = if (highlighted) 12.sp else 11.sp,
+                    fontSize = if (highlighted) WuppTextSize.Label else WuppTextSize.Caption,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     modifier = Modifier.rotate(rotation)
@@ -1253,9 +1255,9 @@ private fun RecentStrip(
                 Column(
                     modifier = Modifier
                         .size(width = 132.dp, height = tileSize)
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(RoundedCornerShape(WuppRadius.Medium))
                         .background(OrbBackground)
-                        .border(1.dp, OrbBorder, RoundedCornerShape(10.dp))
+                        .border(1.dp, OrbBorder, RoundedCornerShape(WuppRadius.Medium))
                         .clickable(role = Role.Button, onClick = onAllow)
                         .padding(horizontal = 10.dp),
                     verticalArrangement = Arrangement.Center,
@@ -1265,7 +1267,7 @@ private fun RecentStrip(
                     Text(
                         text = label,
                         color = Color.White,
-                        fontSize = 11.sp,
+                        fontSize = WuppTextSize.Caption,
                         textAlign = TextAlign.Center,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
@@ -1318,7 +1320,7 @@ private fun RecentThumb(
     Box(
         modifier = Modifier
             .size(sizeDp)
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(WuppRadius.Medium))
             .background(Color(0xFF1F2A30))
             .combinedClickable(onClick = onClick, onLongClick = onLongClick, role = Role.Button)
             .semantics {
@@ -1349,7 +1351,7 @@ private fun RecentThumb(
                     Text(
                         CameraUiLogic.formatRecordingDuration(item.durationMs * 1_000_000L),
                         color = Color.White,
-                        fontSize = 10.sp,
+                        fontSize = WuppTextSize.Micro,
                         maxLines = 1
                     )
                 }
@@ -1359,7 +1361,7 @@ private fun RecentThumb(
             Box(
                 Modifier
                     .fillMaxSize()
-                    .border(3.dp, AccentGreen, RoundedCornerShape(10.dp))
+                    .border(3.dp, AccentGreen, RoundedCornerShape(WuppRadius.Medium))
                     .background(AccentGreen.copy(alpha = 0.18f))
             )
             Box(
@@ -1372,7 +1374,7 @@ private fun RecentThumb(
                     .rotate(rotation),
                 contentAlignment = Alignment.Center
             ) {
-                Text((selectedIndex + 1).toString(), color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Text((selectedIndex + 1).toString(), color = Color.White, fontSize = WuppTextSize.Caption, fontWeight = FontWeight.Bold)
             }
         }
     }
@@ -1420,14 +1422,14 @@ private fun CameraProblemCard(
         modifier = modifier
             .padding(24.dp)
             .widthIn(max = 360.dp)
-            .clip(RoundedCornerShape(20.dp))
+            .clip(RoundedCornerShape(WuppRadius.XLarge))
             .background(Color(0xF0182127))
-            .border(1.dp, OrbBorder, RoundedCornerShape(20.dp))
+            .border(1.dp, OrbBorder, RoundedCornerShape(WuppRadius.XLarge))
             .padding(20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Text(message, color = Color.White, fontSize = 15.sp, textAlign = TextAlign.Center)
+        Text(message, color = Color.White, fontSize = WuppTextSize.BodyLarge, textAlign = TextAlign.Center)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             if (problem != CameraProblem.NO_CAMERA) {
                 TextButton(onClick = onRetry) {

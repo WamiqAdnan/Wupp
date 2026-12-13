@@ -146,7 +146,7 @@ fun EmojiStyleDialog(
                                 Text(sub, color = colors.textSecondary, fontSize = WuppTextSize.Label)
                             }
                             if (ready || style == EmojiStyle.SYSTEM) {
-                                Text(EMOJI_PREVIEW, fontFamily = previewFamily, fontSize = 18.sp, maxLines = 1)
+                                Text(EMOJI_PREVIEW, fontFamily = previewFamily, fontSize = WuppTextSize.TitleLarge, maxLines = 1)
                             }
                             progress[style]?.let { p ->
                                 LinearProgressIndicator(

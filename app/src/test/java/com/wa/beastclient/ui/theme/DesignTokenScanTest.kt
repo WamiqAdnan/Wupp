@@ -107,45 +107,24 @@ class DesignTokenScanTest {
             "com/wa/beastclient/ui/screens/LinkDeviceScreen.kt" to 9
         )
 
-        /** Raw `fontSize = N.sp` per file when the scan was added. Only goes down. */
+        /**
+         * Raw `fontSize = N.sp` per file. Only goes down. What's left is off the scale on purpose:
+         * hero text (34, 44 and 54 sp) and the tiny HD badge (8 and 9.5 sp).
+         */
         val FONT_BASELINE: Map<String, Int> = mapOf(
             "com/wa/beastclient/ui/calling/LockScreenIncomingCall.kt" to 1,
-            "com/wa/beastclient/ui/camera/InAppCamera.kt" to 9,
-            "com/wa/beastclient/ui/components/EmojiStyleDialog.kt" to 1,
-            "com/wa/beastclient/ui/components/NavBarEditor.kt" to 2,
             "com/wa/beastclient/ui/components/OutboundMediaPreviewDialog.kt" to 1,
-            "com/wa/beastclient/ui/components/PerChatQuickControlsSheet.kt" to 2,
             "com/wa/beastclient/ui/components/PhotoEditor.kt" to 1,
-            "com/wa/beastclient/ui/components/QuickContactDialog.kt" to 1,
-            "com/wa/beastclient/ui/components/SettingsBackupDialog.kt" to 14,
-            "com/wa/beastclient/ui/components/StatusComposerSheet.kt" to 1,
-            "com/wa/beastclient/ui/components/StatusViewersUi.kt" to 5,
-            "com/wa/beastclient/ui/components/VoiceTranscriptSetupDialog.kt" to 6,
-            "com/wa/beastclient/ui/screens/ChatScreen.kt" to 1,
-            "com/wa/beastclient/ui/screens/HomeScreen.kt" to 2
+            "com/wa/beastclient/ui/components/QuickContactDialog.kt" to 1
         )
 
-        /** `RoundedCornerShape` calls with a raw non-zero `N.dp` per file when the scan was added. Only goes down. */
+        /**
+         * `RoundedCornerShape` calls with a raw non-zero `N.dp` per file. Only goes down. What's left is off
+         * the scale on purpose: the big call buttons (32, 36 and 40 dp) and the bubble-style shapes.
+         */
         val RADIUS_BASELINE: Map<String, Int> = mapOf(
-            "com/wa/beastclient/ui/calling/CallActivity.kt" to 10,
-            "com/wa/beastclient/ui/calling/LockScreenIncomingCall.kt" to 1,
-            "com/wa/beastclient/ui/camera/InAppCamera.kt" to 7,
-            "com/wa/beastclient/ui/components/ChatPeekPopup.kt" to 2,
-            "com/wa/beastclient/ui/components/ExperimentalFeatureGate.kt" to 1,
-            "com/wa/beastclient/ui/components/FullScreenStatusViewer.kt" to 1,
-            "com/wa/beastclient/ui/components/GitHubDialogs.kt" to 3,
-            "com/wa/beastclient/ui/components/NavBarEditor.kt" to 2,
-            "com/wa/beastclient/ui/components/PhotoCropEditor.kt" to 1,
-            "com/wa/beastclient/ui/components/PhotoEditor.kt" to 1,
-            "com/wa/beastclient/ui/components/PollMessageCard.kt" to 3,
-            "com/wa/beastclient/ui/components/QuickScheduleSheet.kt" to 1,
-            "com/wa/beastclient/ui/components/SettingsBackupDialog.kt" to 9,
-            "com/wa/beastclient/ui/components/StatusViewersUi.kt" to 1,
-            "com/wa/beastclient/ui/components/TailBubbleShape.kt" to 2,
-            "com/wa/beastclient/ui/components/ThemePickerComponents.kt" to 3,
-            "com/wa/beastclient/ui/components/WhatsAppSettingsDialogs.kt" to 1,
-            "com/wa/beastclient/ui/screens/ChatScreen.kt" to 4,
-            "com/wa/beastclient/ui/screens/HomeScreen.kt" to 6
+            "com/wa/beastclient/ui/calling/CallActivity.kt" to 6,
+            "com/wa/beastclient/ui/components/TailBubbleShape.kt" to 2
         )
 
         /** Theme files define the palette and scales, so they are not scanned. */

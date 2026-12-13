@@ -38,6 +38,8 @@ import com.wa.beastclient.ui.theme.LocalWaColors
 import com.wa.beastclient.ui.theme.LocalWuppShowSeconds
 import com.wa.beastclient.ui.theme.LocalWuppUse24Hour
 import com.wa.beastclient.ui.theme.WuppFixedColors
+import com.wa.beastclient.ui.theme.WuppRadius
+import com.wa.beastclient.ui.theme.WuppTextSize
 
 /** Display name and avatar for a viewer, resolved from data already on the phone. */
 data class StatusViewerIdentity(val name: String, val avatarPath: String?)
@@ -49,7 +51,7 @@ internal fun StatusViewersPill(count: Int, onClick: () -> Unit, modifier: Modifi
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         modifier = modifier
-            .clip(RoundedCornerShape(22.dp))
+            .clip(RoundedCornerShape(WuppRadius.XXLarge))
             .background(WuppFixedColors.Control.copy(alpha = 0.92f))
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 9.dp)
@@ -63,7 +65,7 @@ internal fun StatusViewersPill(count: Int, onClick: () -> Unit, modifier: Modifi
         Text(
             text = count.toString(),
             color = Color.White,
-            fontSize = 14.sp,
+            fontSize = WuppTextSize.Body,
             fontWeight = FontWeight.Medium
         )
     }
@@ -101,14 +103,14 @@ internal fun StatusViewersSheet(
                     text = stringResource(R.string.status_viewers_title) + " " + viewers.size,
                     color = colors.textPrimary,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 18.sp
+                    fontSize = WuppTextSize.TitleLarge
                 )
             }
             if (viewers.isEmpty()) {
                 Text(
                     text = stringResource(R.string.status_viewers_empty),
                     color = colors.textSecondary,
-                    fontSize = 14.sp,
+                    fontSize = WuppTextSize.Body,
                     lineHeight = 20.sp,
                     textAlign = TextAlign.Center,
                     modifier = Modifier
@@ -136,7 +138,7 @@ internal fun StatusViewersSheet(
                                 Text(
                                     text = identity.name,
                                     color = colors.textPrimary,
-                                    fontSize = 15.5.sp,
+                                    fontSize = WuppTextSize.Title,
                                     fontWeight = FontWeight.Medium,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
@@ -144,7 +146,7 @@ internal fun StatusViewersSheet(
                                 Text(
                                     text = formatMessageDateTime(viewer.viewedAt, showSeconds, use24Hour),
                                     color = colors.textSecondary,
-                                    fontSize = 12.5.sp
+                                    fontSize = WuppTextSize.BodySmall
                                 )
                             }
                         }

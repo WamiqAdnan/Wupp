@@ -712,9 +712,9 @@ private fun CallScreenContent(
                 .padding(6.dp)
                 .fillMaxWidth(0.32f)
                 .aspectRatio(3f / 4f)
-                .clip(RoundedCornerShape(8.dp))
+                .clip(RoundedCornerShape(WuppRadius.Small))
                 .background(Color(0xFF101C22))
-                .border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
+                .border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(WuppRadius.Small))
                 .zIndex(2f)
 
             val handlePipTap = {
@@ -1803,7 +1803,7 @@ private fun GroupVideoTileView(tile: GroupVideoTile, compact: Boolean) {
     val heightState by rememberUpdatedState(tile.videoHeight)
     val rotationState by rememberUpdatedState(rotation)
     val name = tile.name.ifBlank { stringResource(R.string.call_group_participant) }
-    val tileShape = RoundedCornerShape(if (compact) 6.dp else 14.dp)
+    val tileShape = RoundedCornerShape(if (compact) WuppRadius.Small else WuppRadius.Large)
     Box(
         modifier = Modifier
             .clip(tileShape)
@@ -1906,7 +1906,7 @@ private fun GroupVideoTileView(tile: GroupVideoTile, compact: Boolean) {
                 modifier = Modifier
                     .align(Alignment.BottomStart)
                     .padding(8.dp)
-                    .background(Color(0x73000000), RoundedCornerShape(8.dp))
+                    .background(Color(0x73000000), RoundedCornerShape(WuppRadius.Small))
                     .padding(horizontal = 8.dp, vertical = 3.dp)
             )
         }

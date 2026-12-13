@@ -317,7 +317,7 @@ private fun ChatPeekPreviewCard(
                 .fillMaxWidth()
                 .clickable(onClick = onOpenChat),
             colors = colors,
-            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+            shape = RoundedCornerShape(topStart = WuppRadius.XXLarge, topEnd = WuppRadius.XXLarge),
             elevation = 0.dp,
             backdropState = backdropState,
             blurRadius = 10.dp,
@@ -458,10 +458,10 @@ private fun ChatPeekMessageBubble(
 ) {
     val colors = LocalWaColors.current
     val bubbleShape = RoundedCornerShape(
-        topStart = if (msg.isFromMe) 14.dp else 4.dp,
-        topEnd = if (msg.isFromMe) 4.dp else 14.dp,
-        bottomStart = 14.dp,
-        bottomEnd = 14.dp
+        topStart = if (msg.isFromMe) WuppRadius.Large else WuppRadius.XSmall,
+        topEnd = if (msg.isFromMe) WuppRadius.XSmall else WuppRadius.Large,
+        bottomStart = WuppRadius.Large,
+        bottomEnd = WuppRadius.Large
     )
     val bubbleColor = if (msg.isFromMe) colors.outgoingBubble else colors.incomingBubble
     val senderLabel = remember(msg.id, msg.senderName, msg.senderJid, msg.isFromMe, isGroupChat, contactsByJid, lidToPn) {

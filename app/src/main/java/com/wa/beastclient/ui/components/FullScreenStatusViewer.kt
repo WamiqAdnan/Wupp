@@ -685,7 +685,7 @@ private fun StatusGroupPage(
                         modifier = Modifier
                             .weight(1f)
                             .height(2.5.dp)
-                            .clip(RoundedCornerShape(2.dp))
+                            .clip(RoundedCornerShape(WuppRadius.XSmall))
                             .background(Color.White.copy(alpha = 0.34f))
                     ) {
                         Box(

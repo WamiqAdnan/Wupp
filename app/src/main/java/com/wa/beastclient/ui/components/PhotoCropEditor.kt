@@ -390,7 +390,7 @@ fun PhotoCropDialog(
                         fontSize = WuppTextSize.BodySmall,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier
-                            .clip(RoundedCornerShape(999.dp))
+                            .clip(CircleShape)
                             .background(if (selected) Color.White else Color.White.copy(alpha = 0.12f))
                             .clickable {
                                 aspect = option

@@ -137,7 +137,7 @@ fun SettingsProfileHeaderCard(
     ) {
         // Floating iOS-style status/about thought pill
         Surface(
-            shape = RoundedCornerShape(999.dp),
+            shape = CircleShape,
             color = pillBg
         ) {
             Text(

@@ -4471,7 +4471,7 @@ fun ChatScreen(
                                 }
 
                                 // Middle: Smooth Borderless Pill Input (Embedded Quoted Reply + Message + Folded Sticker Icon)
-                                val pillShape = RoundedCornerShape(if (replyTarget != null) 20.dp else 22.dp)
+                                val pillShape = RoundedCornerShape(if (replyTarget != null) WuppRadius.XLarge else WuppRadius.XXLarge)
                                 // Nearly solid so messages scrolling behind the bar don't show through the text.
                                 val pillBg = if (colors.isDark) {
                                     Color(0xFF262B30).copy(alpha = 0.97f)
@@ -8973,7 +8973,7 @@ private const val JUMP_LOAD_TIMEOUT_MS = 4_000L
 private fun HdMediaBadge(modifier: Modifier = Modifier) {
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(3.dp))
+            .clip(RoundedCornerShape(WuppRadius.XSmall))
             .background(Color.White.copy(alpha = 0.94f))
             .padding(horizontal = 3.5.dp, vertical = 0.5.dp),
         contentAlignment = Alignment.Center
@@ -9110,9 +9110,9 @@ private fun ComposerAttachTile(
         Box(
             modifier = Modifier
                 .size(58.dp)
-                .clip(RoundedCornerShape(18.dp))
+                .clip(RoundedCornerShape(WuppRadius.XLarge))
                 .background(tileBg)
-                .border(0.5.dp, tileBorder.copy(alpha = 0.6f), RoundedCornerShape(18.dp)),
+                .border(0.5.dp, tileBorder.copy(alpha = 0.6f), RoundedCornerShape(WuppRadius.XLarge)),
             contentAlignment = Alignment.Center
         ) {
             Icon(
@@ -10677,7 +10677,7 @@ private fun MediaAlbumTile(
                 Text(
                     text = "+$plusCount",
                     color = Color.White,
-                    fontSize = 32.sp,
+                    fontSize = WuppTextSize.DisplayLarge,
                     fontWeight = FontWeight.SemiBold
                 )
             }

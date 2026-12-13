@@ -299,13 +299,13 @@ fun PerChatQuickControlsSheet(
                 Text(
                     text = stringResource(R.string.chat_text_direction_title),
                     color = colors.textSecondary,
-                    fontSize = 12.5.sp,
+                    fontSize = WuppTextSize.BodySmall,
                     fontWeight = FontWeight.SemiBold
                 )
                 Text(
                     text = stringResource(R.string.chat_text_direction_hint),
                     color = colors.textSecondary,
-                    fontSize = 12.sp
+                    fontSize = WuppTextSize.Label
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth(),

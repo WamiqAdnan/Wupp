@@ -653,7 +653,7 @@ fun PhotoEditorEmojiSheet(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+                    .clip(RoundedCornerShape(topStart = WuppRadius.XXLarge, topEnd = WuppRadius.XXLarge))
                     .background(WuppFixedColors.Control)
                     .clickable(enabled = false) {}
                     .padding(16.dp)

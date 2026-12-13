@@ -1710,7 +1710,7 @@ fun HomeScreen(
                                 if (showBadge) {
                                     Row(
                                         modifier = Modifier
-                                            .clip(RoundedCornerShape(999.dp))
+                                            .clip(CircleShape)
                                             .background(statusColor.copy(alpha = 0.14f))
                                             .then(
                                                 if (bridgeStatus.isLoggedIn) {
@@ -1753,7 +1753,7 @@ fun HomeScreen(
                                     val chipTint = if (visibleLive) colors.brightGreen else colors.textSecondary
                                     Row(
                                         modifier = Modifier
-                                            .clip(RoundedCornerShape(999.dp))
+                                            .clip(CircleShape)
                                             .background(chipTint.copy(alpha = 0.14f))
                                             .clickable { viewModel.switchGhostProfile() }
                                             .padding(horizontal = 8.dp, vertical = 3.dp),
@@ -4197,7 +4197,7 @@ private fun ChatsTabContent(
                                 // Your own lists (#279). Tap to show one; tap it again or long-press to edit.
                                 items(chatLists, key = { "chat_list_${it.id}" }) { list ->
                                     val active = list.id == selectedListId
-                                    val listShape = RoundedCornerShape(if (active) 12.dp else 20.dp)
+                                    val listShape = RoundedCornerShape(if (active) WuppRadius.Medium else WuppRadius.XLarge)
                                     Box(
                                         modifier = Modifier
                                             .clip(listShape)
@@ -5265,7 +5265,7 @@ internal fun ChatListRow(
                                     Text(
                                         text = if (chat.unreadCount > 999) "999+" else chat.unreadCount.toString(),
                                         color = homeAccent.contrastingContentColor(),
-                                        fontSize = 12.sp,
+                                        fontSize = WuppTextSize.Label,
                                         lineHeight = 12.sp,
                                         fontWeight = FontWeight.SemiBold
                                     )
@@ -6648,7 +6648,7 @@ private fun ChannelListRow(
             .fillMaxWidth()
             .onGloballyPositioned { coords -> onBoundsChanged(coords.boundsInRoot()) }
             .padding(horizontal = if (selected) 8.dp else 0.dp, vertical = 1.dp)
-            .clip(RoundedCornerShape(if (selected) 20.dp else 14.dp))
+            .clip(RoundedCornerShape(if (selected) WuppRadius.XLarge else WuppRadius.Large))
             .background(if (selected) homeAccent.copy(alpha = 0.16f) else Color.Transparent)
             .then(
                 if (selected) {
@@ -6832,7 +6832,7 @@ private fun CommunitiesTab(
                 Text(
                     text = appString(R.string.home_whatsapp_only_allows_creating_new_communities),
                     color = colors.textSecondary,
-                    fontSize = 13.5.sp
+                    fontSize = WuppTextSize.Body
                 )
             },
             dismissButton = {
@@ -7133,7 +7133,7 @@ private fun CommunityGroupRow(
             .fillMaxWidth()
             .onGloballyPositioned { coords -> onBoundsChanged(coords.boundsInRoot()) }
             .padding(horizontal = if (selected) 8.dp else 0.dp, vertical = 1.dp)
-            .clip(RoundedCornerShape(if (selected) 20.dp else 14.dp))
+            .clip(RoundedCornerShape(if (selected) WuppRadius.XLarge else WuppRadius.Large))
             .background(if (selected) homeAccent.copy(alpha = 0.16f) else Color.Transparent)
             .then(
                 if (selected) {
@@ -7409,7 +7409,7 @@ internal fun SettingsQuickTile(
 ) {
     val colors = LocalWaColors.current
     Surface(
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(WuppRadius.XLarge),
         color = colors.elevatedBar,
         modifier = modifier
     ) {

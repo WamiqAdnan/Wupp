@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.wa.beastclient.R
 import com.wa.beastclient.ui.theme.WaColors
+import com.wa.beastclient.ui.theme.WuppRadius
 import com.wa.beastclient.ui.theme.WuppTextSize
 import com.wa.beastclient.ui.theme.contrastingContentColor
 import kotlinx.coroutines.delay
@@ -173,7 +174,7 @@ fun QuickScheduleSheet(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(WHEEL_ROW_HEIGHT)
-                        .background(colors.textPrimary.copy(alpha = 0.08f), RoundedCornerShape(14.dp))
+                        .background(colors.textPrimary.copy(alpha = 0.08f), RoundedCornerShape(WuppRadius.Large))
                 )
                 Row(modifier = Modifier.fillMaxWidth()) {
                     Wheel(

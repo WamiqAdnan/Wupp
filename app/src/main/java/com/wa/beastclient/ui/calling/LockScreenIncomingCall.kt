@@ -72,6 +72,7 @@ import com.wa.beastclient.ui.screens.ContactAvatar
 import com.wa.beastclient.ui.theme.LocalWaColors
 import com.wa.beastclient.ui.theme.LocalWaMonoFamily
 import com.wa.beastclient.ui.theme.WuppFixedColors
+import com.wa.beastclient.ui.theme.WuppRadius
 import com.wa.beastclient.ui.theme.WuppTextSize
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -226,7 +227,7 @@ private fun CallPillButton(icon: ImageVector, label: String, onClick: () -> Unit
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .widthIn(max = 220.dp)
-            .clip(RoundedCornerShape(28.dp))
+            .clip(RoundedCornerShape(WuppRadius.Sheet))
             .background(CallControlSurface.copy(alpha = 0.92f))
             .clickable(onClick = onClick)
             .padding(horizontal = 22.dp, vertical = 14.dp)

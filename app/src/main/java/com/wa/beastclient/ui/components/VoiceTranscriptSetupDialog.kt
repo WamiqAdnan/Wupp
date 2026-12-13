@@ -120,7 +120,7 @@ fun VoiceTranscriptSetupDialog(
                     Text(
                         text = stringResource(R.string.voice_transcript_language_title),
                         color = colors.textPrimary,
-                        fontSize = 20.sp,
+                        fontSize = WuppTextSize.Headline,
                         fontWeight = FontWeight.Medium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -189,7 +189,7 @@ fun VoiceTranscriptSetupDialog(
                                 Text(
                                     text = primaryLabel,
                                     color = colors.textPrimary,
-                                    fontSize = 16.sp,
+                                    fontSize = WuppTextSize.Title,
                                     fontWeight = FontWeight.Normal,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
@@ -199,7 +199,7 @@ fun VoiceTranscriptSetupDialog(
                                     Text(
                                         text = secondaryLabel,
                                         color = colors.textSecondary,
-                                        fontSize = 13.5.sp,
+                                        fontSize = WuppTextSize.Body,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -294,7 +294,7 @@ fun VoiceTranscriptSetupDialog(
                                         R.string.voice_transcript_retry_setup,
                                         VoiceTranscriptionManager.MODEL_DISPLAY_SIZE_MB
                                     ),
-                                    fontSize = 15.sp,
+                                    fontSize = WuppTextSize.BodyLarge,
                                     fontWeight = FontWeight.SemiBold
                                 )
                             }
@@ -320,7 +320,7 @@ fun VoiceTranscriptSetupDialog(
                                 ) {
                                     Text(
                                         text = stringResource(R.string.common_save),
-                                        fontSize = 15.sp,
+                                        fontSize = WuppTextSize.BodyLarge,
                                         fontWeight = FontWeight.SemiBold
                                     )
                                 }
@@ -366,7 +366,7 @@ fun VoiceTranscriptSetupDialog(
                                             R.string.voice_transcript_setup_now_mb,
                                             VoiceTranscriptionManager.MODEL_DISPLAY_SIZE_MB
                                         ),
-                                        fontSize = 15.sp,
+                                        fontSize = WuppTextSize.BodyLarge,
                                         fontWeight = FontWeight.SemiBold
                                     )
                                 }

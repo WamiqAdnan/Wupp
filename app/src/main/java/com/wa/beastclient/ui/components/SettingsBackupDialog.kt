@@ -73,6 +73,8 @@ import com.wa.beastclient.domain.settings.SettingsBackupManager
 import com.wa.beastclient.domain.settings.SettingsBackupParseResult
 import com.wa.beastclient.ui.theme.LocalWaColors
 import com.wa.beastclient.ui.theme.LocalWaMonoFamily
+import com.wa.beastclient.ui.theme.WuppRadius
+import com.wa.beastclient.ui.theme.WuppTextSize
 import com.wa.beastclient.ui.theme.contrastingContentColor
 import java.io.FileOutputStream
 import kotlinx.coroutines.CancellationException
@@ -223,7 +225,7 @@ fun SettingsBackupDialog(
                     ),
                     color = colors.textPrimary,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 18.sp
+                    fontSize = WuppTextSize.TitleLarge
                 )
             }
         },
@@ -237,7 +239,7 @@ fun SettingsBackupDialog(
                         if (mode == SettingsBackupMode.BACKUP) R.string.backup_intro else R.string.restore_intro
                     ),
                     color = colors.textSecondary,
-                    fontSize = 12.5.sp,
+                    fontSize = WuppTextSize.BodySmall,
                     lineHeight = 17.sp
                 )
 
@@ -252,12 +254,12 @@ fun SettingsBackupDialog(
                                 text = stringResource(R.string.backup_include_chats_title),
                                 color = colors.textPrimary,
                                 fontWeight = FontWeight.SemiBold,
-                                fontSize = 14.sp
+                                fontSize = WuppTextSize.Body
                             )
                             Text(
                                 text = stringResource(R.string.backup_include_chats_note),
                                 color = colors.textSecondary,
-                                fontSize = 12.sp,
+                                fontSize = WuppTextSize.Label,
                                 lineHeight = 16.sp
                             )
                         }
@@ -290,24 +292,24 @@ fun SettingsBackupDialog(
                                 containerColor = colors.brightGreen,
                                 contentColor = colors.brightGreen.contrastingContentColor()
                             ),
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(WuppRadius.Medium),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Icon(Icons.Rounded.Update, contentDescription = null, modifier = Modifier.size(17.dp))
                             Spacer(modifier = Modifier.width(8.dp))
                             Column {
                                 Text(stringResource(R.string.backup_update_last), fontWeight = FontWeight.SemiBold)
-                                Text(last.name, fontSize = 11.sp, maxLines = 1)
+                                Text(last.name, fontSize = WuppTextSize.Caption, maxLines = 1)
                             }
                         }
                         OutlinedButton(
                             onClick = { launchSaveAs() },
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(WuppRadius.Medium),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Icon(Icons.Rounded.SaveAs, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text(stringResource(R.string.backup_save_as_new), fontSize = 13.sp)
+                            Text(stringResource(R.string.backup_save_as_new), fontSize = WuppTextSize.BodySmall)
                         }
                     } else {
                         Button(
@@ -316,7 +318,7 @@ fun SettingsBackupDialog(
                                 containerColor = colors.brightGreen,
                                 contentColor = colors.brightGreen.contrastingContentColor()
                             ),
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(WuppRadius.Medium),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Icon(Icons.Rounded.SaveAs, contentDescription = null, modifier = Modifier.size(17.dp))
@@ -343,12 +345,12 @@ fun SettingsBackupDialog(
                                 )
                             }
                         },
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(WuppRadius.Medium),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text(stringResource(R.string.backup_copy_json), fontSize = 13.sp)
+                        Text(stringResource(R.string.backup_copy_json), fontSize = WuppTextSize.BodySmall)
                     }
                 } else {
                     Button(
@@ -360,7 +362,7 @@ fun SettingsBackupDialog(
                             containerColor = colors.brightGreen,
                             contentColor = colors.brightGreen.contrastingContentColor()
                         ),
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(WuppRadius.Medium),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Icon(Icons.Rounded.FileOpen, contentDescription = null, modifier = Modifier.size(17.dp))
@@ -378,7 +380,7 @@ fun SettingsBackupDialog(
                         },
                         label = { Text(stringResource(R.string.restore_paste_label)) },
                         placeholder = { Text("{ \"format\": \"wupp-settings\", ... }") },
-                        textStyle = TextStyle(fontFamily = mono, fontSize = 11.sp, color = colors.textPrimary),
+                        textStyle = TextStyle(fontFamily = mono, fontSize = WuppTextSize.Caption, color = colors.textPrimary),
                         minLines = 4,
                         maxLines = 8,
                         modifier = Modifier
@@ -389,25 +391,25 @@ fun SettingsBackupDialog(
                     OutlinedButton(
                         onClick = { checkJson(pastedJson) },
                         enabled = pastedJson.isNotBlank(),
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(WuppRadius.Medium),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Icon(Icons.Rounded.ContentPaste, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text(stringResource(R.string.restore_paste_button), fontSize = 13.sp)
+                        Text(stringResource(R.string.restore_paste_button), fontSize = WuppTextSize.BodySmall)
                     }
                 }
 
                 resultText?.let { msg ->
                     Surface(
                         color = colors.brightGreen.copy(alpha = 0.14f),
-                        shape = RoundedCornerShape(10.dp),
+                        shape = RoundedCornerShape(WuppRadius.Medium),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
                             text = msg,
                             color = colors.textPrimary,
-                            fontSize = 12.5.sp,
+                            fontSize = WuppTextSize.BodySmall,
                             lineHeight = 17.sp,
                             fontWeight = FontWeight.Medium,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
@@ -418,13 +420,13 @@ fun SettingsBackupDialog(
                 errorText?.let { msg ->
                     Surface(
                         color = colors.antiDeleteRed.copy(alpha = 0.14f),
-                        shape = RoundedCornerShape(10.dp),
+                        shape = RoundedCornerShape(WuppRadius.Medium),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
                             text = msg,
                             color = colors.antiDeleteRed,
-                            fontSize = 12.5.sp,
+                            fontSize = WuppTextSize.BodySmall,
                             fontWeight = FontWeight.Medium,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
                         )
@@ -449,7 +451,7 @@ fun SettingsBackupDialog(
                     text = stringResource(R.string.restore_confirm_title),
                     color = colors.textPrimary,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 17.sp
+                    fontSize = WuppTextSize.TitleLarge
                 )
             },
             text = {
@@ -484,19 +486,19 @@ fun SettingsBackupDialog(
                             if (from.isNotBlank()) append("\n\n$from")
                         },
                         color = colors.textSecondary,
-                        fontSize = 14.sp,
+                        fontSize = WuppTextSize.Body,
                         lineHeight = 20.sp
                     )
                     if (backup.chats.isNotEmpty() && !chatsWillApply) {
                         Surface(
                             color = colors.antiDeleteRed.copy(alpha = 0.14f),
-                            shape = RoundedCornerShape(10.dp),
+                            shape = RoundedCornerShape(WuppRadius.Medium),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
                                 text = stringResource(R.string.restore_chats_skipped_warning),
                                 color = colors.antiDeleteRed,
-                                fontSize = 12.5.sp,
+                                fontSize = WuppTextSize.BodySmall,
                                 fontWeight = FontWeight.Medium,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
                             )

@@ -23,6 +23,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.wa.beastclient.R
 import com.wa.beastclient.ui.theme.LocalWaColors
+import com.wa.beastclient.ui.theme.WuppRadius
 import com.wa.beastclient.ui.theme.WuppTextSize
 import kotlinx.coroutines.delay
 
@@ -75,7 +76,7 @@ fun ExperimentalFeatureDialog(
                     fontSize = WuppTextSize.Caption,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier
-                        .background(colors.warningAmber.copy(alpha = 0.14f), RoundedCornerShape(6.dp))
+                        .background(colors.warningAmber.copy(alpha = 0.14f), RoundedCornerShape(WuppRadius.Small))
                         .padding(horizontal = 6.dp, vertical = 2.dp)
                 )
                 Text(featureName, fontWeight = FontWeight.SemiBold)

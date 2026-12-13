@@ -403,7 +403,7 @@ fun AppUpdateDialog(
         sheetState = sheetState,
         containerColor = colors.appSurface,
         contentColor = colors.textPrimary,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        shape = RoundedCornerShape(topStart = WuppRadius.Sheet, topEnd = WuppRadius.Sheet),
         dragHandle = {
             BottomSheetDefaults.DragHandle(color = colors.textSecondary.copy(alpha = 0.45f))
         }
@@ -597,7 +597,7 @@ fun AppUpdateDialog(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(6.dp)
-                                .clip(RoundedCornerShape(3.dp)),
+                                .clip(RoundedCornerShape(WuppRadius.XSmall)),
                             color = colors.accentGreen,
                             trackColor = colors.elevatedBar
                         )
@@ -606,7 +606,7 @@ fun AppUpdateDialog(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(6.dp)
-                                .clip(RoundedCornerShape(3.dp)),
+                                .clip(RoundedCornerShape(WuppRadius.XSmall)),
                             color = colors.accentGreen,
                             trackColor = colors.elevatedBar
                         )

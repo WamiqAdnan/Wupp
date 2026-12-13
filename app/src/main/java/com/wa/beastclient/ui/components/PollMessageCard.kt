@@ -219,14 +219,14 @@ fun PollMessageCard(
                         .padding(start = 28.dp)
                         .fillMaxWidth()
                         .height(5.dp)
-                        .clip(RoundedCornerShape(3.dp))
+                        .clip(RoundedCornerShape(WuppRadius.XSmall))
                         .background(colors.textSecondary.copy(alpha = 0.18f))
                 ) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth(fraction.coerceIn(0f, 1f))
                             .height(5.dp)
-                            .clip(RoundedCornerShape(3.dp))
+                            .clip(RoundedCornerShape(WuppRadius.XSmall))
                             .background(accent.copy(alpha = if (isFromMe) 0.9f else 0.8f))
                     )
                 }
@@ -317,7 +317,7 @@ private fun votesOtherThanMe(tally: PollTally): Int =
 
 @Composable
 private fun PollChoiceMark(selected: Boolean, square: Boolean, color: Color, idleColor: Color) {
-    val shape = if (square) RoundedCornerShape(5.dp) else CircleShape
+    val shape = if (square) RoundedCornerShape(WuppRadius.XSmall) else CircleShape
     Box(
         modifier = Modifier
             .size(20.dp)
