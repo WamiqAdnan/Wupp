@@ -25,9 +25,10 @@ import java.io.File
         PollEntity::class,
         PollVoteEntity::class,
         ContactUsernameEntity::class,
-        OutboxEntity::class
+        OutboxEntity::class,
+        OrphanEventEntity::class
     ],
-    version = 19,
+    version = 20,
     exportSchema = true
 )
 abstract class WaUiDatabase : RoomDatabase() {
@@ -225,6 +226,32 @@ abstract class WaUiDatabase : RoomDatabase() {
             }
         }
 
+        /** Durable orphan table for edits/deletes/reactions/pins arriving before their message (Part A2.8). */
+        internal val MIGRATION_19_20 = object : Migration(19, 20) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `orphan_events` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `target_message_id` TEXT NOT NULL,
+                        `event_type` TEXT NOT NULL,
+                        `payload_json` TEXT NOT NULL,
+                        `event_ts` INTEGER NOT NULL DEFAULT 0,
+                        `created_at` INTEGER NOT NULL DEFAULT 0
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_orphan_events_target_message_id_id` " +
+                        "ON `orphan_events` (`target_message_id`, `id`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_orphan_events_created_at` " +
+                        "ON `orphan_events` (`created_at`)"
+                )
+            }
+        }
+
         fun getInstance(context: Context): WaUiDatabase {
             AccountManager.init(context)
             return INSTANCE ?: synchronized(this) {
@@ -251,7 +278,8 @@ abstract class WaUiDatabase : RoomDatabase() {
                         MIGRATION_15_16,
                         MIGRATION_16_17,
                         MIGRATION_17_18,
-                        MIGRATION_18_19
+                        MIGRATION_18_19,
+                        MIGRATION_19_20
                     )
                     .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
                     .addCallback(object : Callback() {

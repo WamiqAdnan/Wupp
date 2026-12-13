@@ -1084,6 +1084,60 @@ interface WaDao {
     @Query("UPDATE outbox SET payload_json = :payloadJson WHERE message_id = :messageId")
     suspend fun updateOutboxPayload(messageId: String, payloadJson: String)
 
+    // Durable orphan table for edits, deletes, reactions, and pins arriving before their message (Part A2.8).
+    @Insert
+    suspend fun insertOrphanEvent(event: OrphanEventEntity): Long
+
+    @Query("SELECT * FROM orphan_events WHERE target_message_id = :targetMessageId ORDER BY id ASC")
+    suspend fun getOrphanEventsForMessage(targetMessageId: String): List<OrphanEventEntity>
+
+    @Query("SELECT DISTINCT target_message_id FROM orphan_events WHERE target_message_id IN (:targetMessageIds)")
+    suspend fun getOrphanTargetMessageIds(targetMessageIds: List<String>): List<String>
+
+    @Query("DELETE FROM orphan_events WHERE target_message_id = :targetMessageId")
+    suspend fun deleteOrphanEventsForMessage(targetMessageId: String)
+
+    @Query("SELECT COUNT(*) FROM orphan_events")
+    suspend fun countOrphanEvents(): Int
+
+    @Query("DELETE FROM orphan_events WHERE created_at < :cutoffMs")
+    suspend fun pruneOrphanEventsBefore(cutoffMs: Long)
+
+    @Query(
+        "DELETE FROM orphan_events WHERE id NOT IN (" +
+            "SELECT id FROM orphan_events ORDER BY id DESC LIMIT :maxRows" +
+            ")"
+    )
+    suspend fun trimOldestOrphanEvents(maxRows: Int)
+
+    @Transaction
+    suspend fun enqueueOrphanEventBounded(
+        event: OrphanEventEntity,
+        maxRows: Int = 2000,
+        retentionMs: Long = 7L * 24 * 60 * 60 * 1000
+    ) {
+        insertOrphanEvent(event)
+        val count = countOrphanEvents()
+        if (count > maxRows) {
+            val cutoff = event.createdAt - retentionMs
+            if (cutoff > 0L) {
+                pruneOrphanEventsBefore(cutoff)
+            }
+            if (countOrphanEvents() > maxRows) {
+                trimOldestOrphanEvents(maxRows)
+            }
+        }
+    }
+
+    @Transaction
+    suspend fun takeOrphanEventsForMessage(targetMessageId: String): List<OrphanEventEntity> {
+        val pending = getOrphanEventsForMessage(targetMessageId)
+        if (pending.isNotEmpty()) {
+            deleteOrphanEventsForMessage(targetMessageId)
+        }
+        return pending
+    }
+
     /** Between waiting (clock) and not sent (retry): both rank 0, so the rank-based updates can't do it. */
     @Query(
         "UPDATE messages SET delivery_status = :status " +

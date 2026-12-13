@@ -462,3 +462,29 @@ data class ContactEntity(
     @ColumnInfo(name = "updated_at", defaultValue = "0")
     val updatedAt: Long = 0L
 )
+
+/**
+ * Durable buffer for edits, deletes, reactions, and pins that arrive before their target message
+ * is stored locally (Part A2.8). Replayed in arrival order (`id ASC`) as soon as the message lands.
+ */
+@Entity(
+    tableName = "orphan_events",
+    indices = [
+        Index(value = ["target_message_id", "id"]),
+        Index(value = ["created_at"])
+    ]
+)
+data class OrphanEventEntity(
+    @PrimaryKey(autoGenerate = true)
+    val id: Long = 0L,
+    @ColumnInfo(name = "target_message_id")
+    val targetMessageId: String,
+    @ColumnInfo(name = "event_type")
+    val eventType: String,
+    @ColumnInfo(name = "payload_json")
+    val payloadJson: String,
+    @ColumnInfo(name = "event_ts", defaultValue = "0")
+    val eventTs: Long = 0L,
+    @ColumnInfo(name = "created_at", defaultValue = "0")
+    val createdAt: Long = 0L
+)

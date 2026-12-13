@@ -46,7 +46,7 @@ class AlbumMigrationTest {
 
         // Room runs the migration, then checks every table against what the app expects.
         val room = Room.databaseBuilder(context, WaUiDatabase::class.java, dbFile.absolutePath)
-            .addMigrations(WaUiDatabase.MIGRATION_17_18, WaUiDatabase.MIGRATION_18_19)
+            .addMigrations(WaUiDatabase.MIGRATION_17_18, WaUiDatabase.MIGRATION_18_19, WaUiDatabase.MIGRATION_19_20)
             .allowMainThreadQueries()
             .build()
         try {

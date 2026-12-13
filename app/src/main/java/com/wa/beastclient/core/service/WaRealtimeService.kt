@@ -320,9 +320,7 @@ class WaRealtimeService : Service() {
     private val typingExpiryJobs = ConcurrentHashMap<String, Job>()
     private var postConnectSyncJob: Job? = null
     private var missingAvatarSyncJob: Job? = null
-    private val pendingReactions = ConcurrentHashMap<String, MutableList<JSONObject>>()
-    private val pendingPins = ConcurrentHashMap<String, JSONObject>()
-    private val pendingRevokes = ConcurrentHashMap<String, JSONObject>()
+    private val orphanEvents = OrphanEventBuffer()
     private val chatAliasToCanonical = ConcurrentHashMap<String, String>()
     private val verifiedCleanDuplicateLids = ConcurrentHashMap.newKeySet<String>()
 
@@ -601,21 +599,25 @@ class WaRealtimeService : Service() {
         }
     }
 
-    private suspend fun drainPendingReactions(messageId: String) {
-        val queued = pendingReactions.remove(messageId) ?: return
-        for (rx in queued) {
-            handleReaction(rx)
+    private suspend fun replayOrphanEvent(eventType: String, payload: JSONObject) {
+        when (eventType) {
+            "MESSAGE_EDIT" -> handleMessageEdit(payload, allowParkOrphan = false)
+            "MESSAGE_REVOKE" -> handleMessageRevoke(payload, allowParkOrphan = false)
+            "MESSAGE_REACTION" -> handleReaction(payload, allowParkOrphan = false)
+            "MESSAGE_PIN_IN_CHAT" -> handleMessagePinInChat(payload, allowParkOrphan = false)
         }
     }
 
-    private suspend fun drainPendingPins(messageId: String) {
-        val queued = pendingPins.remove(messageId) ?: return
-        handleMessagePinInChat(queued)
+    private suspend fun drainOrphanEventsForMessage(messageId: String) {
+        orphanEvents.drainForMessage(dao, messageId) { eventType, payload ->
+            replayOrphanEvent(eventType, payload)
+        }
     }
 
-    private suspend fun drainPendingRevokes(messageId: String) {
-        val queued = pendingRevokes.remove(messageId) ?: return
-        handleMessageRevoke(queued)
+    private suspend fun drainOrphanEventsForMessages(messageIds: Collection<String>) {
+        orphanEvents.drainForMessages(dao, messageIds) { eventType, payload ->
+            replayOrphanEvent(eventType, payload)
+        }
     }
 
     private suspend fun purgeExpiredEphemeralIfNeeded() {
@@ -812,9 +814,7 @@ class WaRealtimeService : Service() {
         clearStickerSoundPaths()
         pushnameCache.clear()
         requestedAvatarJids.clear()
-        pendingReactions.clear()
-        pendingPins.clear()
-        pendingRevokes.clear()
+        orphanEvents.resetHintForAccountSwitch()
         chatAliasToCanonical.clear()
         verifiedCleanDuplicateLids.clear()
         lastWatchdogReconnectMs = 0L
@@ -2165,17 +2165,9 @@ class WaRealtimeService : Service() {
                     }
                 }
             }
-            for (entity in msgList) {
-                if (pendingReactions.containsKey(entity.id)) {
-                    drainPendingReactions(entity.id)
-                }
-                if (pendingPins.containsKey(entity.id)) {
-                    drainPendingPins(entity.id)
-                }
-                if (pendingRevokes.containsKey(entity.id)) {
-                    drainPendingRevokes(entity.id)
-                }
-                if (entity.isEphemeral && entity.ephemeralDuration > 0) {
+            if (msgList.isNotEmpty()) {
+                drainOrphanEventsForMessages(msgList.map { it.id })
+                if (msgList.any { it.isEphemeral && it.ephemeralDuration > 0 }) {
                     nextEphemeralExpiryMs = null
                 }
             }
@@ -2711,9 +2703,7 @@ class WaRealtimeService : Service() {
                 )
             )
         }
-        drainPendingReactions(msg.id)
-        drainPendingPins(msg.id)
-        drainPendingRevokes(msg.id)
+        drainOrphanEventsForMessage(msg.id)
         if (!isSync && !msg.isFromMe) {
             clearTypingOnIncomingMessage(msg.chatJid)
         }
@@ -2988,7 +2978,7 @@ class WaRealtimeService : Service() {
         }
     }
 
-    private suspend fun handleMessageRevoke(json: JSONObject) {
+    private suspend fun handleMessageRevoke(json: JSONObject, allowParkOrphan: Boolean = true) {
         val targetId = json.optString("targetMessageId")
         val revokedAt = json.optLong("revokedAt", 0L).takeIf { it > 0L } ?: System.currentTimeMillis()
         val isStatus = json.optBoolean("isStatus", false)
@@ -2999,10 +2989,15 @@ class WaRealtimeService : Service() {
         }
         val existing = dao.getMessage(targetId)
         if (existing == null) {
-            if (pendingRevokes.size > 500) {
-                pendingRevokes.clear()
+            if (allowParkOrphan) {
+                orphanEvents.park(
+                    dao = dao,
+                    targetMessageId = targetId,
+                    eventType = "MESSAGE_REVOKE",
+                    payload = json,
+                    eventTs = revokedAt
+                )
             }
-            pendingRevokes[targetId] = json
             return
         }
         if (StealthMatrixManager.config.value.keepsHistoryFor(existing.chatJid)) {
@@ -3022,19 +3017,31 @@ class WaRealtimeService : Service() {
         )
     }
 
-    private suspend fun handleMessageEdit(json: JSONObject) {
+    private suspend fun handleMessageEdit(json: JSONObject, allowParkOrphan: Boolean = true) {
         val targetId = json.optString("targetMessageId")
         val newBody = json.optString("newBody")
         val editedAt = json.optLong("editedAt", System.currentTimeMillis())
         if (targetId.isNotBlank()) {
             val target = dao.getMessage(targetId)
+            if (target == null) {
+                if (allowParkOrphan) {
+                    orphanEvents.park(
+                        dao = dao,
+                        targetMessageId = targetId,
+                        eventType = "MESSAGE_EDIT",
+                        payload = json,
+                        eventTs = editedAt
+                    )
+                }
+                return
+            }
             // Meta AI writes its answer as a run of edits. Show it growing, not as "Edited".
             val botStep = json.optString("botEdit")
-            if (target != null && !target.isFromMe && (botStep.isNotEmpty() || isBotChatJid(target.chatJid))) {
+            if (!target.isFromMe && (botStep.isNotEmpty() || isBotChatJid(target.chatJid))) {
                 botAnswerStream.offer(targetId, newBody, final = botStep == "last")
                 return
             }
-            val chatJid = target?.chatJid.orEmpty()
+            val chatJid = target.chatJid
             dao.applyMessageEdit(
                 targetId, newBody, editedAt,
                 keepHistory = chatJid.isBlank() || StealthMatrixManager.config.value.keepsHistoryFor(chatJid)
@@ -3135,7 +3142,7 @@ class WaRealtimeService : Service() {
         if (upserts.isNotEmpty()) dao.upsertContactUsernamesBatched(upserts)
     }
 
-    private suspend fun handleReaction(json: JSONObject) {
+    private suspend fun handleReaction(json: JSONObject, allowParkOrphan: Boolean = true) {
         val targetId = json.optString("targetMessageId")
         if (targetId.isBlank()) return
         val summary = json.optString("reactionSummary").trim()
@@ -3169,13 +3176,14 @@ class WaRealtimeService : Service() {
         }
         val existing = dao.getMessage(targetId)
         if (existing == null) {
-            if (pendingReactions.size > 500) {
-                pendingReactions.clear()
-            }
-            pendingReactions.compute(targetId) { _, list ->
-                (list ?: mutableListOf()).apply {
-                    if (size < 16) add(json)
-                }
+            if (allowParkOrphan) {
+                orphanEvents.park(
+                    dao = dao,
+                    targetMessageId = targetId,
+                    eventType = "MESSAGE_REACTION",
+                    payload = json,
+                    eventTs = ts
+                )
             }
             return
         }
@@ -3199,7 +3207,7 @@ class WaRealtimeService : Service() {
         }
     }
 
-    private suspend fun handleMessagePinInChat(json: JSONObject) {
+    private suspend fun handleMessagePinInChat(json: JSONObject, allowParkOrphan: Boolean = true) {
         val targetId = json.optString("targetMessageId")
         if (targetId.isBlank()) return
         val isUnpin = json.optBoolean("isUnpin", false)
@@ -3209,10 +3217,15 @@ class WaRealtimeService : Service() {
 
         val existing = dao.getMessage(targetId)
         if (existing == null) {
-            if (pendingPins.size > 500) {
-                pendingPins.clear()
+            if (allowParkOrphan) {
+                orphanEvents.park(
+                    dao = dao,
+                    targetMessageId = targetId,
+                    eventType = "MESSAGE_PIN_IN_CHAT",
+                    payload = json,
+                    eventTs = ts
+                )
             }
-            pendingPins[targetId] = json
             return
         }
         dao.updateMessagePinnedStatus(

@@ -46,7 +46,7 @@ class BroadcastMigrationTest {
         }
 
         val room = Room.databaseBuilder(context, WaUiDatabase::class.java, dbFile.absolutePath)
-            .addMigrations(WaUiDatabase.MIGRATION_18_19)
+            .addMigrations(WaUiDatabase.MIGRATION_18_19, WaUiDatabase.MIGRATION_19_20)
             .allowMainThreadQueries()
             .build()
         try {
