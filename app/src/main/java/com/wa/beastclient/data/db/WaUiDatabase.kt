@@ -1,6 +1,7 @@
 package com.wa.beastclient.data.db
 
 import android.content.Context
+import android.os.Build
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
@@ -294,16 +295,45 @@ abstract class WaUiDatabase : RoomDatabase() {
                         MIGRATION_20_21
                     )
                     .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
-                    .addCallback(object : Callback() {
-                        override fun onOpen(db: SupportSQLiteDatabase) {
-                            super.onOpen(db)
-                            runCatching { db.query("PRAGMA busy_timeout = 10000;").use { it.moveToFirst() } }
-                            runCatching { db.query("PRAGMA synchronous = NORMAL;").use { it.moveToFirst() } }
-                        }
-                    })
+                    .addCallback(ConnectionSetupCallback)
                     .fallbackToDestructiveMigration()
                     .build()
                     .also { INSTANCE = it }
+            }
+        }
+
+        /** Statements kept compiled per connection; 100 is the framework's maximum (Part A3.8). */
+        const val SQL_STATEMENT_CACHE_SIZE = 100
+
+        /**
+         * Connection setup at open (Part A3.8).
+         *
+         * - Statement cache: the framework keeps 25 compiled statements per connection by default.
+         *   The DAO has far more than that in regular use (message insert, chat refresh, receipts,
+         *   invalidation), so most statements were compiled again each time. Android's SQLite
+         *   guide recommends raising it to the maximum.
+         * - Sync mode: WAL with `synchronous = NORMAL` skips an fsync on every commit and syncs
+         *   at checkpoints instead; a crash can lose the last commits, never corrupt the file.
+         *   Android 9+ already opens WAL connections with NORMAL unless the device maker changed
+         *   it. A plain `PRAGMA` only reaches the one connection it runs on (SQLite treats it as
+         *   read-only, so the pool hands it a reader, not the writer), so on Android 11+ it's set
+         *   for every connection, current and future. Only in WAL: rollback journals need FULL.
+         */
+        internal fun configureConnections(db: SupportSQLiteDatabase) {
+            runCatching { db.setMaxSqlCacheSize(SQL_STATEMENT_CACHE_SIZE) }
+            runCatching { db.query("PRAGMA busy_timeout = 10000;").use { it.moveToFirst() } }
+            if (!db.isWriteAheadLoggingEnabled) return
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                runCatching { db.execPerConnectionSQL("PRAGMA synchronous = NORMAL", null) }
+            } else {
+                runCatching { db.query("PRAGMA synchronous = NORMAL;").use { it.moveToFirst() } }
+            }
+        }
+
+        internal object ConnectionSetupCallback : Callback() {
+            override fun onOpen(db: SupportSQLiteDatabase) {
+                super.onOpen(db)
+                configureConnections(db)
             }
         }
 

@@ -218,15 +218,18 @@ interface WaDao {
                     existingReal -> existing.name
                     else -> c.name.trim().ifBlank { existing.name.ifBlank { bare } }
                 }
-                upsertContactRow(
-                    existing.copy(
-                        name = resolvedName,
-                        aboutText = c.aboutText.ifBlank { existing.aboutText },
-                        avatarPath = c.avatarPath?.takeIf { it.isNotBlank() } ?: existing.avatarPath,
-                        isSaved = existing.isSaved || c.isSaved,
-                        updatedAt = maxOf(existing.updatedAt, c.updatedAt)
-                    )
+                val merged = existing.copy(
+                    name = resolvedName,
+                    aboutText = c.aboutText.ifBlank { existing.aboutText },
+                    avatarPath = c.avatarPath?.takeIf { it.isNotBlank() } ?: existing.avatarPath,
+                    isSaved = existing.isSaved || c.isSaved,
+                    updatedAt = maxOf(existing.updatedAt, c.updatedAt)
                 )
+                // Every incoming DM passes its sender's name through here. Nothing reads
+                // updated_at, so a row that would only get a newer timestamp isn't rewritten,
+                // which spares a delete + insert and a contacts refresh per message (Part A3.8).
+                if (merged.copy(updatedAt = existing.updatedAt) == existing) continue
+                upsertContactRow(merged)
             }
         }
     }
@@ -708,10 +711,11 @@ interface WaDao {
     )
     suspend fun clearGroupJidChatSenderPreviews()
 
-    @Query("UPDATE messages SET sender_name = :senderName WHERE id = :messageId")
+    // Skips a row that already has the name: a messages write also rewrites its search entry (Part A3.8).
+    @Query("UPDATE messages SET sender_name = :senderName WHERE id = :messageId AND sender_name != :senderName")
     suspend fun updateMessageSenderName(messageId: String, senderName: String)
 
-    @Query("UPDATE chats SET last_message_sender_name = :senderName WHERE jid = :chatJid")
+    @Query("UPDATE chats SET last_message_sender_name = :senderName WHERE jid = :chatJid AND last_message_sender_name != :senderName")
     suspend fun updateChatLastSenderName(chatJid: String, senderName: String)
 
     @Query("UPDATE chats SET last_message_preview = 'Photo', last_message_type = 'VIEW_ONCE_IMAGE' WHERE last_message_preview LIKE 'View once media%' OR last_message_preview LIKE 'View once image%' OR last_message_preview LIKE 'View once text%' OR last_message_preview = 'View once photo'")

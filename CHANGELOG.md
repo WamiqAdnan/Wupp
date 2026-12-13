@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.1.4-pre.3] - 2026-12-13
+
+### ⚡ Improvements
+- Fewer database writes for each new message, so busy chats use less battery.
+
 ## [1.1.4-pre.2] - 2026-12-13
 
 ### ⚡ Improvements
