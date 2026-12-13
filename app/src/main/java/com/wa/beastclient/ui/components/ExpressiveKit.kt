@@ -9,7 +9,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -65,6 +64,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.wa.beastclient.ui.motion.WuppMotion
 import com.wa.beastclient.ui.theme.LocalWaColors
 import com.wa.beastclient.ui.theme.contrastingContentColor
 import com.wa.beastclient.ui.theme.WuppTextSize
@@ -233,12 +233,12 @@ fun ExpressiveSwitch(
         } else {
             Color(0xFFCBD5E1)
         },
-        animationSpec = spring(stiffness = 460f),
+        animationSpec = WuppMotion.springLayout(),
         label = "pill_switch_track"
     )
     val thumbOffset by animateDpAsState(
         targetValue = if (checked) 18.dp else 2.dp,
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = 520f),
+        animationSpec = WuppMotion.springGesture(),
         label = "pill_switch_thumb"
     )
     val interactionSource = remember { MutableInteractionSource() }

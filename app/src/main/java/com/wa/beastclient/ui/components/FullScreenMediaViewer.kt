@@ -222,7 +222,7 @@ fun FullScreenMediaViewer(
     // never sit on top of the chat's own header while the photo shrinks back into its bubble.
     val chromeToggleAlpha by androidx.compose.animation.core.animateFloatAsState(
         targetValue = if (showChrome && !closing) 1f else 0f,
-        animationSpec = androidx.compose.animation.core.tween(if (closing) 70 else 180),
+        animationSpec = WuppMotion.fade(if (closing) WuppMotion.INSTANT_MS else WuppMotion.MEDIUM_MS),
         label = "lightbox_chrome_alpha"
     )
     val chromeOpenEnough by remember(msg.id) {

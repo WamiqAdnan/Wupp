@@ -6,8 +6,6 @@ import com.wa.beastclient.core.i18n.appString
 
 import android.graphics.BitmapFactory
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -46,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.wa.beastclient.data.db.ChatEntity
+import com.wa.beastclient.ui.motion.WuppMotion
 import com.wa.beastclient.ui.theme.LocalWaColors
 import java.io.File
 import com.wa.beastclient.ui.theme.WuppTextSize
@@ -74,7 +73,7 @@ fun QuickContactDialog(
     LaunchedEffect(chat.jid) {
         scale.animateTo(
             targetValue = 1f,
-            animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium)
+            animationSpec = WuppMotion.springPop()
         )
     }
 

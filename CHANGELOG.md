@@ -4,6 +4,7 @@
 
 ### ⚡ Improvements
 - Fewer database writes for each new message, so busy chats use less battery.
+- Animations now share one set of timings, so they feel the same across the app.
 
 ## [1.1.4-pre.2] - 2026-12-13
 

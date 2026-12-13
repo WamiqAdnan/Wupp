@@ -8,7 +8,6 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -79,6 +78,7 @@ import com.wa.beastclient.ui.camera.WuppCameraHost
 import com.wa.beastclient.ui.camera.WuppCameraLauncher
 import com.wa.beastclient.ui.camera.rememberWuppCameraLauncher
 import com.wa.beastclient.ui.icons.Icon
+import com.wa.beastclient.ui.motion.WuppMotion
 import com.wa.beastclient.ui.theme.WuppTextSize
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -147,7 +147,7 @@ internal fun TextStatusCanvas(
     var posting by remember { mutableStateOf(false) }
     var showMenu by remember { mutableStateOf(false) }
     val focusRequester = remember { FocusRequester() }
-    val background by animateColorAsState(STATUS_BG_PALETTE[colorIndex], tween(220), label = "status_bg")
+    val background by animateColorAsState(STATUS_BG_PALETTE[colorIndex], WuppMotion.fade(WuppMotion.MEDIUM_MS), label = "status_bg")
     val font = STATUS_FONTS[fontIndex]
     val canPost = text.isNotBlank() && !posting
 

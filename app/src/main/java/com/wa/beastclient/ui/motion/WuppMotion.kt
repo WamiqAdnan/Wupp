@@ -85,7 +85,7 @@ object WuppMotion {
     const val POP_DAMPING = 0.6f
     const val POP_STIFFNESS = 600f
 
-    /** List items sliding to a new place: no bounce. */
+    /** No bounce: list items sliding to a new place, a color following a toggle. */
     const val LAYOUT_DAMPING = 1f
     const val LAYOUT_STIFFNESS = 400f
 
@@ -97,6 +97,17 @@ object WuppMotion {
 
     fun <T> springLayout(visibilityThreshold: T? = null): SpringSpec<T> =
         spring(LAYOUT_DAMPING, LAYOUT_STIFFNESS, visibilityThreshold)
+
+    // ---- Loops ----
+
+    /** One rise or fall of a typing dot. */
+    const val TYPING_DOT_MS = 420
+
+    /** Each typing dot starts this much after the one before it (a third of a beat). */
+    const val TYPING_DOT_STAGGER_MS = 140
+
+    /** One sway of an idle hint that loops, like the call slider nudging side to side. */
+    const val HINT_LOOP_MS = 1400
 
     // ---- Ready-made specs ----
 

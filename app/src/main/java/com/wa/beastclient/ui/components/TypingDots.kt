@@ -16,6 +16,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import com.wa.beastclient.domain.appearance.HomeAppearanceManager
+import com.wa.beastclient.ui.motion.WuppMotion
 
 /**
  * Three dots that rise and fall in turn, shown next to "typing…" in the chat header.
@@ -49,9 +50,9 @@ fun TypingDots(
             initialValue = 0f,
             targetValue = 1f,
             animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 420),
+                animation = tween(durationMillis = WuppMotion.TYPING_DOT_MS),
                 repeatMode = RepeatMode.Reverse,
-                initialStartOffset = StartOffset(index * 140)
+                initialStartOffset = StartOffset(index * WuppMotion.TYPING_DOT_STAGGER_MS)
             ),
             label = "typing_dot_$index"
         )

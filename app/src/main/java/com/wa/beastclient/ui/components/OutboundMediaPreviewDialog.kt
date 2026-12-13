@@ -10,7 +10,6 @@ import android.os.Environment
 import android.provider.MediaStore
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Image
@@ -95,6 +94,7 @@ import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import com.wa.beastclient.R
 import com.wa.beastclient.data.media.OutboundQualityMode
+import com.wa.beastclient.ui.motion.WuppMotion
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -520,8 +520,8 @@ fun OutboundMediaPreviewDialog(
             // 4. Clean Centered Overlay Notice ("Media set to view once", "HD quality enabled")
             AnimatedVisibility(
                 visible = statusNoticeText != null,
-                enter = fadeIn(tween(180)),
-                exit = fadeOut(tween(240)),
+                enter = fadeIn(WuppMotion.fade(WuppMotion.MEDIUM_MS)),
+                exit = fadeOut(WuppMotion.fade(WuppMotion.exitMs(WuppMotion.MEDIUM_MS))),
                 modifier = Modifier.align(Alignment.Center)
             ) {
                 statusNoticeText?.let { notice ->
@@ -831,7 +831,7 @@ fun OutboundMediaPreviewDialog(
                         val voInteraction = remember { MutableInteractionSource() }
                         val voBg by animateColorAsState(
                             targetValue = if (isViewOnce) Color.White else Color.Transparent,
-                            animationSpec = tween(160),
+                            animationSpec = WuppMotion.fade(WuppMotion.MEDIUM_SHORT_MS),
                             label = "view_once_bg"
                         )
                         Box(

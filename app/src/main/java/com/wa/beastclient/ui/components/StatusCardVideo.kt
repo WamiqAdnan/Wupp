@@ -3,7 +3,6 @@ package com.wa.beastclient.ui.components
 import android.net.Uri
 import androidx.annotation.OptIn
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -24,6 +23,7 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.compose.ContentFrame
 import androidx.media3.ui.compose.SURFACE_TYPE_TEXTURE_VIEW
+import com.wa.beastclient.ui.motion.WuppMotion
 import java.io.File
 
 /**
@@ -76,7 +76,7 @@ internal fun StatusCardVideo(file: File, running: Boolean, modifier: Modifier = 
     if (failed) return
     val alpha by animateFloatAsState(
         targetValue = if (firstFrameShown) 1f else 0f,
-        animationSpec = tween(220),
+        animationSpec = WuppMotion.fade(WuppMotion.MEDIUM_MS),
         label = "status_card_video_fade"
     )
     // Empty shutter: the still preview underneath shows until the first frame.

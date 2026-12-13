@@ -2,11 +2,9 @@ package com.wa.beastclient.ui.calling
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -69,6 +67,7 @@ import com.wa.beastclient.R
 import com.wa.beastclient.core.calling.CallUiState
 import com.wa.beastclient.ui.components.DoodleBackground
 import com.wa.beastclient.ui.icons.Icon
+import com.wa.beastclient.ui.motion.WuppMotion
 import com.wa.beastclient.ui.screens.ContactAvatar
 import com.wa.beastclient.ui.theme.LocalWaColors
 import com.wa.beastclient.ui.theme.LocalWaMonoFamily
@@ -271,7 +270,7 @@ private fun CallSlideBar(
     val hintShift by hint.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(1400), RepeatMode.Reverse),
+        animationSpec = infiniteRepeatable(tween(WuppMotion.HINT_LOOP_MS), RepeatMode.Reverse),
         label = "slideHintShift"
     )
 
@@ -348,21 +347,21 @@ private fun CallSlideBar(
                             when (resolveCallSlide(offset.value / travelPx)) {
                                 CallSlideResult.ANSWER -> {
                                     settled = true
-                                    scope.launch { offset.animateTo(travelPx, spring(stiffness = Spring.StiffnessMediumLow)) }
+                                    scope.launch { offset.animateTo(travelPx, WuppMotion.springGesture()) }
                                     latestAnswer()
                                 }
                                 CallSlideResult.DECLINE -> {
                                     settled = true
-                                    scope.launch { offset.animateTo(-travelPx, spring(stiffness = Spring.StiffnessMediumLow)) }
+                                    scope.launch { offset.animateTo(-travelPx, WuppMotion.springGesture()) }
                                     latestDecline()
                                 }
                                 CallSlideResult.NONE -> scope.launch {
-                                    offset.animateTo(0f, spring(dampingRatio = Spring.DampingRatioMediumBouncy))
+                                    offset.animateTo(0f, WuppMotion.springGesture())
                                 }
                             }
                         },
                         onDragCancel = {
-                            scope.launch { offset.animateTo(0f, spring(dampingRatio = Spring.DampingRatioMediumBouncy)) }
+                            scope.launch { offset.animateTo(0f, WuppMotion.springGesture()) }
                         }
                     ) { change, dragAmount ->
                         if (settled) return@detectHorizontalDragGestures
@@ -380,8 +379,8 @@ private fun CallSlideBar(
                     // A tap shows that it slides, instead of doing anything by accident.
                     if (settled) return@clickable
                     scope.launch {
-                        offset.animateTo(travelPx * 0.25f, tween(160))
-                        offset.animateTo(0f, spring(dampingRatio = Spring.DampingRatioMediumBouncy))
+                        offset.animateTo(travelPx * 0.25f, WuppMotion.move(WuppMotion.MEDIUM_SHORT_MS))
+                        offset.animateTo(0f, WuppMotion.springPop())
                     }
                 },
             contentAlignment = Alignment.Center

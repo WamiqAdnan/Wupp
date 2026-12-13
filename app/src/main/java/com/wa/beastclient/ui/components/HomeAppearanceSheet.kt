@@ -4,7 +4,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.wa.beastclient.core.i18n.appString
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -99,6 +98,7 @@ import com.wa.beastclient.ui.theme.WuppTextSize
 import com.wa.beastclient.ui.theme.WuppRadius
 import androidx.compose.ui.res.stringResource
 import com.wa.beastclient.R
+import com.wa.beastclient.ui.motion.WuppMotion
 
 /**
  * Original geometric Wupp rounded emblem (squircle + twin rounded wave stroke).
@@ -226,7 +226,7 @@ fun HomeAppearanceSheet(
                     val accent = cfg.accentStyle.resolve(colors.isDark)
                     val bg by animateColorAsState(
                         targetValue = if (active) accent.copy(alpha = 0.20f) else colors.appSurface,
-                        animationSpec = tween(if (cfg.reducedMotion) 0 else 150),
+                        animationSpec = WuppMotion.orNone(WuppMotion.fade(WuppMotion.MEDIUM_SHORT_MS), cfg.reducedMotion),
                         label = "cat_bg_$idx"
                     )
                     Box(
