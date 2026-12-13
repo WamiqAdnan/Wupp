@@ -2,8 +2,12 @@ package com.wa.beastclient.ui.motion
 
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.SpringSpec
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -11,9 +15,18 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.ui.unit.IntOffset
+import kotlin.math.roundToInt
 
 /**
- * Screen-to-screen motion, kept short and plain like a stock Android app:
+ * The one place Wupp's animation timing lives (Part C1): durations, curves and springs.
+ * Screens pick a token from here instead of writing their own numbers, so the same kind of
+ * movement feels the same everywhere and can be tuned in one spot. `MotionTokenScanTest`
+ * keeps new raw numbers out.
+ *
+ * Material's own parts (buttons, menus, sheets) still follow `MaterialTheme.motionScheme`,
+ * set in `WuppTheme`.
+ *
+ * Screen-to-screen motion is kept short and plain like a stock Android app:
  * the new screen slides in from the side over the old one, the old one shifts
  * back a little, and nothing bounces, scales or fades.
  *
@@ -22,17 +35,103 @@ import androidx.compose.ui.unit.IntOffset
  */
 object WuppMotion {
 
+    // ---- Durations (start values, to tune against recordings of the official app) ----
+
+    /** Press states, a tick swapping. */
+    const val INSTANT_MS = 50
+
+    /** Icon cross-fades, small fades. */
+    const val SHORT_MS = 100
+
+    /** Small things changing in place: a chip, a counter, a quick fade in or out. */
+    const val MEDIUM_SHORT_MS = 150
+
+    /** Chips, badges, the FAB changing shape, the reaction tray coming in. */
+    const val MEDIUM_MS = 200
+
+    /** Sheets, panels, media growing to full screen. */
+    const val LONG_MS = 250
+
     /** How long a screen change takes. */
     const val SCREEN_MS = 280
 
-    /** Quick start, long gentle stop (no overshoot). */
-    val ScreenEasing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
+    /** Exits run a bit faster than enters: something leaving shouldn't hold you up. */
+    const val EXIT_FACTOR = 0.75f
+
+    /** How long the exit of an animation that takes [enterMs] to come in should take. */
+    fun exitMs(enterMs: Int): Int = (enterMs * EXIT_FACTOR).roundToInt()
+
+    // ---- Curves ----
+
+    /** Moving on screen: quick start, long gentle stop, no overshoot. */
+    val StandardEasing: Easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
+
+    /** Screen changes use the standard curve. */
+    val ScreenEasing: Easing = StandardEasing
+
+    /** Something arriving: it comes in fast and settles softly. */
+    val EmphasizedDecelerate: Easing = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
+
+    /** Something leaving: it starts slowly, then speeds away. */
+    val EmphasizedAccelerate: Easing = CubicBezierEasing(0.3f, 0f, 0.8f, 0.15f)
+
+    // ---- Springs ----
+
+    /** Settling after a drag (swipe to reply, swipe to dismiss): firm, barely any bounce. */
+    const val GESTURE_DAMPING = 0.85f
+    const val GESTURE_STIFFNESS = 800f
+
+    /** A small pop: a reaction landing, a badge bumping. */
+    const val POP_DAMPING = 0.6f
+    const val POP_STIFFNESS = 600f
+
+    /** List items sliding to a new place: no bounce. */
+    const val LAYOUT_DAMPING = 1f
+    const val LAYOUT_STIFFNESS = 400f
+
+    fun <T> springGesture(visibilityThreshold: T? = null): SpringSpec<T> =
+        spring(GESTURE_DAMPING, GESTURE_STIFFNESS, visibilityThreshold)
+
+    fun <T> springPop(visibilityThreshold: T? = null): SpringSpec<T> =
+        spring(POP_DAMPING, POP_STIFFNESS, visibilityThreshold)
+
+    fun <T> springLayout(visibilityThreshold: T? = null): SpringSpec<T> =
+        spring(LAYOUT_DAMPING, LAYOUT_STIFFNESS, visibilityThreshold)
+
+    // ---- Ready-made specs ----
+
+    /** Something arriving, over [durationMs] (a token above). */
+    fun <T> enter(durationMs: Int = MEDIUM_MS): FiniteAnimationSpec<T> =
+        tween(durationMs, easing = EmphasizedDecelerate)
+
+    /** Something leaving that took [enterMs] to come in; runs for [exitMs] of it. */
+    fun <T> exit(enterMs: Int = MEDIUM_MS): FiniteAnimationSpec<T> =
+        tween(exitMs(enterMs), easing = EmphasizedAccelerate)
+
+    /** Something moving or resizing on screen. */
+    fun <T> move(durationMs: Int = MEDIUM_MS): FiniteAnimationSpec<T> =
+        tween(durationMs, easing = StandardEasing)
+
+    /** A fade or color change. */
+    fun <T> fade(durationMs: Int = SHORT_MS): FiniteAnimationSpec<T> = tween(durationMs)
+
+    /** No animation: jump straight to the end. For "Remove animations". */
+    fun <T> none(): FiniteAnimationSpec<T> = snap()
+
+    /**
+     * With "Remove animations" on, springs become snaps (Part C2, rule 6). Pass any spec;
+     * it's swapped for [none] when [reducedMotion] is true.
+     */
+    fun <T> orNone(spec: FiniteAnimationSpec<T>, reducedMotion: Boolean): FiniteAnimationSpec<T> =
+        if (reducedMotion) none() else spec
+
+    // ---- Screen changes ----
 
     /** The screen underneath moves this fraction of its width. */
     const val PARALLAX_FRACTION = 0.25f
 
     /** Reduced motion: a short cross-fade instead of sliding. */
-    const val REDUCED_FADE_MS = 150
+    const val REDUCED_FADE_MS = MEDIUM_SHORT_MS
 
     fun <T> screenSpec(): FiniteAnimationSpec<T> = tween(SCREEN_MS, easing = ScreenEasing)
 

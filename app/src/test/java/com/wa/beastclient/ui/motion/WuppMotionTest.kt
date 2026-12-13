@@ -41,4 +41,45 @@ class WuppMotionTest {
             t += 0.05f
         }
     }
+
+    @Test
+    fun durationsGrowStepByStep() {
+        val steps = listOf(
+            WuppMotion.INSTANT_MS,
+            WuppMotion.SHORT_MS,
+            WuppMotion.MEDIUM_SHORT_MS,
+            WuppMotion.MEDIUM_MS,
+            WuppMotion.LONG_MS,
+            WuppMotion.SCREEN_MS
+        )
+        assertEquals(steps.sorted().distinct(), steps)
+    }
+
+    @Test
+    fun exitsAreFasterThanEnters() {
+        assertEquals(150, WuppMotion.exitMs(WuppMotion.MEDIUM_MS))
+        assertTrue(WuppMotion.exitMs(WuppMotion.LONG_MS) < WuppMotion.LONG_MS)
+    }
+
+    @Test
+    fun reducedMotionFadesTake150Ms() {
+        // Part C2, rule 6: with "Remove animations" on, slides become 150 ms fades.
+        assertEquals(150, WuppMotion.REDUCED_FADE_MS)
+    }
+
+    @Test
+    fun arrivingCurveIsAheadOfLeavingCurve() {
+        // Arriving things cover most of the way early; leaving things start slowly.
+        assertTrue(WuppMotion.EmphasizedDecelerate.transform(0.3f) > 0.7f)
+        assertTrue(WuppMotion.EmphasizedAccelerate.transform(0.3f) < 0.15f)
+    }
+
+    @Test
+    fun springsUseTheirTokens() {
+        val gesture = WuppMotion.springGesture<Float>()
+        assertEquals(WuppMotion.GESTURE_DAMPING, gesture.dampingRatio, 0f)
+        assertEquals(WuppMotion.GESTURE_STIFFNESS, gesture.stiffness, 0f)
+        assertEquals(1f, WuppMotion.springLayout<Float>().dampingRatio, 0f)
+        assertTrue("a pop bounces a little", WuppMotion.springPop<Float>().dampingRatio < 1f)
+    }
 }
