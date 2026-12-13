@@ -21,7 +21,7 @@
 
 use std::borrow::Cow;
 use std::collections::{HashMap, VecDeque};
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Condvar, Mutex};
 use std::time::{Duration, Instant};
 
@@ -289,6 +289,10 @@ pub struct LaneMetricsSnapshot {
     pub bulk_budget_yields: u64,
     pub jni_batches_sent: u64,
     pub jni_events_sent: u64,
+    /// True while the app asked to hold Bulk delivery because its own sync lane is full.
+    pub bulk_paused: bool,
+    /// How many times the app has paused Bulk delivery.
+    pub bulk_pauses: u64,
 }
 
 impl LaneMetricsSnapshot {
@@ -341,13 +345,6 @@ impl LaneState {
         }
     }
 
-    fn is_all_empty(&self) -> bool {
-        self.critical.is_empty()
-            && self.normal.is_empty()
-            && self.merge_order.is_empty()
-            && self.bulk.is_empty()
-    }
-
     fn pop_lane(&mut self, lane: EventLane) -> Option<QueuedEvent> {
         match lane {
             EventLane::Critical => self.critical.pop_front(),
@@ -364,7 +361,7 @@ impl LaneState {
         }
     }
 
-    fn pop_highest_priority(&mut self) -> Option<(EventLane, QueuedEvent)> {
+    fn pop_highest_priority(&mut self, include_bulk: bool) -> Option<(EventLane, QueuedEvent)> {
         if let Some(ev) = self.critical.pop_front() {
             return Some((EventLane::Critical, ev));
         }
@@ -376,7 +373,7 @@ impl LaneState {
                 return Some((EventLane::Merge, ev));
             }
         }
-        if let Some(ev) = self.bulk.pop_front() {
+        if include_bulk && let Some(ev) = self.bulk.pop_front() {
             return Some((EventLane::Bulk, ev));
         }
         None
@@ -410,6 +407,10 @@ pub struct EventLaneQueue {
     bulk_budget_yields: AtomicU64,
     jni_batches_sent: AtomicU64,
     jni_events_sent: AtomicU64,
+    /// Set by the app (through JNI) while its own Bulk lane is full. Bulk events stay queued here
+    /// instead of blocking the single JNI pump thread, so Critical events keep flowing.
+    bulk_paused: AtomicBool,
+    bulk_pauses: AtomicU64,
     state: Mutex<LaneState>,
     not_empty: Condvar,
 }
@@ -433,6 +434,8 @@ impl EventLaneQueue {
             bulk_budget_yields: AtomicU64::new(0),
             jni_batches_sent: AtomicU64::new(0),
             jni_events_sent: AtomicU64::new(0),
+            bulk_paused: AtomicBool::new(false),
+            bulk_pauses: AtomicU64::new(0),
             state: Mutex::new(LaneState::new(safe_caps)),
             not_empty: Condvar::new(),
         }
@@ -441,6 +444,48 @@ impl EventLaneQueue {
     /// Lock-free check for pending `Critical` events so lower-priority lanes preempt immediately.
     pub fn has_critical(&self) -> bool {
         self.critical_len.load(Ordering::Acquire) > 0
+    }
+
+    /// True while the app has asked to hold Bulk delivery.
+    pub fn is_bulk_paused(&self) -> bool {
+        self.bulk_paused.load(Ordering::Acquire)
+    }
+
+    /// Pauses or resumes Bulk delivery to the app.
+    ///
+    /// The app pauses when its own bounded Bulk lane is full, instead of blocking the JNI pump
+    /// thread (which would make Critical events wait behind a history batch being saved).
+    /// While paused, Bulk events stay in the Rust Bulk lane, whose producers then wait through
+    /// the normal backpressure path. Resuming wakes the pump if only Bulk events were pending.
+    pub fn set_bulk_paused(&self, paused: bool) {
+        let was_paused = self.bulk_paused.swap(paused, Ordering::AcqRel);
+        if paused && !was_paused {
+            self.bulk_pauses.fetch_add(1, Ordering::Relaxed);
+        }
+        if !paused && was_paused {
+            // Take the lock so a pump that just checked "nothing deliverable" is already waiting
+            // on the condvar when we notify (no lost wakeup).
+            let _guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            self.not_empty.notify_all();
+        }
+    }
+
+    /// Bulk is held only while paused and the queue is still open; a closing queue always drains.
+    fn bulk_held(&self) -> bool {
+        if !self.is_bulk_paused() {
+            return false;
+        }
+        let guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        !guard.closed
+    }
+
+    /// Whether the pump has anything it may deliver right now. Bulk counts only when not paused
+    /// (or when the queue is closing, so shutdown always drains).
+    fn has_deliverable(&self, state: &LaneState) -> bool {
+        !state.critical.is_empty()
+            || !state.normal.is_empty()
+            || !state.merge_order.is_empty()
+            || (!state.bulk.is_empty() && (state.closed || !self.is_bulk_paused()))
     }
 
     fn lane_semaphore(&self, lane: EventLane) -> Option<&Semaphore> {
@@ -520,7 +565,7 @@ impl EventLaneQueue {
             };
         }
 
-        let was_empty = guard.is_all_empty();
+        let was_idle = !self.has_deliverable(&guard);
         let event = QueuedEvent {
             event_type,
             payload_json,
@@ -537,7 +582,7 @@ impl EventLaneQueue {
         // Transfer permit ownership to the queued item; released when popped.
         permit.forget();
 
-        if was_empty {
+        if was_idle && self.has_deliverable(&guard) {
             self.not_empty.notify_one();
         }
         EnqueueOutcome::Enqueued
@@ -583,7 +628,7 @@ impl EventLaneQueue {
             };
         }
 
-        let was_empty = guard.is_all_empty();
+        let was_idle = !self.has_deliverable(&guard);
         let event = QueuedEvent {
             event_type,
             payload_json,
@@ -599,7 +644,7 @@ impl EventLaneQueue {
         }
         permit.forget();
 
-        if was_empty {
+        if was_idle && self.has_deliverable(&guard) {
             self.not_empty.notify_one();
         }
         EnqueueOutcome::Enqueued
@@ -620,7 +665,7 @@ impl EventLaneQueue {
             };
         }
 
-        let was_empty = guard.is_all_empty();
+        let was_idle = !self.has_deliverable(&guard);
         let key = MergeKey {
             event_type: event_type.clone(),
             chat_key: chat_key.to_string(),
@@ -646,7 +691,7 @@ impl EventLaneQueue {
             EnqueueOutcome::Enqueued
         };
 
-        if was_empty {
+        if was_idle && self.has_deliverable(&guard) {
             self.not_empty.notify_one();
         }
         outcome
@@ -676,7 +721,7 @@ impl EventLaneQueue {
     fn wait_until_non_empty(&self) -> bool {
         let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
         loop {
-            if !guard.is_all_empty() {
+            if self.has_deliverable(&guard) {
                 return true;
             }
             if guard.closed {
@@ -693,7 +738,7 @@ impl EventLaneQueue {
         let deadline = Instant::now() + timeout;
         let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
         loop {
-            if !guard.is_all_empty() {
+            if self.has_deliverable(&guard) {
                 return true;
             }
             if guard.closed {
@@ -709,7 +754,7 @@ impl EventLaneQueue {
                 .unwrap_or_else(|e| e.into_inner());
             guard = next_guard;
             if wait_res.timed_out() {
-                return !guard.is_all_empty();
+                return self.has_deliverable(&guard);
             }
         }
     }
@@ -946,6 +991,9 @@ impl EventLaneQueue {
         // 4. Drain Bulk up to `cfg.bulk_budget` (~8 ms); preempt immediately on Critical.
         let bulk_start = Instant::now();
         loop {
+            if self.bulk_held() {
+                break;
+            }
             if self.has_critical() {
                 flush(
                     &mut batch,
@@ -1159,6 +1207,9 @@ impl EventLaneQueue {
         // 4. Drain Bulk for at most `bulk_budget` (~8 ms) per round; preempt immediately on Critical.
         let bulk_start = Instant::now();
         loop {
+            if self.bulk_held() {
+                break;
+            }
             if self.has_critical() {
                 stats.preempted_by_critical = true;
                 self.critical_preemptions.fetch_add(1, Ordering::Relaxed);
@@ -1197,7 +1248,8 @@ impl EventLaneQueue {
         let popped = {
             let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
             loop {
-                if let Some(item) = guard.pop_highest_priority() {
+                let include_bulk = guard.closed || !self.is_bulk_paused();
+                if let Some(item) = guard.pop_highest_priority(include_bulk) {
                     if item.0 == EventLane::Critical {
                         self.critical_len.store(guard.critical.len(), Ordering::Release);
                     }
@@ -1220,7 +1272,8 @@ impl EventLaneQueue {
     pub fn try_recv(&self) -> Option<(EventLane, QueuedEvent)> {
         let popped = {
             let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
-            let item = guard.pop_highest_priority();
+            let include_bulk = guard.closed || !self.is_bulk_paused();
+            let item = guard.pop_highest_priority(include_bulk);
             if let Some((EventLane::Critical, _)) = &item {
                 self.critical_len.store(guard.critical.len(), Ordering::Release);
             }
@@ -1271,6 +1324,8 @@ impl EventLaneQueue {
             bulk_budget_yields: self.bulk_budget_yields.load(Ordering::Relaxed),
             jni_batches_sent: self.jni_batches_sent.load(Ordering::Relaxed),
             jni_events_sent: self.jni_events_sent.load(Ordering::Relaxed),
+            bulk_paused: self.is_bulk_paused(),
+            bulk_pauses: self.bulk_pauses.load(Ordering::Relaxed),
         }
     }
 }
@@ -2332,5 +2387,118 @@ mod tests {
             latency
         );
         assert!(q.metrics_snapshot().critical_preemptions >= 1);
+    }
+
+    fn quick_cfg() -> BatchConfig {
+        BatchConfig {
+            max_events: 64,
+            max_bytes: 512 * 1024,
+            batch_window: Duration::from_millis(0),
+            critical_window: Duration::from_millis(0),
+            bulk_budget: Duration::from_secs(1),
+        }
+    }
+
+    #[test]
+    fn paused_bulk_is_held_while_critical_keeps_flowing() {
+        let q = EventLaneQueue::new(LaneCapacities::default());
+        for i in 0..3 {
+            q.try_enqueue(
+                EventLane::Bulk,
+                Cow::Borrowed("HISTORY_SYNC_BATCH"),
+                format!("{{\"i\":{i}}}"),
+                None,
+            );
+        }
+        q.set_bulk_paused(true);
+        q.try_enqueue(
+            EventLane::Critical,
+            Cow::Borrowed("MESSAGE_UPSERT"),
+            "{\"id\":\"live\"}".into(),
+            None,
+        );
+
+        let mut delivered: Vec<String> = Vec::new();
+        q.run_batched_drain_round(quick_cfg(), |batch| {
+            delivered.extend(batch.iter().map(|e| e.event_type.to_string()));
+        });
+        assert_eq!(delivered, vec!["MESSAGE_UPSERT".to_string()]);
+        assert_eq!(q.metrics_snapshot().bulk_len, 3);
+        assert!(q.metrics_snapshot().bulk_paused);
+        assert_eq!(q.metrics_snapshot().bulk_pauses, 1);
+
+        // try_recv must not hand out Bulk while paused either.
+        assert!(q.try_recv().is_none());
+
+        q.set_bulk_paused(false);
+        let mut bulk_seen = 0;
+        q.run_batched_drain_round(quick_cfg(), |batch| {
+            bulk_seen += batch.len();
+        });
+        assert_eq!(bulk_seen, 3);
+        assert!(!q.metrics_snapshot().bulk_paused);
+    }
+
+    #[test]
+    fn pump_waiting_with_only_paused_bulk_wakes_for_live_message_and_on_resume() {
+        let q = Arc::new(EventLaneQueue::new(LaneCapacities::default()));
+        q.try_enqueue(
+            EventLane::Bulk,
+            Cow::Borrowed("HISTORY_SYNC_BATCH"),
+            "{}".into(),
+            None,
+        );
+        q.set_bulk_paused(true);
+
+        let (tx, rx) = std::sync::mpsc::channel::<Vec<String>>();
+        let q_pump = Arc::clone(&q);
+        let pump = thread::spawn(move || {
+            while q_pump
+                .run_batched_drain_round(quick_cfg(), |batch| {
+                    let _ = tx.send(batch.iter().map(|e| e.event_type.to_string()).collect());
+                })
+                .is_some()
+            {}
+        });
+
+        // Nothing deliverable: the pump must sleep, not spin out Bulk.
+        assert!(rx.recv_timeout(Duration::from_millis(100)).is_err());
+
+        // A live message must wake it even though Bulk was already non-empty.
+        q.try_enqueue(
+            EventLane::Critical,
+            Cow::Borrowed("MESSAGE_UPSERT"),
+            "{}".into(),
+            None,
+        );
+        let first = rx.recv_timeout(Duration::from_secs(2)).expect("live message delivered");
+        assert_eq!(first, vec!["MESSAGE_UPSERT".to_string()]);
+
+        // Resuming wakes the pump for the held Bulk event.
+        q.set_bulk_paused(false);
+        let second = rx.recv_timeout(Duration::from_secs(2)).expect("bulk delivered after resume");
+        assert_eq!(second, vec!["HISTORY_SYNC_BATCH".to_string()]);
+
+        q.close();
+        pump.join().unwrap();
+    }
+
+    #[test]
+    fn close_drains_bulk_even_while_paused() {
+        let q = EventLaneQueue::new(LaneCapacities::default());
+        q.try_enqueue(
+            EventLane::Bulk,
+            Cow::Borrowed("HISTORY_SYNC_BATCH"),
+            "{}".into(),
+            None,
+        );
+        q.set_bulk_paused(true);
+        q.close();
+        let mut n = 0;
+        while q
+            .run_batched_drain_round(quick_cfg(), |batch| n += batch.len())
+            .is_some()
+        {}
+        assert_eq!(n, 1);
     }
 }

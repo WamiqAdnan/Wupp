@@ -531,10 +531,13 @@ object AppLogManager {
             val normLen = o.optInt("normalLen", 0)
             val mergeLen = o.optInt("mergeLen", 0)
             val bulkLen = o.optInt("bulkLen", 0)
+            val bulkPauses = o.optLong("bulkPauses", 0L)
+            val bulkPausedNow = o.optBoolean("bulkPaused", false)
             "Rust event lanes: dropped=$dropped (crit=$critDrop, norm=$normDrop, mergeEvict=$mergeEvict, bulk=$bulkDrop), " +
                 "backpressureWaits=$waits, mergeCoalesced=$coalesced, preemptions=$preemptions, bulkYields=$bulkYields, " +
                 "jniBatches=$jniBatches, jniEvents=$jniEvents, " +
-                "depth=[crit=$critLen, norm=$normLen, merge=$mergeLen, bulk=$bulkLen]"
+                "depth=[crit=$critLen, norm=$normLen, merge=$mergeLen, bulk=$bulkLen], " +
+                "bulkPauses=$bulkPauses" + if (bulkPausedNow) " (paused now)" else ""
         }.getOrNull()
     }
 }

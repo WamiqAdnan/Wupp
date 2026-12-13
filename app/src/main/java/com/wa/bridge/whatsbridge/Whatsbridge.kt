@@ -815,6 +815,17 @@ object Whatsbridge {
     private external fun nativePullVoipVideoFrame(callId: String): ByteArray?
     private external fun nativeVoipVideoTargetBitrate(callId: String, encoderMaxBps: Int): Int
     private external fun nativeGetEventLaneStatsJson(): String?
+    private external fun nativeSetBulkDeliveryPaused(paused: Boolean)
+
+    /**
+     * Asks the engine to hold (`true`) or resume (`false`) Bulk sync delivery while the app's own
+     * Bulk lane is full, so the JNI pump never blocks live messages behind a history batch.
+     */
+    @JvmStatic
+    fun setBulkDeliveryPaused(paused: Boolean) {
+        if (!isNativeLoaded) return
+        runCatching { nativeSetBulkDeliveryPaused(paused) }
+    }
 
     @JvmStatic
     fun getEventLaneStatsJson(): String {

@@ -1732,3 +1732,16 @@ pub extern "system" fn Java_com_wa_bridge_whatsbridge_Whatsbridge_nativeGetEvent
     let json = rt.event_lane_stats_json();
     new_jstr(&mut env, &json)
 }
+
+/// Called by the app when its own bounded Bulk event lane fills up (`true`) or has room again
+/// (`false`). While paused, the JNI pump keeps delivering Critical/Normal/Merge events and leaves
+/// Bulk sync events queued in Rust, instead of blocking on the app's full Bulk lane.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_wa_bridge_whatsbridge_Whatsbridge_nativeSetBulkDeliveryPaused<'a>(
+    _env: JNIEnv<'a>,
+    _cls: JClass<'a>,
+    paused: jboolean,
+) {
+    let Some(rt) = BridgeRuntime::get() else { return };
+    rt.set_bulk_delivery_paused(paused != JNI_FALSE);
+}

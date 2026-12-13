@@ -100,7 +100,13 @@ internal data class KotlinEventLaneSnapshot(
     val normalPeak: Int,
     val bulkPeak: Int,
     val backpressureWaits: Long,
-    val closedDrops: Long
+    val closedDrops: Long,
+    /** Bulk events parked here while the engine is told to hold Bulk delivery. */
+    val bulkOverflow: Int = 0,
+    val bulkOverflowPeak: Int = 0,
+    /** How many times the app asked the engine to hold Bulk delivery. */
+    val bulkPauses: Long = 0L,
+    val bulkPaused: Boolean = false
 )
 
 /**
@@ -108,7 +114,13 @@ internal data class KotlinEventLaneSnapshot(
  * so heavy sync bursts keep Android heap usage flat instead of queuing unboundedly in RAM.
  */
 internal class KotlinEventLanes(
-    val capacities: KotlinEventLaneCapacities = KotlinEventLaneCapacities()
+    val capacities: KotlinEventLaneCapacities = KotlinEventLaneCapacities(),
+    /**
+     * Tells the engine to hold (`true`) or resume (`false`) Bulk delivery. When the Bulk lane is
+     * full, the JNI pump thread must not block on it: that thread also carries live messages and
+     * calls, which would then wait behind a whole history batch being saved.
+     */
+    private val onBulkDeliveryPaused: (Boolean) -> Unit = {}
 ) {
     private val callChannel = Channel<Pair<String, String>>(
         capacity = capacities.call.coerceAtLeast(1),
@@ -140,6 +152,14 @@ internal class KotlinEventLanes(
     private val backpressureWaits = AtomicLong(0L)
     private val closedDrops = AtomicLong(0L)
 
+    // Bulk overflow: at most about one JNI batch lands here before the engine stops sending Bulk.
+    private val bulkLock = Any()
+    private val bulkOverflow = ArrayDeque<Pair<String, String>>()
+    private var bulkPaused = false
+    private val bulkPauses = AtomicLong(0L)
+    private val bulkOverflowPeak = AtomicInteger(0)
+    private val bulkResumeDepth: Int = (capacities.bulk.coerceAtLeast(1) / 2)
+
     fun channelFor(route: RealtimeEventRoute): Channel<Pair<String, String>> = when (route) {
         RealtimeEventRoute.CALL -> callChannel
         RealtimeEventRoute.CRITICAL -> criticalChannel
@@ -156,8 +176,9 @@ internal class KotlinEventLanes(
      */
     fun sendBlocking(eventType: String, payloadJson: String): Boolean {
         val route = resolveEventChannelRoute(eventType)
-        val channel = channelFor(route)
         val item = eventType to payloadJson
+        if (route == RealtimeEventRoute.BULK) return offerBulkWithoutBlocking(item)
+        val channel = channelFor(route)
 
         val fast = channel.trySend(item)
         if (fast.isSuccess) {
@@ -209,19 +230,79 @@ internal class KotlinEventLanes(
         }
     }
 
+    /**
+     * Bulk enqueue for the JNI pump thread. Never blocks: if the Bulk lane is full (or older Bulk
+     * events are already parked), the event is parked in order and the engine is asked to hold
+     * Bulk delivery. Live messages and calls keep flowing meanwhile.
+     */
+    private fun offerBulkWithoutBlocking(item: Pair<String, String>): Boolean {
+        synchronized(bulkLock) {
+            if (bulkOverflow.isEmpty()) {
+                val res = bulkChannel.trySend(item)
+                if (res.isSuccess) {
+                    recordEnqueued(RealtimeEventRoute.BULK)
+                    return true
+                }
+                if (res.isClosed) {
+                    closedDrops.incrementAndGet()
+                    return false
+                }
+            }
+            bulkOverflow.addLast(item)
+            bulkOverflowPeak.accumulateAndGet(bulkOverflow.size, ::maxOf)
+            if (!bulkPaused) {
+                bulkPaused = true
+                bulkPauses.incrementAndGet()
+            }
+            // Repeat the request on every parked event: it's cheap and self-heals if the engine
+            // reset its own flag (for example after a new callback was installed).
+            notifyBulkDeliveryPaused(true)
+            return true
+        }
+    }
+
+    /** Moves parked Bulk events into the lane as room frees up, then resumes Bulk delivery. */
+    private fun refillBulkFromOverflow() {
+        synchronized(bulkLock) {
+            while (bulkOverflow.isNotEmpty()) {
+                val res = bulkChannel.trySend(bulkOverflow.first())
+                if (!res.isSuccess) break
+                bulkOverflow.removeFirst()
+                recordEnqueued(RealtimeEventRoute.BULK)
+            }
+            if (bulkPaused && bulkOverflow.isEmpty() && bulkInFlight.get() <= bulkResumeDepth) {
+                bulkPaused = false
+                notifyBulkDeliveryPaused(false)
+            }
+        }
+    }
+
+    private fun notifyBulkDeliveryPaused(paused: Boolean) {
+        runCatching { onBulkDeliveryPaused(paused) }
+    }
+
     /** Marks one item as dequeued by the consumer for [route]. */
     fun recordDequeued(route: RealtimeEventRoute) {
         inFlightCounter(route).updateAndGet { cur -> (cur - 1).coerceAtLeast(0) }
+        if (route == RealtimeEventRoute.BULK) refillBulkFromOverflow()
     }
 
     /** Drains any currently buffered items across all four lanes (used on account/session reset). */
     fun drainAllPending() {
+        val wasPaused = synchronized(bulkLock) {
+            bulkOverflow.clear()
+            val paused = bulkPaused
+            bulkPaused = false
+            paused
+        }
         for (route in RealtimeEventRoute.entries) {
             val ch = channelFor(route)
+            val counter = inFlightCounter(route)
             while (ch.tryReceive().isSuccess) {
-                recordDequeued(route)
+                counter.updateAndGet { cur -> (cur - 1).coerceAtLeast(0) }
             }
         }
+        if (wasPaused) notifyBulkDeliveryPaused(false)
     }
 
     /**
@@ -240,6 +321,10 @@ internal class KotlinEventLanes(
      * suspended on backpressure (used during service teardown).
      */
     fun cancel() {
+        synchronized(bulkLock) {
+            bulkOverflow.clear()
+            bulkPaused = false
+        }
         callChannel.cancel()
         criticalChannel.cancel()
         normalChannel.cancel()
@@ -256,7 +341,11 @@ internal class KotlinEventLanes(
         normalPeak = normalPeak.get(),
         bulkPeak = bulkPeak.get(),
         backpressureWaits = backpressureWaits.get(),
-        closedDrops = closedDrops.get()
+        closedDrops = closedDrops.get(),
+        bulkOverflow = synchronized(bulkLock) { bulkOverflow.size },
+        bulkOverflowPeak = bulkOverflowPeak.get(),
+        bulkPauses = bulkPauses.get(),
+        bulkPaused = synchronized(bulkLock) { bulkPaused }
     )
 
     fun formatDiagnosticsLine(): String {
@@ -265,7 +354,9 @@ internal class KotlinEventLanes(
             "norm=${s.normalInFlight}, bulk=${s.bulkInFlight}], " +
             "peak=[call=${s.callPeak}/${capacities.call}, crit=${s.criticalPeak}/${capacities.critical}, " +
             "norm=${s.normalPeak}/${capacities.normal}, bulk=${s.bulkPeak}/${capacities.bulk}], " +
-            "backpressureWaits=${s.backpressureWaits}, closedDrops=${s.closedDrops}"
+            "backpressureWaits=${s.backpressureWaits}, closedDrops=${s.closedDrops}, " +
+            "bulkPauses=${s.bulkPauses}, bulkParkedPeak=${s.bulkOverflowPeak}" +
+            if (s.bulkPaused) ", bulkPausedNow" else ""
     }
 
     private fun recordEnqueued(route: RealtimeEventRoute) {

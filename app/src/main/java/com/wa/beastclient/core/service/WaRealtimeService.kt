@@ -277,7 +277,9 @@ class WaRealtimeService : Service() {
     )
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val eventLanes = KotlinEventLanes()
+    private val eventLanes = KotlinEventLanes(
+        onBulkDeliveryPaused = { paused -> Whatsbridge.setBulkDeliveryPaused(paused) }
+    )
     private val pendingDownloadedMedia = ConcurrentHashMap<String, PendingDownloadedMedia>()
     private lateinit var dao: WaDao
     private var wakeLock: PowerManager.WakeLock? = null

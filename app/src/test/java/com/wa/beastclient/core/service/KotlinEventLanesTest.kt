@@ -99,11 +99,12 @@ class KotlinEventLanesTest {
 
     @Test
     fun cancelUnblocksProducerWaitingInSendBlocking() {
+        // Critical still waits when full (keeps order); only Bulk parks instead of blocking.
         val lanes = KotlinEventLanes(
-            KotlinEventLaneCapacities(call = 4, critical = 4, normal = 4, bulk = 2)
+            KotlinEventLaneCapacities(call = 4, critical = 2, normal = 4, bulk = 2)
         )
-        assertTrue(lanes.sendBlocking("HISTORY_SYNC_BATCH", """{"i":0}"""))
-        assertTrue(lanes.sendBlocking("HISTORY_SYNC_BATCH", """{"i":1}"""))
+        assertTrue(lanes.sendBlocking("MESSAGE_UPSERT", """{"i":0}"""))
+        assertTrue(lanes.sendBlocking("MESSAGE_UPSERT", """{"i":1}"""))
 
         val entered = CountDownLatch(1)
         val finished = CountDownLatch(1)
@@ -111,7 +112,7 @@ class KotlinEventLanesTest {
 
         val producerThread = Thread {
             entered.countDown()
-            result.set(lanes.sendBlocking("HISTORY_SYNC_BATCH", """{"i":2}"""))
+            result.set(lanes.sendBlocking("MESSAGE_UPSERT", """{"i":2}"""))
             finished.countDown()
         }
         producerThread.start()
@@ -162,5 +163,73 @@ class KotlinEventLanesTest {
         assertTrue(lanes.sendSuspending("RECEIPT", """{"ok":true}"""))
         assertEquals("RECEIPT" to """{"ok":true}""", next.await())
         lanes.close()
+    }
+
+    @Test
+    fun fullBulkLaneParksEventsAndPausesEngineInsteadOfBlockingThePump() {
+        val pauseCalls = mutableListOf<Boolean>()
+        val lanes = KotlinEventLanes(
+            KotlinEventLaneCapacities(call = 4, critical = 4, normal = 4, bulk = 2),
+            onBulkDeliveryPaused = { paused -> synchronized(pauseCalls) { pauseCalls.add(paused) } }
+        )
+        val bulk = lanes.channelFor(RealtimeEventRoute.BULK)
+
+        // Lane holds 2; the 3rd and 4th must return at once (parked), not block the pump thread.
+        val done = CountDownLatch(1)
+        val results = mutableListOf<Boolean>()
+        Thread {
+            repeat(4) { i -> results.add(lanes.sendBlocking("HISTORY_SYNC_BATCH", """{"b":$i}""")) }
+            done.countDown()
+        }.start()
+        assertTrue("sendBlocking must not block on a full Bulk lane", done.await(2, TimeUnit.SECONDS))
+        assertEquals(listOf(true, true, true, true), results)
+
+        // A live message right behind the parked Bulk events goes straight through.
+        assertTrue(lanes.sendBlocking("MESSAGE_UPSERT", """{"id":"live"}"""))
+        assertEquals(0L, lanes.snapshot().backpressureWaits)
+
+        val parked = lanes.snapshot()
+        assertEquals(2, parked.bulkOverflow)
+        assertTrue(parked.bulkPaused)
+        assertEquals(1L, parked.bulkPauses)
+        assertEquals(true, synchronized(pauseCalls) { pauseCalls.first() })
+
+        // Consuming refills from the parked events in order, then resumes at half capacity.
+        val order = mutableListOf<String>()
+        repeat(4) {
+            val item = bulk.tryReceive().getOrNull()!!
+            lanes.recordDequeued(RealtimeEventRoute.BULK)
+            order.add(item.second)
+        }
+        assertEquals(listOf("""{"b":0}""", """{"b":1}""", """{"b":2}""", """{"b":3}"""), order)
+        val after = lanes.snapshot()
+        assertEquals(0, after.bulkOverflow)
+        assertFalse(after.bulkPaused)
+        assertEquals(false, synchronized(pauseCalls) { pauseCalls.last() })
+        lanes.cancel()
+    }
+
+    @Test
+    fun drainAllPendingDropsParkedBulkAndResumesEngine() {
+        val pauseCalls = mutableListOf<Boolean>()
+        val lanes = KotlinEventLanes(
+            KotlinEventLaneCapacities(call = 4, critical = 4, normal = 4, bulk = 1),
+            onBulkDeliveryPaused = { paused -> pauseCalls.add(paused) }
+        )
+        assertTrue(lanes.sendBlocking("HISTORY_SYNC_BATCH", "{}"))
+        assertTrue(lanes.sendBlocking("HISTORY_SYNC_BATCH", "{}"))
+        assertTrue(lanes.snapshot().bulkPaused)
+
+        lanes.drainAllPending()
+        val s = lanes.snapshot()
+        assertEquals(0, s.bulkOverflow)
+        assertEquals(0, s.bulkInFlight)
+        assertFalse(s.bulkPaused)
+        assertEquals(false, pauseCalls.last())
+
+        // Fresh Bulk events flow normally again.
+        assertTrue(lanes.sendBlocking("HISTORY_SYNC_BATCH", "{}"))
+        assertEquals(1, lanes.snapshot().bulkInFlight)
+        lanes.cancel()
     }
 }

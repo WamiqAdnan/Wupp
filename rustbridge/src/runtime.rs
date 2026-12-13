@@ -84,6 +84,8 @@ impl BridgeRuntime {
                 .write()
                 .unwrap_or_else(|e| e.into_inner()) = Some(callback);
             existing.shutting_down.store(false, Ordering::SeqCst);
+            // A new app callback means fresh app-side lanes: never start out holding Bulk.
+            existing.event_queue.set_bulk_paused(false);
             return Ok(Arc::clone(existing));
         }
 
@@ -538,6 +540,11 @@ impl BridgeRuntime {
         self.event_queue.metrics_snapshot()
     }
 
+    /// Holds or resumes Bulk delivery to the app (its own Bulk lane is full / has room again).
+    pub fn set_bulk_delivery_paused(&self, paused: bool) {
+        self.event_queue.set_bulk_paused(paused);
+    }
+
     /// JSON string of current Rust event lane diagnostics for JNI / AppLogManager (A2.2–A2.4).
     pub fn event_lane_stats_json(&self) -> String {
         let m = self.event_lane_metrics();
@@ -557,6 +564,8 @@ impl BridgeRuntime {
             "normalLen": m.normal_len,
             "mergeLen": m.merge_len,
             "bulkLen": m.bulk_len,
+            "bulkPaused": m.bulk_paused,
+            "bulkPauses": m.bulk_pauses,
         })
         .to_string()
     }
