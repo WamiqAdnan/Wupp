@@ -424,7 +424,7 @@ fun FullScreenMediaViewer(
                             Icon(
                                 imageVector = Icons.Rounded.DoneAll,
                                 contentDescription = null,
-                                tint = if (isMarkedSeen) Color(0xFF53BDEB) else Color(0xFF2BC46D),
+                                tint = if (isMarkedSeen) Color(0xFF4FB3E8) else Color(0xFF2BC46D),
                                 modifier = Modifier.size(15.dp)
                             )
                             Text(

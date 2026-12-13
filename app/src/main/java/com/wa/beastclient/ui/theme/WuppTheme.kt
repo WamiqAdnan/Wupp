@@ -235,7 +235,7 @@ data class WaColors(
 val WaLightColors = WaColors(
     themeMode = WuppThemeMode.LIGHT,
     isDark = false,
-    chatCanvas = Color(0xFFEFEAE2),
+    chatCanvas = Color(0xFFEEE9E1),
     appSurface = Color(0xFFFFFFFF),
     elevatedBar = Color(0xFFF1F3F5),
     outgoingBubble = Color(0xFFDCF5D4),

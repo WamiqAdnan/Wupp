@@ -285,7 +285,7 @@ fun VoiceTranscriptSetupDialog(
                                 shape = RoundedCornerShape(50),
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = colors.accentGreen,
-                                    contentColor = if (colors.isDark) Color(0xFF0B141A) else Color.White
+                                    contentColor = if (colors.isDark) Color(0xFF0C1317) else Color.White
                                 )
                             ) {
                                 Text(
@@ -314,7 +314,7 @@ fun VoiceTranscriptSetupDialog(
                                     shape = RoundedCornerShape(50),
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = colors.accentGreen,
-                                        contentColor = if (colors.isDark) Color(0xFF0B141A) else Color.White
+                                        contentColor = if (colors.isDark) Color(0xFF0C1317) else Color.White
                                     )
                                 ) {
                                     Text(
@@ -357,7 +357,7 @@ fun VoiceTranscriptSetupDialog(
                                     shape = RoundedCornerShape(50),
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = colors.accentGreen,
-                                        contentColor = if (colors.isDark) Color(0xFF0B141A) else Color.White
+                                        contentColor = if (colors.isDark) Color(0xFF0C1317) else Color.White
                                     )
                                 ) {
                                     Text(

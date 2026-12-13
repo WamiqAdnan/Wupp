@@ -49,7 +49,7 @@ internal fun StatusViewersPill(count: Int, onClick: () -> Unit, modifier: Modifi
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         modifier = modifier
             .clip(RoundedCornerShape(22.dp))
-            .background(Color(0xFF202C33).copy(alpha = 0.92f))
+            .background(Color(0xFF202B32).copy(alpha = 0.92f))
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 9.dp)
     ) {

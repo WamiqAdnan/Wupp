@@ -267,7 +267,7 @@ fun PhotoCropDialog(
                             if (out != null) onDone(out) else onCancel()
                         }
                     },
-                    background = Color(0xFF25D366).copy(alpha = 0.9f)
+                    background = Color(0xFF2BC46D).copy(alpha = 0.9f)
                 ) {
                     if (saving) {
                         CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))

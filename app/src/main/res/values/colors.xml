@@ -13,7 +13,7 @@
     <color name="wa_text_primary">#E8ECEE</color>
     <color name="wa_text_secondary">#8A979F</color>
     <color name="wa_deleted_red">#F15C6D</color>
-    <color name="wa_light_bg">#EFEAE2</color>
+    <color name="wa_light_bg">#EEE9E1</color>
     <color name="wa_light_surface">#FFFFFF</color>
     <color name="wa_light_bubble_out">#DCF5D4</color>
     <color name="wa_light_brand">#0A7D68</color>

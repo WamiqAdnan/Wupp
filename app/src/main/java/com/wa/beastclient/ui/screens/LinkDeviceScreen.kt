@@ -376,14 +376,14 @@ fun LinkDeviceScreen(
                                     )
                                     Text(
                                         text = appString(R.string.link_device_qr_code_expired),
-                                        color = Color(0xFF111B21),
+                                        color = Color(0xFF121A1F),
                                         fontSize = WuppTextSize.Body,
                                         fontWeight = FontWeight.SemiBold,
                                         textAlign = TextAlign.Center
                                     )
                                     Text(
                                         text = appString(R.string.link_device_tap_reload_qr_below_to_generate),
-                                        color = Color(0xFF54656F),
+                                        color = Color(0xFF56656D),
                                         fontSize = WuppTextSize.Label,
                                         textAlign = TextAlign.Center,
                                         lineHeight = 16.sp
@@ -407,14 +407,14 @@ fun LinkDeviceScreen(
                                         } else {
                                             appString(R.string.link_device_couldn_t_load_qr_code)
                                         },
-                                        color = Color(0xFF111B21),
+                                        color = Color(0xFF121A1F),
                                         fontSize = WuppTextSize.Body,
                                         fontWeight = FontWeight.SemiBold,
                                         textAlign = TextAlign.Center
                                     )
                                     Text(
                                         text = bridgeStatus.lastError,
-                                        color = Color(0xFF54656F),
+                                        color = Color(0xFF56656D),
                                         fontSize = WuppTextSize.Label,
                                         textAlign = TextAlign.Center,
                                         lineHeight = 16.sp

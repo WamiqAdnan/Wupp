@@ -437,7 +437,7 @@ object AppShortcutManager {
 
     private fun createMonogramBitmap(name: String, seed: String): Bitmap {
         val palette = intArrayOf(
-            0xFF00A884.toInt(),
+            0xFF22A464.toInt(),
             0xFF1E88E5.toInt(),
             0xFF5E35B1.toInt(),
             0xFF00897B.toInt(),

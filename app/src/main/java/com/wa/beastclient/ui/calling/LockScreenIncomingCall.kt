@@ -88,7 +88,7 @@ internal fun resolveCallSlide(offsetFraction: Float): CallSlideResult = when {
     else -> CallSlideResult.NONE
 }
 
-private val CallScreenBase = Color(0xFF0B141A)
+private val CallScreenBase = Color(0xFF0C1317)
 private val CallSecondaryText = Color(0xFFAEBAC1)
 private val CallControlSurface = Color(0xFF1F2C33)
 private val AcceptGreen = Color(0xFF1DAA61)

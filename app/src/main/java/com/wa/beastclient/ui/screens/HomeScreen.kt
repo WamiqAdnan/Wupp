@@ -3937,7 +3937,7 @@ internal fun ContactAvatar(
 }
 
 private val DEFAULT_AVATAR_BG_DARK = Color(0xFF3B4A54)
-private val DEFAULT_AVATAR_FG_DARK = Color(0xFF8696A0)
+private val DEFAULT_AVATAR_FG_DARK = Color(0xFF8A979F)
 private val DEFAULT_AVATAR_BG_LIGHT = Color(0xFFDFE5E7)
 private val DEFAULT_AVATAR_FG_LIGHT = Color(0xFFFFFFFF)
 
