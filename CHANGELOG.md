@@ -5,8 +5,8 @@
 ### ⚡ Improvements
 - Fewer database writes for each new message, so busy chats use less battery.
 - Animations now share one set of timings, so they feel the same across the app.
-- Opening a chat starts loading the instant your finger touches the row, and gently dims the list behind it as it slides in.
-- Tapping Back now closes screens a little faster than opening them so getting back to your chat list feels snappier.
+- Chats start loading the moment you touch them, and the list dims as the chat slides in.
+- Back closes screens a bit faster, so returning to your chats feels snappier.
 - App shortcut icons now use Wupp's own green.
 - Text and corner sizes now follow one shared scale, so screens look more even.
 
