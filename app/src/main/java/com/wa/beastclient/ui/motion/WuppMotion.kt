@@ -109,6 +109,9 @@ object WuppMotion {
     /** One sway of an idle hint that loops, like the call slider nudging side to side. */
     const val HINT_LOOP_MS = 1400
 
+    /** One breath of a pulsing ring, like the glow around a ringing call. */
+    const val PULSE_LOOP_MS = 1200
+
     // ---- Ready-made specs ----
 
     /** Something arriving, over [durationMs] (a token above). */

@@ -23,12 +23,10 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -159,6 +157,7 @@ import com.wa.beastclient.ui.theme.WuppTextSize
 import com.wa.beastclient.ui.theme.WuppRadius
 import androidx.compose.ui.res.stringResource
 import com.wa.beastclient.R
+import com.wa.beastclient.ui.motion.WuppMotion
 
 /**
  * Full-screen native Voice & Video call interface backed by `whatsapp-rust` VoIP pipelines.
@@ -576,7 +575,7 @@ private fun CallScreenContent(
             val pipScope = rememberCoroutineScope()
             val pipDragScale by animateFloatAsState(
                 targetValue = if (isDraggingPip) 1.04f else 1f,
-                animationSpec = spring(stiffness = Spring.StiffnessMedium),
+                animationSpec = WuppMotion.springGesture(),
                 label = "pip_drag_scale"
             )
 
@@ -605,10 +604,7 @@ private fun CallScreenContent(
                     pipOffsetY.snapTo(targetY)
                     hasInitializedPipPos = true
                 } else {
-                    val snapSpec = spring<Float>(
-                        dampingRatio = 0.82f,
-                        stiffness = Spring.StiffnessMediumLow
-                    )
+                    val snapSpec = WuppMotion.springGesture<Float>()
                     launch { pipOffsetX.animateTo(targetX, snapSpec) }
                     launch { pipOffsetY.animateTo(targetY, snapSpec) }
                 }
@@ -643,10 +639,7 @@ private fun CallScreenContent(
                         marginBottomPx = latestMarginBottomPx
                     )
                     pipScope.launch {
-                        val snapSpec = spring<Float>(
-                            dampingRatio = 0.82f,
-                            stiffness = Spring.StiffnessMediumLow
-                        )
+                        val snapSpec = WuppMotion.springGesture<Float>()
                         launch { pipOffsetX.animateTo(targetX, snapSpec) }
                         launch { pipOffsetY.animateTo(targetY, snapSpec) }
                     }
@@ -1272,8 +1265,8 @@ private fun CallScreenContent(
                                 }
                                 AnimatedVisibility(
                                     visible = showAudioEmojiControls && activePlayingEmoji != null && !showAudioEmojiTray,
-                                    enter = fadeIn(tween(160)),
-                                    exit = fadeOut(tween(140))
+                                    enter = fadeIn(WuppMotion.fade(WuppMotion.MEDIUM_SHORT_MS)),
+                                    exit = fadeOut(WuppMotion.fade(WuppMotion.exitMs(WuppMotion.MEDIUM_SHORT_MS)))
                                 ) {
                                     activePlayingEmoji?.let { playing ->
                                         Row(
@@ -1304,8 +1297,8 @@ private fun CallScreenContent(
 
                                 AnimatedVisibility(
                                     visible = showAudioEmojiControls && showAudioEmojiTray,
-                                    enter = fadeIn(tween(180)),
-                                    exit = fadeOut(tween(140))
+                                    enter = fadeIn(WuppMotion.fade(WuppMotion.MEDIUM_MS)),
+                                    exit = fadeOut(WuppMotion.fade(WuppMotion.exitMs(WuppMotion.MEDIUM_MS)))
                                 ) {
                                     CallAudioEmojiTray(
                                         emojis = CALL_AUDIO_EMOJIS,
@@ -1551,7 +1544,7 @@ private fun VoiceCallBackdropContent(
         initialValue = 1.0f,
         targetValue = 1.24f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1200),
+            animation = tween(durationMillis = WuppMotion.PULSE_LOOP_MS),
             repeatMode = RepeatMode.Reverse
         ),
         label = "auraScale"
@@ -1679,10 +1672,7 @@ private fun CallAudioEmojiTray(
             val isPlaying = item.id == activeEmojiId
             val tileScale by animateFloatAsState(
                 targetValue = if (isPlaying) 1.08f else 1f,
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioMediumBouncy,
-                    stiffness = Spring.StiffnessMedium
-                ),
+                animationSpec = WuppMotion.springPop(),
                 label = "emoji_tile_scale_${item.id}"
             )
             Box(
