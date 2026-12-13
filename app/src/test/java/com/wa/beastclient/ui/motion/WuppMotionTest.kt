@@ -59,6 +59,9 @@ class WuppMotionTest {
     fun exitsAreFasterThanEnters() {
         assertEquals(150, WuppMotion.exitMs(WuppMotion.MEDIUM_MS))
         assertTrue(WuppMotion.exitMs(WuppMotion.LONG_MS) < WuppMotion.LONG_MS)
+        assertEquals(210, WuppMotion.SCREEN_POP_MS)
+        assertEquals(WuppMotion.exitMs(WuppMotion.SCREEN_MS), WuppMotion.SCREEN_POP_MS)
+        assertTrue(WuppMotion.SCREEN_POP_MS < WuppMotion.SCREEN_MS)
     }
 
     @Test

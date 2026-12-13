@@ -31,7 +31,7 @@ fun Modifier.navUnderneathDim(
                 EnterExitState.Visible isTransitioningTo EnterExitState.PostExit ->
                     WuppMotion.orNone(WuppMotion.screenSpec(), reducedMotion)
                 else ->
-                    WuppMotion.orNone(WuppMotion.gestureScreenSpec(), reducedMotion)
+                    WuppMotion.orNone(WuppMotion.gesturePopSpec(), reducedMotion)
             }
         },
         label = "nav_underneath_dim"

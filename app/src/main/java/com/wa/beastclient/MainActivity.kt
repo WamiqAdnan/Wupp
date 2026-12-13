@@ -660,12 +660,23 @@ open class MainActivity : FragmentActivity() {
                                     }
                                 }
                                 entry<WuppRoute.ContactInfo> { route ->
-                                    ContactInfoScreen(
-                                        chatJid = route.chatJid,
-                                        viewModel = vm,
-                                        onBack = { WuppBackStackOps.popBack(backStack) },
-                                        onOpenChat = { jid -> WuppBackStackOps.pushChat(backStack, jid) }
-                                    )
+                                    val contactInfoTransition = androidx.navigation3.ui.LocalNavAnimatedContentScope.current.transition
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .navLeadingEdgeDivider(
+                                                isTransitioning = { !contactInfoTransition.isSettledOnScreen() },
+                                                isRtl = isRtlLayout,
+                                                reducedMotion = reducedMotionNav
+                                            )
+                                    ) {
+                                        ContactInfoScreen(
+                                            chatJid = route.chatJid,
+                                            viewModel = vm,
+                                            onBack = { WuppBackStackOps.popBack(backStack) },
+                                            onOpenChat = { jid -> WuppBackStackOps.pushChat(backStack, jid) }
+                                        )
+                                    }
                                 }
                             }
                         )

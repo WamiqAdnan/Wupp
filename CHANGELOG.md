@@ -6,6 +6,7 @@
 - Fewer database writes for each new message, so busy chats use less battery.
 - Animations now share one set of timings, so they feel the same across the app.
 - Opening a chat starts loading the instant your finger touches the row, and gently dims the list behind it as it slides in.
+- Tapping Back now closes screens a little faster than opening them so getting back to your chat list feels snappier.
 
 ## [1.1.4-pre.2] - 2026-12-13
 

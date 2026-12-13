@@ -121,17 +121,17 @@ internal fun MessageInfoPage(
         LaunchedEffect(Unit) { slide.animateTo(0f, WuppMotion.screenSpec()) }
         val close: () -> Unit = {
             scope.launch {
-                slide.animateTo(1f, WuppMotion.screenSpec())
+                slide.animateTo(1f, WuppMotion.screenPopSpec())
                 onDismiss()
             }
         }
         PredictiveBackHandler { progress ->
             try {
                 progress.collect { event -> slide.snapTo(event.progress) }
-                slide.animateTo(1f, WuppMotion.screenSpec())
+                slide.animateTo(1f, WuppMotion.screenPopSpec())
                 onDismiss()
             } catch (e: CancellationException) {
-                scope.launch { slide.animateTo(0f, WuppMotion.screenSpec()) }
+                scope.launch { slide.animateTo(0f, WuppMotion.springGesture()) }
                 throw e
             }
         }

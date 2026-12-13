@@ -161,10 +161,16 @@ object WuppMotion {
     /** Reduced motion: a short cross-fade instead of sliding. */
     const val REDUCED_FADE_MS = MEDIUM_SHORT_MS
 
+    /** Back-button pop duration: reverse of N1 at screen * exitFactor (Part C3 N2). */
+    val SCREEN_POP_MS: Int = exitMs(SCREEN_MS)
+
     fun <T> screenSpec(): FiniteAnimationSpec<T> = tween(SCREEN_MS, easing = ScreenEasing)
 
-    /** Linear screen-duration spec so predictive-back dim tracks the finger 1:1. */
-    fun <T> gestureScreenSpec(): FiniteAnimationSpec<T> = tween(SCREEN_MS, easing = GestureEasing)
+    /** Faster screen exit spec for back-button navigation (Part C3 N2). */
+    fun <T> screenPopSpec(): FiniteAnimationSpec<T> = tween(SCREEN_POP_MS, easing = ScreenEasing)
+
+    /** Linear pop-duration spec so the underneath dim clears in sync with N2 pop and predictive back. */
+    fun <T> gesturePopSpec(): FiniteAnimationSpec<T> = tween(SCREEN_POP_MS, easing = GestureEasing)
 
     /** Target scrim alpha for a base screen underneath a pushed route (0 when visible or reduced motion). */
     fun underneathDimAlpha(state: EnterExitState, reducedMotion: Boolean): Float =
@@ -175,6 +181,8 @@ object WuppMotion {
         if (isTransitioning && !reducedMotion) EDGE_DIVIDER_ALPHA else 0f
 
     private val screenOffsetSpec: FiniteAnimationSpec<IntOffset> = tween(SCREEN_MS, easing = ScreenEasing)
+
+    private val popOffsetSpec: FiniteAnimationSpec<IntOffset> = tween(SCREEN_POP_MS, easing = ScreenEasing)
 
     /**
      * Where the new screen starts when opening it: off the trailing edge
@@ -203,24 +211,24 @@ object WuppMotion {
      */
     val GestureEasing = LinearEasing
 
-    private val gestureOffsetSpec: FiniteAnimationSpec<IntOffset> = tween(SCREEN_MS, easing = GestureEasing)
+    private val gestureOffsetSpec: FiniteAnimationSpec<IntOffset> = tween(SCREEN_POP_MS, easing = GestureEasing)
 
     /** Going back with the back gesture: [pop], but following the finger evenly. */
     fun predictivePop(isRtl: Boolean, reducedMotion: Boolean): ContentTransform =
         if (reducedMotion) {
-            fadeIn(tween(REDUCED_FADE_MS, easing = GestureEasing)) togetherWith
-                fadeOut(tween(REDUCED_FADE_MS, easing = GestureEasing))
+            fadeIn(tween(exitMs(REDUCED_FADE_MS), easing = GestureEasing)) togetherWith
+                fadeOut(tween(exitMs(REDUCED_FADE_MS), easing = GestureEasing))
         } else {
             slideInHorizontally(gestureOffsetSpec) { w -> pushExitOffset(w, isRtl) } togetherWith
                 slideOutHorizontally(gestureOffsetSpec) { w -> pushEnterOffset(w, isRtl) }
         }
 
-    /** Going back (back button, or a tap on the back arrow): the reverse of [push]. */
+    /** Going back (back button, or a tap on the back arrow): reverse of [push] at screen * exitFactor (N2). */
     fun pop(isRtl: Boolean, reducedMotion: Boolean): ContentTransform =
         if (reducedMotion) {
-            fadeIn(tween(REDUCED_FADE_MS)) togetherWith fadeOut(tween(REDUCED_FADE_MS))
+            fadeIn(tween(exitMs(REDUCED_FADE_MS))) togetherWith fadeOut(tween(exitMs(REDUCED_FADE_MS)))
         } else {
-            slideInHorizontally(screenOffsetSpec) { w -> pushExitOffset(w, isRtl) } togetherWith
-                slideOutHorizontally(screenOffsetSpec) { w -> pushEnterOffset(w, isRtl) }
+            slideInHorizontally(popOffsetSpec) { w -> pushExitOffset(w, isRtl) } togetherWith
+                slideOutHorizontally(popOffsetSpec) { w -> pushEnterOffset(w, isRtl) }
         }
 }
