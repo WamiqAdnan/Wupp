@@ -77,9 +77,28 @@ internal const val SAFE_MESSAGE_COLUMNS: String =
 
 @Dao
 interface WaDao {
-    /** Every message that has a downloaded file on this phone (#464). */
-    @Query("SELECT id, chat_jid, local_media_path, is_view_once, is_deleted_by_sender FROM messages WHERE local_media_path IS NOT NULL AND local_media_path != ''")
-    suspend fun getMessageMediaRefs(): List<MessageMediaRef>
+    /** Paged reader for downloaded media refs so storage cleanup never loads an unbounded cursor (Part A3.3). */
+    @Query(
+        "SELECT id, chat_jid, local_media_path, is_view_once, is_deleted_by_sender " +
+            "FROM messages WHERE local_media_path IS NOT NULL AND local_media_path != '' " +
+            "ORDER BY id ASC LIMIT :limit OFFSET :offset"
+    )
+    suspend fun getMessageMediaRefsPage(limit: Int = 500, offset: Int = 0): List<MessageMediaRef>
+
+    /** Every message that has a downloaded file on this phone (#464), read in 500-row pages. */
+    suspend fun getMessageMediaRefs(): List<MessageMediaRef> {
+        val all = ArrayList<MessageMediaRef>()
+        var offset = 0
+        val pageSize = 500
+        while (true) {
+            val page = getMessageMediaRefsPage(limit = pageSize, offset = offset)
+            if (page.isEmpty()) break
+            all.addAll(page)
+            if (page.size < pageSize) break
+            offset += page.size
+        }
+        return all
+    }
 
     /** Forgets the downloaded file of these messages; they show "tap to download" again (#464). */
     @Query("UPDATE messages SET local_media_path = NULL WHERE id IN (:ids)")
@@ -301,11 +320,11 @@ interface WaDao {
     @Query("UPDATE messages SET is_edited = 0, edited_at = 0 WHERE id = :messageId")
     suspend fun clearEditedFlagForMessage(messageId: String)
 
-    @Query("SELECT $SAFE_MESSAGE_COLUMNS FROM messages WHERE is_deleted_by_sender = 1")
-    suspend fun getAllDeletedMessagesOnce(): List<MessageEntity>
+    @Query("SELECT $SAFE_MESSAGE_COLUMNS FROM messages WHERE is_deleted_by_sender = 1 ORDER BY timestamp DESC, id DESC LIMIT :limit")
+    suspend fun getAllDeletedMessagesOnce(limit: Int = 2000): List<MessageEntity>
 
-    @Query("SELECT $SAFE_MESSAGE_COLUMNS FROM messages WHERE is_deleted_by_sender = 1 AND chat_jid = :chatJid")
-    suspend fun getDeletedMessagesForChatOnce(chatJid: String): List<MessageEntity>
+    @Query("SELECT $SAFE_MESSAGE_COLUMNS FROM messages WHERE is_deleted_by_sender = 1 AND chat_jid = :chatJid ORDER BY timestamp DESC, id DESC LIMIT :limit")
+    suspend fun getDeletedMessagesForChatOnce(chatJid: String, limit: Int = 2000): List<MessageEntity>
 
     @Query("DELETE FROM messages WHERE is_deleted_by_sender = 1")
     suspend fun deleteAllSenderDeletedMessages()
@@ -369,9 +388,10 @@ interface WaDao {
     // "Clear history when I close Wupp" (#272): only entries logged at or before the cutoff.
     @Query(
         "SELECT id FROM messages WHERE is_deleted_by_sender = 1 " +
-            "AND (CASE WHEN deleted_at > 0 THEN deleted_at ELSE timestamp END) <= :cutoffMs"
+            "AND (CASE WHEN deleted_at > 0 THEN deleted_at ELSE timestamp END) <= :cutoffMs " +
+            "LIMIT :limit"
     )
-    suspend fun getSenderDeletedMessageIdsBefore(cutoffMs: Long): List<String>
+    suspend fun getSenderDeletedMessageIdsBefore(cutoffMs: Long, limit: Int = 500): List<String>
 
     @Query(
         "DELETE FROM message_edits WHERE message_id IN (SELECT id FROM messages WHERE is_edited = 1 " +
@@ -687,8 +707,8 @@ interface WaDao {
     @Query("SELECT $SAFE_MESSAGE_COLUMNS FROM messages WHERE chat_jid = :chatJid ORDER BY timestamp DESC, id DESC LIMIT 1")
     suspend fun getLatestMessageForChat(chatJid: String): MessageEntity?
 
-    @Query("SELECT $SAFE_MESSAGE_COLUMNS FROM messages WHERE chat_jid = :chatJid ORDER BY timestamp DESC, id DESC")
-    suspend fun getMessagesForChat(chatJid: String): List<MessageEntity>
+    @Query("SELECT $SAFE_MESSAGE_COLUMNS FROM messages WHERE chat_jid = :chatJid ORDER BY timestamp DESC, id DESC LIMIT :limit")
+    suspend fun getMessagesForChat(chatJid: String, limit: Int = 500): List<MessageEntity>
 
     /** Paged ascending reader for chat export so large chats never load all rows into RAM (#645). */
     @Query("SELECT $SAFE_MESSAGE_COLUMNS FROM messages WHERE chat_jid = :chatJid ORDER BY timestamp ASC, id ASC LIMIT :limit OFFSET :offset")
@@ -754,9 +774,10 @@ interface WaDao {
         WHERE is_ephemeral = 1
           AND ephemeral_duration > 0
           AND (CASE WHEN ephemeral_start > 0 THEN ephemeral_start ELSE timestamp END) + (CAST(ephemeral_duration AS INTEGER) * 1000) <= :nowMs
+        LIMIT :limit
         """
     )
-    suspend fun getExpiredEphemeralMessageIds(nowMs: Long): List<String>
+    suspend fun getExpiredEphemeralMessageIds(nowMs: Long, limit: Int = 500): List<String>
 
     @Query(
         """
@@ -813,9 +834,10 @@ interface WaDao {
           AND local_media_path IS NOT NULL
           AND local_media_path != ''
         ORDER BY timestamp ASC, id ASC
+        LIMIT :limit
         """
     )
-    fun observeChatGalleryMedia(chatJid: String): Flow<List<MessageEntity>>
+    fun observeChatGalleryMedia(chatJid: String, limit: Int = 500): Flow<List<MessageEntity>>
 
     @Query(
         """
@@ -875,8 +897,8 @@ interface WaDao {
     @Query("SELECT substr(body, :startPos, :length) FROM messages WHERE id = :messageId LIMIT 1")
     suspend fun getMessageBodyChunk(messageId: String, startPos: Int, length: Int): String?
 
-    @Query("SELECT DISTINCT sender_jid FROM messages WHERE chat_jid = :chatJid AND sender_jid != ''")
-    suspend fun getDistinctSenders(chatJid: String): List<String>
+    @Query("SELECT DISTINCT sender_jid FROM messages WHERE chat_jid = :chatJid AND sender_jid != '' LIMIT :limit")
+    suspend fun getDistinctSenders(chatJid: String, limit: Int = 1024): List<String>
 
     @Query("SELECT COUNT(*) FROM messages WHERE chat_jid = :chatJid")
     suspend fun countMessagesInChat(chatJid: String): Int
@@ -980,15 +1002,16 @@ interface WaDao {
 
     @Query(
         """
-        SELECT * FROM messages
+        SELECT $SAFE_MESSAGE_COLUMNS FROM messages
         WHERE msg_type = 'STICKER'
           AND local_media_path IS NOT NULL
           AND local_media_path != ''
         GROUP BY COALESCE(NULLIF(media_sha256, ''), local_media_path)
         ORDER BY timestamp DESC
+        LIMIT :limit
         """
     )
-    fun observeAllLocalStickers(): Flow<List<MessageEntity>>
+    fun observeAllLocalStickers(limit: Int = 300): Flow<List<MessageEntity>>
 
     @Query("UPDATE messages SET delivery_status = 'READ' WHERE chat_jid = :chatJid AND is_from_me = 0 AND delivery_status != 'PLAYED'")
     suspend fun markIncomingLocallyRead(chatJid: String)
@@ -1350,8 +1373,8 @@ interface WaDao {
     )
     suspend fun searchInChat(chatJid: String, query: String): List<MessageEntity>
 
-    @Query("SELECT $SAFE_MESSAGE_COLUMNS FROM messages WHERE is_view_once = 1 ORDER BY timestamp DESC")
-    fun observeViewOnceVault(): Flow<List<MessageEntity>>
+    @Query("SELECT $SAFE_MESSAGE_COLUMNS FROM messages WHERE is_view_once = 1 ORDER BY timestamp DESC LIMIT :limit")
+    fun observeViewOnceVault(limit: Int = 300): Flow<List<MessageEntity>>
 
     @Query("SELECT $SAFE_MESSAGE_COLUMNS FROM messages WHERE is_deleted_by_sender = 1 ORDER BY CASE WHEN deleted_at > 0 THEN deleted_at ELSE timestamp END DESC LIMIT 300")
     fun observeDeletedMessages(): Flow<List<MessageEntity>>
@@ -2152,7 +2175,7 @@ interface WaDao {
     /** Messages people sent you through their broadcast list that were saved under the hidden list chat. */
     @Query(
         """
-        SELECT * FROM messages
+        SELECT $SAFE_MESSAGE_COLUMNS FROM messages
         WHERE chat_jid LIKE '%@broadcast'
           AND chat_jid != 'status@broadcast'
           AND is_from_me = 0
@@ -2160,9 +2183,10 @@ interface WaDao {
           AND sender_jid NOT LIKE '%@broadcast'
           AND sender_jid NOT LIKE '%@g.us'
         ORDER BY timestamp ASC
+        LIMIT :limit
         """
     )
-    suspend fun getStrandedBroadcastListMessages(): List<MessageEntity>
+    suspend fun getStrandedBroadcastListMessages(limit: Int = 200): List<MessageEntity>
 
     /**
      * Moves broadcast list messages saved under the hidden list chat into the sender's own chat,
@@ -2170,18 +2194,24 @@ interface WaDao {
      */
     @Transaction
     suspend fun moveBroadcastListMessagesToSenders(): Int {
-        val stranded = getStrandedBroadcastListMessages()
-        for (message in stranded) {
-            val moved = message.copy(chatJid = message.senderJid, isBroadcast = true)
-            upsertMessage(moved)
-            upsertIncomingMessageAndRefreshChat(
-                message = moved,
-                chatNameHint = moved.senderName,
-                isGroup = false,
-                incrementUnread = false
-            )
+        var totalMoved = 0
+        while (true) {
+            val stranded = getStrandedBroadcastListMessages(limit = 200)
+            if (stranded.isEmpty()) break
+            for (message in stranded) {
+                val moved = message.copy(chatJid = message.senderJid, isBroadcast = true)
+                upsertMessage(moved)
+                upsertIncomingMessageAndRefreshChat(
+                    message = moved,
+                    chatNameHint = moved.senderName,
+                    isGroup = false,
+                    incrementUnread = false
+                )
+            }
+            totalMoved += stranded.size
+            if (stranded.size < 200) break
         }
-        return stranded.size
+        return totalMoved
     }
 
     @Transaction
@@ -2248,14 +2278,18 @@ interface WaDao {
         return if (countMediaPathReferences(mediaPath) == 0) mediaPath else null
     }
 
-    @Query("SELECT id FROM messages WHERE body LIKE 'Decryption retry cap (%'")
-    suspend fun getLegacyDecryptStubMessageIds(): List<String>
+    @Query("SELECT id FROM messages WHERE body LIKE 'Decryption retry cap (%' LIMIT :limit")
+    suspend fun getLegacyDecryptStubMessageIds(limit: Int = 500): List<String>
 
     @Transaction
     suspend fun purgeLegacyDecryptStubMessages() {
-        val ids = getLegacyDecryptStubMessageIds()
-        for (id in ids) {
-            deleteMessagePermanentlyFromDb(id)
+        while (true) {
+            val ids = getLegacyDecryptStubMessageIds(limit = 500)
+            if (ids.isEmpty()) break
+            for (id in ids) {
+                deleteMessagePermanentlyFromDb(id)
+            }
+            if (ids.size < 500) break
         }
     }
 

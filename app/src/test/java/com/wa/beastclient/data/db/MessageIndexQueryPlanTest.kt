@@ -198,8 +198,8 @@ class MessageIndexQueryPlanTest {
             assertUsesCompositeIndexWithNoTempBTree(
                 sqldb,
                 "observeChatGalleryMedia",
-                "SELECT $SAFE_MESSAGE_COLUMNS FROM messages WHERE chat_jid = ? AND is_view_once = 0 AND (msg_type = 'IMAGE' OR msg_type = 'VIDEO') AND local_media_path IS NOT NULL AND local_media_path != '' ORDER BY timestamp ASC, id ASC",
-                arrayOf(chatA)
+                "SELECT $SAFE_MESSAGE_COLUMNS FROM messages WHERE chat_jid = ? AND is_view_once = 0 AND (msg_type = 'IMAGE' OR msg_type = 'VIDEO') AND local_media_path IS NOT NULL AND local_media_path != '' ORDER BY timestamp ASC, id ASC LIMIT ?",
+                arrayOf(chatA, 500)
             )
             assertUsesCompositeIndexWithNoTempBTree(
                 sqldb,

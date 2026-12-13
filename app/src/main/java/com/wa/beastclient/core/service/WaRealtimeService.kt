@@ -631,9 +631,13 @@ class WaRealtimeService : Service() {
         if (cachedExpiry != null && nowMs < cachedExpiry) {
             return
         }
-        val expiredIds = dao.getExpiredEphemeralMessageIds(nowMs)
-        for (id in expiredIds) {
-            deleteMessagePermanentlyInternal(applicationContext, dao, id)
+        while (true) {
+            val expiredIds = dao.getExpiredEphemeralMessageIds(nowMs, limit = 500)
+            if (expiredIds.isEmpty()) break
+            for (id in expiredIds) {
+                deleteMessagePermanentlyInternal(applicationContext, dao, id)
+            }
+            if (expiredIds.size < 500) break
         }
         nextEphemeralExpiryMs = dao.getNextEphemeralExpiryMs() ?: Long.MAX_VALUE
     }
@@ -8139,9 +8143,14 @@ class WaRealtimeService : Service() {
             companionScope.launch {
                 val appCtx = context.applicationContext
                 val dao = WaUiDatabase.getInstance(appCtx).waDao()
-                val expiredIds = dao.getExpiredEphemeralMessageIds(System.currentTimeMillis())
-                for (id in expiredIds) {
-                    deleteMessagePermanentlyInternal(appCtx, dao, id)
+                val nowMs = System.currentTimeMillis()
+                while (true) {
+                    val expiredIds = dao.getExpiredEphemeralMessageIds(nowMs, limit = 500)
+                    if (expiredIds.isEmpty()) break
+                    for (id in expiredIds) {
+                        deleteMessagePermanentlyInternal(appCtx, dao, id)
+                    }
+                    if (expiredIds.size < 500) break
                 }
             }
         }
@@ -8157,15 +8166,25 @@ class WaRealtimeService : Service() {
             val appCtx = context.applicationContext
             val dao = WaUiDatabase.getInstance(appCtx).waDao()
             var removed = 0
-            dao.getSenderDeletedMessageIdsBefore(cutoffMs).forEach { id ->
-                deleteMessagePermanentlyInternal(appCtx, dao, id)
-                removed++
+            while (true) {
+                val deletedIds = dao.getSenderDeletedMessageIdsBefore(cutoffMs, limit = 500)
+                if (deletedIds.isEmpty()) break
+                deletedIds.forEach { id ->
+                    deleteMessagePermanentlyInternal(appCtx, dao, id)
+                    removed++
+                }
+                if (deletedIds.size < 500) break
             }
             dao.deleteMessageEditsBefore(cutoffMs)
             removed += dao.clearEditedFlagsBefore(cutoffMs)
-            dao.getExpiredEphemeralMessageIds(cutoffMs).forEach { id ->
-                deleteMessagePermanentlyInternal(appCtx, dao, id)
-                removed++
+            while (true) {
+                val expiredIds = dao.getExpiredEphemeralMessageIds(cutoffMs, limit = 500)
+                if (expiredIds.isEmpty()) break
+                expiredIds.forEach { id ->
+                    deleteMessagePermanentlyInternal(appCtx, dao, id)
+                    removed++
+                }
+                if (expiredIds.size < 500) break
             }
             dao.refreshChatHistoryFlags()
             removed
