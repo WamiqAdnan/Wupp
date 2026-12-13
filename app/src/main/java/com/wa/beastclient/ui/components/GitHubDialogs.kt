@@ -83,6 +83,7 @@ import com.wa.beastclient.core.update.WuppUpdater
 import com.wa.beastclient.ui.theme.LocalWaColors
 import java.io.File
 import java.net.URLEncoder
+import com.wa.beastclient.ui.theme.WuppFixedColors
 import com.wa.beastclient.ui.theme.WuppTextSize
 import com.wa.beastclient.ui.theme.WuppRadius
 import androidx.compose.ui.res.stringResource
@@ -319,7 +320,7 @@ fun GitHubFeedbackDialog(
                 },
                 colors = ButtonDefaults.buttonColors(
                     containerColor = colors.accentGreen,
-                    contentColor = Color(0xFF0C1317)
+                    contentColor = WuppFixedColors.OnAccent
                 )
             ) {
                 Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -654,7 +655,7 @@ fun AppUpdateDialog(
                             shape = RoundedCornerShape(WuppRadius.Sheet),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = colors.accentGreen,
-                                contentColor = Color(0xFF0C1317)
+                                contentColor = WuppFixedColors.OnAccent
                             ),
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -690,7 +691,7 @@ fun AppUpdateDialog(
                             shape = RoundedCornerShape(WuppRadius.Sheet),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = colors.accentGreen,
-                                contentColor = Color(0xFF0C1317)
+                                contentColor = WuppFixedColors.OnAccent
                             ),
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -710,7 +711,7 @@ fun AppUpdateDialog(
                         shape = RoundedCornerShape(WuppRadius.Sheet),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = colors.accentGreen,
-                            contentColor = Color(0xFF0C1317)
+                            contentColor = WuppFixedColors.OnAccent
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -757,7 +758,7 @@ fun AppUpdateDialog(
                         shape = RoundedCornerShape(WuppRadius.Sheet),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = colors.accentGreen,
-                            contentColor = Color(0xFF0C1317)
+                            contentColor = WuppFixedColors.OnAccent
                         ),
                         modifier = Modifier
                             .fillMaxWidth()

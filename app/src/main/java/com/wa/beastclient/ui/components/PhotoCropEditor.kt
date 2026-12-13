@@ -58,6 +58,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.wa.beastclient.R
 import com.wa.beastclient.core.i18n.appString
 import com.wa.beastclient.ui.icons.Icon
+import com.wa.beastclient.ui.theme.WuppFixedColors
 import com.wa.beastclient.ui.theme.WuppTextSize
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -267,7 +268,7 @@ fun PhotoCropDialog(
                             if (out != null) onDone(out) else onCancel()
                         }
                     },
-                    background = Color(0xFF2BC46D).copy(alpha = 0.9f)
+                    background = WuppFixedColors.Accent.copy(alpha = 0.9f)
                 ) {
                     if (saving) {
                         CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))

@@ -1,5 +1,6 @@
 package com.wa.beastclient.ui.theme
 
+import androidx.compose.ui.graphics.Color
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
@@ -67,5 +68,44 @@ class WuppThemeContrastTest {
                 ratio >= 4.5
             )
         }
+    }
+
+    private fun channel(v: Float): Double =
+        if (v <= 0.03928f) v / 12.92 else ((v + 0.055) / 1.055).pow(2.4)
+
+    private fun luminanceOf(c: Color): Double =
+        0.2126 * channel(c.red) + 0.7152 * channel(c.green) + 0.0722 * channel(c.blue)
+
+    /** [fg] painted over [bg], for see-through chip and bubble colors. */
+    private fun Color.over(bg: Color): Color = Color(
+        red = red * alpha + bg.red * (1 - alpha),
+        green = green * alpha + bg.green * (1 - alpha),
+        blue = blue * alpha + bg.blue * (1 - alpha)
+    )
+
+    /**
+     * Part B1.2: text on bubbles, screens and chips reaches 4.5:1 (WCAG AA) in every built-in theme
+     * with its own accent. Custom accents and pure black aren't covered yet.
+     */
+    @Test
+    fun textOnBubblesScreensAndChipsMeetsWcagAaInEveryTheme() {
+        val problems = mutableListOf<String>()
+        for (mode in WuppThemeMode.entries) {
+            val c = colorsForTheme(mode)
+            val pairs = listOf(
+                "textPrimary on incomingBubble" to (c.textPrimary to c.incomingBubble),
+                "textPrimary on outgoingBubble" to (c.textPrimary to c.outgoingBubble),
+                "textPrimary on appSurface" to (c.textPrimary to c.appSurface),
+                "textSecondary on appSurface" to (c.textSecondary to c.appSurface),
+                "textPrimary on pillInactiveBg" to (c.textPrimary to c.pillInactiveBg),
+                "pillActiveText on pillActiveBg" to (c.pillActiveText to c.pillActiveBg)
+            )
+            for ((label, pair) in pairs) {
+                val (fg, bg) = pair
+                val ratio = contrastRatio(luminanceOf(fg.over(c.appSurface)), luminanceOf(bg.over(c.appSurface)))
+                if (ratio < 4.5) problems += "${mode.name}: $label is ${"%.2f".format(ratio)}:1"
+            }
+        }
+        assertTrue(problems.joinToString(separator = "\n", prefix = "\n"), problems.isEmpty())
     }
 }

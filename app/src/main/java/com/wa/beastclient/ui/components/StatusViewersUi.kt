@@ -37,6 +37,7 @@ import com.wa.beastclient.ui.screens.ContactAvatar
 import com.wa.beastclient.ui.theme.LocalWaColors
 import com.wa.beastclient.ui.theme.LocalWuppShowSeconds
 import com.wa.beastclient.ui.theme.LocalWuppUse24Hour
+import com.wa.beastclient.ui.theme.WuppFixedColors
 
 /** Display name and avatar for a viewer, resolved from data already on the phone. */
 data class StatusViewerIdentity(val name: String, val avatarPath: String?)
@@ -49,7 +50,7 @@ internal fun StatusViewersPill(count: Int, onClick: () -> Unit, modifier: Modifi
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         modifier = modifier
             .clip(RoundedCornerShape(22.dp))
-            .background(Color(0xFF202B32).copy(alpha = 0.92f))
+            .background(WuppFixedColors.Control.copy(alpha = 0.92f))
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 9.dp)
     ) {

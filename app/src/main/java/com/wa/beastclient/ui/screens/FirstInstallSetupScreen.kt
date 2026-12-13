@@ -76,6 +76,7 @@ import com.wa.beastclient.core.service.WaRealtimeService
 import com.wa.beastclient.domain.stealth.StealthMatrixManager
 import com.wa.beastclient.ui.calling.OfficialWhatsAppCallCoexistenceSection
 import com.wa.beastclient.ui.theme.LocalWaColors
+import com.wa.beastclient.ui.theme.WuppFixedColors
 import com.wa.beastclient.ui.theme.WuppTextSize
 import com.wa.beastclient.ui.theme.WuppRadius
 
@@ -390,7 +391,7 @@ fun FirstInstallSetupScreen(
                     },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = colors.brightGreen,
-                        contentColor = Color(0xFF0C1317)
+                        contentColor = WuppFixedColors.OnAccent
                     ),
                     shape = RoundedCornerShape(WuppRadius.XXLarge),
                     modifier = Modifier

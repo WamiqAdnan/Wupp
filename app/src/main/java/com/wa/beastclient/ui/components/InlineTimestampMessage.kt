@@ -73,12 +73,13 @@ import java.util.Date
 import java.util.Locale
 import kotlin.math.max
 import kotlin.math.roundToInt
+import com.wa.beastclient.ui.theme.WuppFixedColors
 import com.wa.beastclient.ui.theme.WuppTextSize
 import com.wa.beastclient.ui.theme.WuppRadius
 import androidx.compose.ui.res.stringResource
 
 /** A message that couldn't be sent (same red as the call screen's hang-up). */
-internal val NotSentRed = Color(0xFFE53935)
+internal val NotSentRed = WuppFixedColors.Danger
 
 private const val DELETED_MARK_FADE_MS = 220
 

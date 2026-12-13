@@ -85,6 +85,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.util.UUID
 import kotlin.math.roundToInt
+import com.wa.beastclient.ui.theme.WuppFixedColors
 import com.wa.beastclient.ui.theme.WuppTextSize
 import com.wa.beastclient.ui.theme.WuppRadius
 import androidx.compose.ui.res.stringResource
@@ -167,7 +168,7 @@ enum class PhotoFilterPreset(@androidx.annotation.StringRes val labelRes: Int, v
 }
 
 val EDITOR_PALETTE_COLORS = listOf(
-    Color(0xFF2BC46D), // WhatsApp Green
+    Color(0xFF2BC46D), // Green
     Color(0xFFFFCC00), // Yellow
     Color(0xFFFF9500), // Orange
     Color(0xFFFF3B30), // Red
@@ -500,12 +501,12 @@ fun PhotoEditorFilterBar(
                 modifier = Modifier
                     .clip(RoundedCornerShape(WuppRadius.Large))
                     .background(
-                        if (isSelected) Color(0xFF2BC46D).copy(alpha = 0.28f)
+                        if (isSelected) WuppFixedColors.Accent.copy(alpha = 0.28f)
                         else Color.White.copy(alpha = 0.16f)
                     )
                     .border(
                         width = 1.2.dp,
-                        color = if (isSelected) Color(0xFF2BC46D) else Color.White.copy(alpha = 0.35f),
+                        color = if (isSelected) WuppFixedColors.Accent else Color.White.copy(alpha = 0.35f),
                         shape = RoundedCornerShape(WuppRadius.Large)
                     )
                     .clickable { onFilterSelected(filter) }
@@ -513,7 +514,7 @@ fun PhotoEditorFilterBar(
             ) {
                 Text(
                     text = filter.label,
-                    color = if (isSelected) Color(0xFF2BC46D) else Color.White,
+                    color = if (isSelected) WuppFixedColors.Accent else Color.White,
                     fontSize = WuppTextSize.BodySmall,
                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
                 )
@@ -570,7 +571,7 @@ fun PhotoEditorTextInputDialog(
                         Icon(
                             Icons.Rounded.Check,
                             appString(R.string.common_done),
-                            tint = if (text.isNotBlank()) Color(0xFF2BC46D) else Color.Gray
+                            tint = if (text.isNotBlank()) WuppFixedColors.Accent else Color.Gray
                         )
                     }
                 }
@@ -653,7 +654,7 @@ fun PhotoEditorEmojiSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
-                    .background(Color(0xFF202B32))
+                    .background(WuppFixedColors.Control)
                     .clickable(enabled = false) {}
                     .padding(16.dp)
             ) {

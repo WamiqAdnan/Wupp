@@ -53,6 +53,7 @@ import com.wa.beastclient.data.media.TranscriptModelDownloadState
 import com.wa.beastclient.data.media.VoiceTranscriptionManager
 import com.wa.beastclient.ui.icons.Icon
 import com.wa.beastclient.ui.theme.LocalWaColors
+import com.wa.beastclient.ui.theme.WuppFixedColors
 import com.wa.beastclient.ui.theme.WuppTextSize
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -285,7 +286,7 @@ fun VoiceTranscriptSetupDialog(
                                 shape = RoundedCornerShape(50),
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = colors.accentGreen,
-                                    contentColor = if (colors.isDark) Color(0xFF0C1317) else Color.White
+                                    contentColor = if (colors.isDark) WuppFixedColors.OnAccent else Color.White
                                 )
                             ) {
                                 Text(
@@ -314,7 +315,7 @@ fun VoiceTranscriptSetupDialog(
                                     shape = RoundedCornerShape(50),
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = colors.accentGreen,
-                                        contentColor = if (colors.isDark) Color(0xFF0C1317) else Color.White
+                                        contentColor = if (colors.isDark) WuppFixedColors.OnAccent else Color.White
                                     )
                                 ) {
                                     Text(
@@ -357,7 +358,7 @@ fun VoiceTranscriptSetupDialog(
                                     shape = RoundedCornerShape(50),
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = colors.accentGreen,
-                                        contentColor = if (colors.isDark) Color(0xFF0C1317) else Color.White
+                                        contentColor = if (colors.isDark) WuppFixedColors.OnAccent else Color.White
                                     )
                                 ) {
                                     Text(

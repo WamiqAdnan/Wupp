@@ -78,6 +78,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.location.LocationManagerCompat
 import com.wa.beastclient.data.db.ChatMessage
 import com.wa.beastclient.ui.theme.WaColors
+import com.wa.beastclient.ui.theme.WuppFixedColors
 import com.wa.beastclient.ui.theme.contrastingContentColor
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
@@ -312,7 +313,7 @@ fun LocationMapPreviewCanvas(
             // Pin accuracy halo
             val center = Offset(w * 0.5f, h * 0.52f)
             drawCircle(
-                color = (if (isLive) accentGreen else Color(0xFFE53935)).copy(alpha = 0.22f),
+                color = (if (isLive) accentGreen else WuppFixedColors.Danger).copy(alpha = 0.22f),
                 radius = 22.dp.toPx(),
                 center = center
             )
@@ -327,7 +328,7 @@ fun LocationMapPreviewCanvas(
         Icon(
             imageVector = Icons.Rounded.LocationOn,
             contentDescription = appString(R.string.location_message_helper_location_pin),
-            tint = if (isLive) accentGreen else Color(0xFFE53935),
+            tint = if (isLive) accentGreen else WuppFixedColors.Danger,
             modifier = Modifier
                 .align(Alignment.Center)
                 .padding(bottom = 12.dp)

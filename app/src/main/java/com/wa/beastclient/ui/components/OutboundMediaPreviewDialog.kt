@@ -100,6 +100,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import com.wa.beastclient.ui.theme.WuppFixedColors
 import com.wa.beastclient.ui.theme.WuppTextSize
 import com.wa.beastclient.ui.theme.WuppRadius
 
@@ -801,7 +802,7 @@ fun OutboundMediaPreviewDialog(
                                 fontSize = WuppTextSize.Title,
                                 lineHeight = 20.sp
                             ),
-                            cursorBrush = SolidColor(Color(0xFF2BC46D)),
+                            cursorBrush = SolidColor(WuppFixedColors.Accent),
                             maxLines = 4,
                             // #570: the keyboard's action key sends, and so does Enter on a
                             // watch or hardware keyboard (Shift+Enter still adds a line).
@@ -887,7 +888,7 @@ fun OutboundMediaPreviewDialog(
                                     .clip(RoundedCornerShape(WuppRadius.Medium))
                                     .border(
                                         width = if (isSelected) 2.dp else 0.75.dp,
-                                        color = if (isSelected) Color(0xFF2BC46D) else Color.White.copy(alpha = 0.25f),
+                                        color = if (isSelected) WuppFixedColors.Accent else Color.White.copy(alpha = 0.25f),
                                         shape = RoundedCornerShape(WuppRadius.Medium)
                                     )
                                     .clickable { selectedIndex = idx }
@@ -969,7 +970,7 @@ fun OutboundMediaPreviewDialog(
                                 .size(50.dp)
                                 .expressivePressScale(sendInteraction, pressedScale = 0.90f)
                                 .clip(CircleShape)
-                                .background(Color(0xFF2BC46D))
+                                .background(WuppFixedColors.Accent)
                                 .clickable(
                                     interactionSource = sendInteraction,
                                     indication = null
@@ -1021,7 +1022,7 @@ fun OutboundMediaPreviewDialog(
                     contentAlignment = Alignment.Center
                 ) {
                     CircularProgressIndicator(
-                        color = Color(0xFF2BC46D),
+                        color = WuppFixedColors.Accent,
                         modifier = Modifier.size(48.dp)
                     )
                 }

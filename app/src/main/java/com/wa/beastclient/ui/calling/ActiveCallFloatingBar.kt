@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.sp
 import com.wa.beastclient.core.calling.CallPhase
 import com.wa.beastclient.core.calling.CallStateManager
 import com.wa.beastclient.ui.theme.LocalWaMonoFamily
+import com.wa.beastclient.ui.theme.WuppFixedColors
 import com.wa.beastclient.ui.theme.WuppTextSize
 import com.wa.beastclient.ui.theme.WuppRadius
 
@@ -84,7 +85,7 @@ fun ActiveCallFloatingBar(
                     modifier = Modifier
                         .size(9.dp)
                         .clip(CircleShape)
-                        .background(Color(0xFF2BC46D))
+                        .background(WuppFixedColors.Accent)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
@@ -114,7 +115,7 @@ fun ActiveCallFloatingBar(
                     modifier = Modifier
                         .size(34.dp)
                         .clip(CircleShape)
-                        .background(Color(0xFFE53935))
+                        .background(WuppFixedColors.Danger)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.CallEnd,

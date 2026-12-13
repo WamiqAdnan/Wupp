@@ -97,6 +97,7 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import com.wa.beastclient.ui.theme.WuppFixedColors
 import com.wa.beastclient.ui.theme.WuppTextSize
 import androidx.compose.ui.res.stringResource
 import com.wa.beastclient.R
@@ -382,7 +383,7 @@ fun FullScreenMediaViewer(
                                 if (current.isViewOnce) {
                                     Text(
                                         text = stringResource(R.string.ui_full_screen_media_viewer_view_once),
-                                        color = Color(0xFF2BC46D),
+                                        color = WuppFixedColors.Accent,
                                         fontSize = WuppTextSize.Caption,
                                         fontWeight = FontWeight.SemiBold,
                                         maxLines = 1,
@@ -404,7 +405,7 @@ fun FullScreenMediaViewer(
                                 .background(if (isMarkedSeen) Color(0xFF0E2C1F) else darkOrbBg)
                                 .border(
                                     width = 1.dp,
-                                    color = if (isMarkedSeen) Color(0xFF2BC46D).copy(alpha = 0.55f) else darkOrbBorder,
+                                    color = if (isMarkedSeen) WuppFixedColors.Accent.copy(alpha = 0.55f) else darkOrbBorder,
                                     shape = CircleShape
                                 )
                                 .then(
@@ -424,7 +425,7 @@ fun FullScreenMediaViewer(
                             Icon(
                                 imageVector = Icons.Rounded.DoneAll,
                                 contentDescription = null,
-                                tint = if (isMarkedSeen) Color(0xFF4FB3E8) else Color(0xFF2BC46D),
+                                tint = if (isMarkedSeen) Color(0xFF4FB3E8) else WuppFixedColors.Accent,
                                 modifier = Modifier.size(15.dp)
                             )
                             Text(
@@ -891,8 +892,8 @@ private fun VideoLightboxStage(
                 ProgressSlider(
                     player = player,
                     colors = SliderDefaults.colors(
-                        thumbColor = Color(0xFF2BC46D),
-                        activeTrackColor = Color(0xFF2BC46D),
+                        thumbColor = WuppFixedColors.Accent,
+                        activeTrackColor = WuppFixedColors.Accent,
                         inactiveTrackColor = Color.White.copy(alpha = 0.3f)
                     )
                 )
@@ -967,13 +968,13 @@ private fun AudioLightboxStage(
                 modifier = Modifier
                     .size(116.dp)
                     .clip(CircleShape)
-                    .background(Color(0xFF202B32)),
+                    .background(WuppFixedColors.Control),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.Rounded.GraphicEq,
                     contentDescription = appString(R.string.full_screen_media_viewer_voice_message),
-                    tint = Color(0xFF2BC46D),
+                    tint = WuppFixedColors.Accent,
                     modifier = Modifier.size(56.dp)
                 )
             }
@@ -987,7 +988,7 @@ private fun AudioLightboxStage(
                 modifier = Modifier
                     .size(64.dp)
                     .clip(CircleShape)
-                    .background(Color(0xFF2BC46D))
+                    .background(WuppFixedColors.Accent)
                     .clickable { playPauseState.onClick() },
                 contentAlignment = Alignment.Center
             ) {
@@ -998,7 +999,7 @@ private fun AudioLightboxStage(
                         !showPlay -> appString(R.string.full_screen_media_viewer_pause)
                         else -> appString(R.string.full_screen_media_viewer_play)
                     },
-                    tint = Color(0xFF0C1317),
+                    tint = WuppFixedColors.OnAccent,
                     modifier = Modifier.size(36.dp)
                 )
             }
@@ -1006,8 +1007,8 @@ private fun AudioLightboxStage(
                 ProgressSlider(
                     player = player,
                     colors = SliderDefaults.colors(
-                        thumbColor = Color(0xFF2BC46D),
-                        activeTrackColor = Color(0xFF2BC46D),
+                        thumbColor = WuppFixedColors.Accent,
+                        activeTrackColor = WuppFixedColors.Accent,
                         inactiveTrackColor = Color.White.copy(alpha = 0.3f)
                     )
                 )

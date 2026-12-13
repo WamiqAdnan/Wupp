@@ -152,6 +152,7 @@ import com.wa.beastclient.domain.stealth.StealthMatrixManager
 import com.wa.beastclient.ui.screens.ContactAvatar
 import com.wa.beastclient.ui.theme.LocalWaMonoFamily
 import com.wa.beastclient.ui.theme.LocaleHelper
+import com.wa.beastclient.ui.theme.WuppFixedColors
 import com.wa.beastclient.ui.theme.WuppTheme
 import com.wa.beastclient.ui.theme.WuppTextSize
 import com.wa.beastclient.ui.theme.WuppRadius
@@ -1212,7 +1213,7 @@ private fun CallScreenContent(
                                         CallRoundAction(
                                             icon = Icons.Rounded.CallEnd,
                                             label = appString(R.string.call_decline),
-                                            containerColor = Color(0xFFE53935),
+                                            containerColor = WuppFixedColors.Danger,
                                             contentColor = Color.White,
                                             onClick = onDeclineOrEnd
                                         )
@@ -1329,7 +1330,7 @@ private fun CallScreenContent(
                                             icon = Icons.Rounded.MoreHoriz,
                                             contentDescription = appString(R.string.call_more_call_options),
                                             active = state.isRecording,
-                                            activeContainer = Color(0xFFE53935),
+                                            activeContainer = WuppFixedColors.Danger,
                                             activeContent = Color.White,
                                             size = controlSize,
                                             onClick = { showMoreMenu = true }
@@ -1347,7 +1348,7 @@ private fun CallScreenContent(
                                                         Icon(
                                                             imageVector = if (state.isRecording) Icons.Rounded.StopCircle else Icons.Rounded.FiberManualRecord,
                                                             contentDescription = null,
-                                                            tint = if (state.isRecording) Color(0xFFE53935) else waColors.textPrimary
+                                                            tint = if (state.isRecording) WuppFixedColors.Danger else waColors.textPrimary
                                                         )
                                                     },
                                                     onClick = {
@@ -1517,7 +1518,7 @@ private fun CallScreenContent(
                                         icon = Icons.Rounded.CallEnd,
                                         contentDescription = appString(R.string.call_end_call),
                                         active = true,
-                                        activeContainer = Color(0xFFE53935),
+                                        activeContainer = WuppFixedColors.Danger,
                                         activeContent = Color.White,
                                         size = controlSize,
                                         onClick = onDeclineOrEnd

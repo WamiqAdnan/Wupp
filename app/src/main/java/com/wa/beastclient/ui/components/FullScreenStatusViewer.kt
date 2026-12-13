@@ -100,6 +100,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
+import com.wa.beastclient.ui.theme.WuppFixedColors
 import com.wa.beastclient.ui.theme.WuppTextSize
 import com.wa.beastclient.ui.theme.WuppRadius
 
@@ -575,7 +576,7 @@ private fun StatusGroupPage(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(Color(0xFF0C1317)),
+                        .background(WuppFixedColors.Surface),
                     contentAlignment = Alignment.Center
                 ) {
                     pendingPreview?.let { preview ->
@@ -599,7 +600,7 @@ private fun StatusGroupPage(
                     ) {
                         if (isDownloading) {
                             CircularProgressIndicator(
-                                color = Color(0xFF2BC46D),
+                                color = WuppFixedColors.Accent,
                                 strokeWidth = 2.8.dp,
                                 modifier = Modifier.size(38.dp)
                             )
@@ -615,14 +616,14 @@ private fun StatusGroupPage(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(WuppRadius.XXLarge))
-                                    .background(Color(0xFF212A30))
+                                    .background(WuppFixedColors.Control)
                                     .clickable { onRequestDownload(current) }
                                     .padding(horizontal = 18.dp, vertical = 10.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Refresh,
                                     contentDescription = null,
-                                    tint = Color(0xFF2BC46D),
+                                    tint = WuppFixedColors.Accent,
                                     modifier = Modifier.size(20.dp)
                                 )
                                 Text(
@@ -767,8 +768,8 @@ private fun StatusGroupPage(
                         modifier = Modifier
                             .clip(RoundedCornerShape(WuppRadius.XLarge))
                             .background(
-                                if (markedViewedLocally) Color(0xFF2BC46D).copy(alpha = 0.22f)
-                                else Color(0xFF212A30).copy(alpha = 0.85f)
+                                if (markedViewedLocally) WuppFixedColors.Accent.copy(alpha = 0.22f)
+                                else WuppFixedColors.Control.copy(alpha = 0.85f)
                             )
                             .clickable {
                                 if (!markedViewedLocally) {
@@ -783,12 +784,12 @@ private fun StatusGroupPage(
                         Icon(
                             imageVector = if (markedViewedLocally) Icons.Rounded.DoneAll else Icons.Rounded.Visibility,
                             contentDescription = if (markedViewedLocally) appString(R.string.full_screen_status_viewer_viewed) else appString(R.string.ui_full_screen_status_viewer_mark_as_viewed),
-                            tint = if (markedViewedLocally) Color(0xFF2BC46D) else Color.White,
+                            tint = if (markedViewedLocally) WuppFixedColors.Accent else Color.White,
                             modifier = Modifier.size(16.dp)
                         )
                         Text(
                             text = if (markedViewedLocally) appString(R.string.full_screen_status_viewer_viewed) else appString(R.string.full_screen_status_viewer_mark_viewed),
-                            color = if (markedViewedLocally) Color(0xFF2BC46D) else Color.White,
+                            color = if (markedViewedLocally) WuppFixedColors.Accent else Color.White,
                             fontSize = WuppTextSize.Label,
                             fontWeight = FontWeight.Medium,
                             maxLines = 1,
@@ -941,7 +942,7 @@ private fun StatusGroupPage(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             modifier = Modifier
                                 .clip(RoundedCornerShape(WuppRadius.XXLarge))
-                                .background(Color(0xFF212A30).copy(alpha = 0.92f))
+                                .background(WuppFixedColors.Control.copy(alpha = 0.92f))
                                 .clickable {
                                     onDismiss()
                                     onAddStatus()
@@ -951,7 +952,7 @@ private fun StatusGroupPage(
                             Icon(
                                 imageVector = Icons.Rounded.Add,
                                 contentDescription = null,
-                                tint = Color(0xFF2BC46D),
+                                tint = WuppFixedColors.Accent,
                                 modifier = Modifier.size(18.dp)
                             )
                             Text(
@@ -980,7 +981,7 @@ private fun StatusGroupPage(
                             modifier = Modifier
                                 .size(42.dp)
                                 .clip(CircleShape)
-                                .background(Color(0xFF212A30).copy(alpha = 0.92f))
+                                .background(WuppFixedColors.Control.copy(alpha = 0.92f))
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Close,
@@ -997,13 +998,13 @@ private fun StatusGroupPage(
                                 color = Color.White,
                                 fontSize = WuppTextSize.BodyLarge
                             ),
-                            cursorBrush = SolidColor(Color(0xFF2BC46D)),
+                            cursorBrush = SolidColor(WuppFixedColors.Accent),
                             singleLine = true,
                             modifier = Modifier
                                 .weight(1f)
                                 .height(46.dp)
                                 .clip(RoundedCornerShape(WuppRadius.XXLarge))
-                                .background(Color(0xFF212A30).copy(alpha = 0.92f))
+                                .background(WuppFixedColors.Control.copy(alpha = 0.92f))
                                 .padding(horizontal = 16.dp, vertical = 12.dp),
                             decorationBox = { innerTextField ->
                                 Box(contentAlignment = Alignment.CenterStart) {
@@ -1037,14 +1038,14 @@ private fun StatusGroupPage(
                                 .size(46.dp)
                                 .clip(CircleShape)
                                 .background(
-                                    if (replyText.isNotBlank()) Color(0xFF2BC46D)
-                                    else Color(0xFF212A30).copy(alpha = 0.7f)
+                                    if (replyText.isNotBlank()) WuppFixedColors.Accent
+                                    else WuppFixedColors.Control.copy(alpha = 0.7f)
                                 )
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Rounded.Send,
                                 contentDescription = appString(R.string.full_screen_status_viewer_send_status_reply),
-                                tint = if (replyText.isNotBlank()) Color(0xFF0C1317) else Color(0xFF8A979F),
+                                tint = if (replyText.isNotBlank()) WuppFixedColors.OnAccent else Color(0xFF8A979F),
                                 modifier = Modifier.size(20.dp)
                             )
                         }
@@ -1060,7 +1061,7 @@ private fun StatusGroupPage(
                                 .weight(1f)
                                 .height(46.dp)
                                 .clip(RoundedCornerShape(WuppRadius.XXLarge))
-                                .background(Color(0xFF212A30).copy(alpha = 0.92f))
+                                .background(WuppFixedColors.Control.copy(alpha = 0.92f))
                                 .clickable {
                                     isReplying = true
                                 }
@@ -1078,7 +1079,7 @@ private fun StatusGroupPage(
                                 modifier = Modifier
                                     .size(40.dp)
                                     .clip(CircleShape)
-                                    .background(Color(0xFF212A30).copy(alpha = 0.92f))
+                                    .background(WuppFixedColors.Control.copy(alpha = 0.92f))
                                     .clickable {
                                         onSendReaction?.invoke(current, emoji)
                                         Toast.makeText(context, appString(R.string.full_screen_status_viewer_reacted_to_status_2, emoji), Toast.LENGTH_SHORT).show()
@@ -1092,7 +1093,7 @@ private fun StatusGroupPage(
                             modifier = Modifier
                                 .size(46.dp)
                                 .clip(CircleShape)
-                                .background(Color(0xFF212A30).copy(alpha = 0.92f))
+                                .background(WuppFixedColors.Control.copy(alpha = 0.92f))
                                 .clickable {
                                     liked = !liked
                                     val emoji = if (liked) "❤️" else ""

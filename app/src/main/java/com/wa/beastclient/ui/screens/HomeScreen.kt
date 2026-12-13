@@ -416,6 +416,7 @@ import com.wa.beastclient.ui.theme.LocalWaMonoFamily
 import com.wa.beastclient.ui.theme.LocalWuppShowSeconds
 import com.wa.beastclient.ui.theme.LocalWuppUse24Hour
 import com.wa.beastclient.ui.theme.LocaleHelper
+import com.wa.beastclient.ui.theme.WuppFixedColors
 import com.wa.beastclient.ui.theme.contrastingContentColor
 import com.wa.beastclient.ui.theme.WuppClockFormat
 import androidx.lifecycle.Lifecycle
@@ -1698,7 +1699,7 @@ fun HomeScreen(
                                     targetValue = when (badge.tone) {
                                         TopBarStatusTone.LIVE -> colors.brightGreen
                                         TopBarStatusTone.SYNCING -> colors.warningAmber
-                                        TopBarStatusTone.OFFLINE -> Color(0xFFE53935)
+                                        TopBarStatusTone.OFFLINE -> WuppFixedColors.Danger
                                         TopBarStatusTone.IDLE -> colors.textSecondary.copy(alpha = 0.55f)
                                     },
                                     animationSpec = motionScheme.fastEffectsSpec(),

@@ -81,6 +81,7 @@ import com.wa.beastclient.ui.theme.LocalWuppUse24Hour
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import com.wa.beastclient.ui.theme.WuppFixedColors
 import com.wa.beastclient.ui.theme.WuppTextSize
 import com.wa.beastclient.ui.theme.WuppRadius
 
@@ -377,7 +378,7 @@ private fun ChatPeekPreviewCard(
                     ) {
                         Text(
                             text = chat.unreadCount.toString(),
-                            color = Color(0xFF0C1317),
+                            color = WuppFixedColors.OnAccent,
                             fontSize = WuppTextSize.Caption,
                             fontWeight = FontWeight.Bold
                         )

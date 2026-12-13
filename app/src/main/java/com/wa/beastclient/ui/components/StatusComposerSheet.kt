@@ -79,6 +79,7 @@ import com.wa.beastclient.ui.camera.WuppCameraLauncher
 import com.wa.beastclient.ui.camera.rememberWuppCameraLauncher
 import com.wa.beastclient.ui.icons.Icon
 import com.wa.beastclient.ui.motion.WuppMotion
+import com.wa.beastclient.ui.theme.WuppFixedColors
 import com.wa.beastclient.ui.theme.WuppTextSize
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -112,7 +113,7 @@ private val STATUS_FONTS = listOf(
 )
 
 private const val STATUS_TEXT_MAX = 700
-private val STATUS_SEND_GREEN = Color(0xFF2BC46D)
+private val STATUS_SEND_GREEN = WuppFixedColors.Accent
 
 /**
  * Text status, like WhatsApp: a full-screen colour canvas you type straight onto, with font and

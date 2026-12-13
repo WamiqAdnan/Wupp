@@ -158,7 +158,7 @@ internal fun shouldPreferDarkContentOnLuminance(luminance: Float): Boolean {
 
 /** Picks dark or light ink automatically so FAB/badge icons always achieve the highest contrast. */
 fun Color.contrastingContentColor(): Color =
-    if (shouldPreferDarkContentOnLuminance(luminance())) Color(0xFF0C1317) else Color.White
+    if (shouldPreferDarkContentOnLuminance(luminance())) WuppFixedColors.OnAccent else Color.White
 
 /** Returns Android 12+ wallpaper-derived Material You palette when supported by this OS version. */
 fun resolvePlatformDynamicColorScheme(context: Context, isDark: Boolean): ColorScheme? {

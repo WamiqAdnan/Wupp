@@ -1,5 +1,6 @@
 package com.wa.beastclient.ui.theme
 
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -53,4 +54,23 @@ object WuppRadius {
     val XXLarge = 24.dp
     /** Bottom sheets and dialogs. */
     val Sheet = 28.dp
+}
+
+/**
+ * Colors that stay the same in every theme. They are for screens that are always
+ * dark (photo and video viewer, status viewer, camera, calls) and for meanings that
+ * never change with the theme, like the end-call red. Screens that follow the theme
+ * use [LocalWaColors] instead.
+ */
+object WuppFixedColors {
+    /** Wupp green on always-dark screens: send, progress, selected. */
+    val Accent = Color(0xFF2BC46D)
+    /** Dark ink on top of [Accent] and other bright buttons. */
+    val OnAccent = Color(0xFF0C1317)
+    /** Background of always-dark screens. */
+    val Surface = Color(0xFF0C1317)
+    /** Buttons, chips and input fields on top of photos and videos. */
+    val Control = Color(0xFF212A30)
+    /** End call, recording, offline and not-sent. */
+    val Danger = Color(0xFFE53935)
 }
