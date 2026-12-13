@@ -351,6 +351,12 @@ object AppLogManager {
                 if (!kotlinLaneLine.isNullOrBlank()) {
                     appendLine(kotlinLaneLine)
                 }
+                val historyTimingLine = runCatching {
+                    com.wa.beastclient.core.service.HistorySyncTimingTracker.formatDiagnosticsLine()
+                }.getOrNull()
+                if (!historyTimingLine.isNullOrBlank()) {
+                    appendLine(historyTimingLine)
+                }
                 val batchDecoderLine = runCatching {
                     com.wa.bridge.whatsbridge.BridgeEventBatchDecoder.diagnosticsLine()
                 }.getOrNull()

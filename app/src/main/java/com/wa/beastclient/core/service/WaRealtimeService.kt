@@ -1525,7 +1525,21 @@ class WaRealtimeService : Service() {
 
     private suspend fun dispatchEventSafely(eventType: String, payloadJson: String) {
         runCatching {
-            dispatchEvent(eventType, JSONObject(payloadJson))
+            if (eventType == "HISTORY_SYNC_BATCH") {
+                val startNs = System.nanoTime()
+                val json = JSONObject(payloadJson)
+                val parseNs = System.nanoTime() - startNs
+                val msgCount = json.optJSONArray("messages")?.length() ?: 0
+                dispatchEvent(eventType, json)
+                val totalNs = System.nanoTime() - startNs
+                HistorySyncTimingTracker.record(
+                    parseNs = parseNs,
+                    totalNs = totalNs,
+                    messageCount = msgCount
+                )
+            } else {
+                dispatchEvent(eventType, JSONObject(payloadJson))
+            }
         }.onFailure { err ->
             Log.e(TAG, "Error dispatching $eventType: ${err.message}", err)
         }
