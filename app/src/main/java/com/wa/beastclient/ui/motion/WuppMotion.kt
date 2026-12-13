@@ -126,8 +126,9 @@ object WuppMotion {
     fun <T> move(durationMs: Int = MEDIUM_MS): FiniteAnimationSpec<T> =
         tween(durationMs, easing = StandardEasing)
 
-    /** A fade or color change. */
-    fun <T> fade(durationMs: Int = SHORT_MS): FiniteAnimationSpec<T> = tween(durationMs)
+    /** A fade or color change, starting after [delayMs] (for a cross-fade where the old one leaves first). */
+    fun <T> fade(durationMs: Int = SHORT_MS, delayMs: Int = 0): FiniteAnimationSpec<T> =
+        tween(durationMs, delayMillis = delayMs)
 
     /** No animation: jump straight to the end. For "Remove animations". */
     fun <T> none(): FiniteAnimationSpec<T> = snap()

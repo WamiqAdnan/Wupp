@@ -24,7 +24,6 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -423,6 +422,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import com.wa.beastclient.ui.motion.WuppMotion
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -1640,8 +1640,8 @@ fun HomeScreen(
                     AnimatedContent(
                         targetState = chromeTab,
                         transitionSpec = {
-                            fadeIn(tween(durationMillis = 160, delayMillis = 40)) togetherWith
-                                fadeOut(tween(durationMillis = 110)) using
+                            fadeIn(WuppMotion.fade(WuppMotion.MEDIUM_SHORT_MS, delayMs = WuppMotion.INSTANT_MS)) togetherWith
+                                fadeOut(WuppMotion.fade(WuppMotion.SHORT_MS)) using
                                 androidx.compose.animation.SizeTransform(clip = false)
                         },
                         contentAlignment = Alignment.CenterStart,
@@ -3157,8 +3157,8 @@ fun HomeScreen(
 
     AnimatedVisibility(
         visible = peekChat != null,
-        enter = fadeIn(animationSpec = tween(durationMillis = if (isReducedMotion) 0 else 180)),
-        exit = fadeOut(animationSpec = tween(durationMillis = if (isReducedMotion) 0 else 140))
+        enter = fadeIn(animationSpec = WuppMotion.orNone(WuppMotion.fade(WuppMotion.MEDIUM_MS), isReducedMotion)),
+        exit = fadeOut(animationSpec = WuppMotion.orNone(WuppMotion.fade(WuppMotion.exitMs(WuppMotion.MEDIUM_MS)), isReducedMotion))
     ) {
         lastPeekChat?.let { activePeek ->
             val recentPeekMessages by remember(activePeek.jid) {
@@ -3345,8 +3345,8 @@ private fun CallsTab(
     AnimatedContent(
         targetState = isCallingReady,
         transitionSpec = {
-            fadeIn(animationSpec = tween(durationMillis = 220)) togetherWith
-                fadeOut(animationSpec = tween(durationMillis = 160))
+            fadeIn(animationSpec = WuppMotion.fade(WuppMotion.MEDIUM_MS)) togetherWith
+                fadeOut(animationSpec = WuppMotion.fade(WuppMotion.exitMs(WuppMotion.MEDIUM_MS)))
         },
         label = "calls_tab_setup_or_list"
     ) { ready ->
@@ -4138,12 +4138,12 @@ private fun ChatsTabContent(
                                     val isClassicUi = com.wa.beastclient.ui.theme.LocalWuppClassicUi.current
                                     val chipRadius by animateDpAsState(
                                         targetValue = if (isClassicUi) 20.dp else if (active) 12.dp else 20.dp,
-                                        animationSpec = if (reducedMotion) tween(0) else MaterialTheme.motionScheme.fastSpatialSpec(),
+                                        animationSpec = WuppMotion.orNone(MaterialTheme.motionScheme.fastSpatialSpec(), reducedMotion),
                                         label = "filter_chip_radius_${chip.name}"
                                     )
                                     val chipBg by animateColorAsState(
                                         targetValue = if (active) chipAccent.copy(alpha = 0.18f) else Color.Transparent,
-                                        animationSpec = if (reducedMotion) tween(0) else MaterialTheme.motionScheme.fastEffectsSpec(),
+                                        animationSpec = WuppMotion.orNone(MaterialTheme.motionScheme.fastEffectsSpec(), reducedMotion),
                                         label = "filter_chip_bg_${chip.name}"
                                     )
                                     val borderColor by animateColorAsState(
@@ -4152,7 +4152,7 @@ private fun ChatsTabContent(
                                         } else {
                                             colors.textSecondary.copy(alpha = 0.28f)
                                         },
-                                        animationSpec = if (reducedMotion) tween(0) else MaterialTheme.motionScheme.fastEffectsSpec(),
+                                        animationSpec = WuppMotion.orNone(MaterialTheme.motionScheme.fastEffectsSpec(), reducedMotion),
                                         label = "filter_chip_border_${chip.name}"
                                     )
                                     val chipShape = RoundedCornerShape(chipRadius)
@@ -4868,11 +4868,8 @@ private fun ArchivedChatsContent(
 private const val LAST_SEEN_PILL_MAX_AGE_MS = 24L * 60 * 60 * 1000
 
 /** Rows move to their new spot with a soft, no-bounce glide. */
-private fun homeRowPlacementSpec() = androidx.compose.animation.core.spring(
-    dampingRatio = androidx.compose.animation.core.Spring.DampingRatioNoBouncy,
-    stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow,
-    visibilityThreshold = androidx.compose.ui.unit.IntOffset.VisibilityThreshold
-)
+private fun homeRowPlacementSpec() =
+    WuppMotion.springLayout(androidx.compose.ui.unit.IntOffset.VisibilityThreshold)
 
 @Composable
 internal fun ChatListRow(
@@ -4916,12 +4913,12 @@ internal fun ChatListRow(
     }
     val rowBg by animateColorAsState(
         targetValue = if (selected) homeAccent.copy(alpha = 0.16f) else cardBaseBg,
-        animationSpec = if (reducedMotion) tween(0) else MaterialTheme.motionScheme.fastEffectsSpec(),
+        animationSpec = WuppMotion.orNone(MaterialTheme.motionScheme.fastEffectsSpec(), reducedMotion),
         label = "chat_row_selection_bg"
     )
     val rowRadius by animateDpAsState(
         targetValue = if (selected) 20.dp else if (homeAppearance.surfaceTone == HomeSurfaceTone.ELEVATED_CARDS) 16.dp else 14.dp,
-        animationSpec = if (reducedMotion) tween(0) else MaterialTheme.motionScheme.fastSpatialSpec(),
+        animationSpec = WuppMotion.orNone(MaterialTheme.motionScheme.fastSpatialSpec(), reducedMotion),
         label = "chat_row_radius"
     )
     val avatarSize = if (compactRows) minOf(46, homeAppearance.avatarSizeDp).dp else homeAppearance.avatarSizeDp.dp
@@ -7571,8 +7568,8 @@ private fun ToolsVaultTab(
             }
             kotlinx.coroutines.delay(100L)
             repeat(3) {
-                telegramFlashAlpha.animateTo(1f, animationSpec = tween(durationMillis = 220))
-                telegramFlashAlpha.animateTo(0f, animationSpec = tween(durationMillis = 260))
+                telegramFlashAlpha.animateTo(1f, animationSpec = WuppMotion.fade(WuppMotion.MEDIUM_MS))
+                telegramFlashAlpha.animateTo(0f, animationSpec = WuppMotion.fade(WuppMotion.LONG_MS))
             }
             pendingTelegramFlash = false
         }
