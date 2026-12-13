@@ -106,7 +106,9 @@ internal data class KotlinEventLaneSnapshot(
     val bulkOverflowPeak: Int = 0,
     /** How many times the app asked the engine to hold Bulk delivery. */
     val bulkPauses: Long = 0L,
-    val bulkPaused: Boolean = false
+    val bulkPaused: Boolean = false,
+    /** Times a lane count would have dropped below 0 (should always be 0). */
+    val countFloorHits: Long = 0L
 )
 
 /**
@@ -152,6 +154,9 @@ internal class KotlinEventLanes(
     private val backpressureWaits = AtomicLong(0L)
     private val closedDrops = AtomicLong(0L)
 
+    // Times a lane count would have gone below 0. Should stay 0; anything else means a count bug.
+    private val countFloorHits = AtomicLong(0L)
+
     // Bulk overflow: at most about one JNI batch lands here before the engine stops sending Bulk.
     private val bulkLock = Any()
     private val bulkOverflow = ArrayDeque<Pair<String, String>>()
@@ -180,23 +185,22 @@ internal class KotlinEventLanes(
         if (route == RealtimeEventRoute.BULK) return offerBulkWithoutBlocking(item)
         val channel = channelFor(route)
 
+        // Count first: the consumer may take the item and uncount it before trySend returns.
+        recordEnqueued(route)
         val fast = channel.trySend(item)
-        if (fast.isSuccess) {
-            recordEnqueued(route)
-            return true
-        }
+        if (fast.isSuccess) return true
         if (fast.isClosed) {
+            undoEnqueued(route)
             closedDrops.incrementAndGet()
             return false
         }
 
         backpressureWaits.incrementAndGet()
-        recordEnqueued(route)
         return try {
             runBlocking { channel.send(item) }
             true
         } catch (_: Throwable) {
-            recordDequeued(route)
+            undoEnqueued(route)
             closedDrops.incrementAndGet()
             false
         }
@@ -208,23 +212,22 @@ internal class KotlinEventLanes(
         val channel = channelFor(route)
         val item = eventType to payloadJson
 
+        // Count first: the consumer may take the item and uncount it before trySend returns.
+        recordEnqueued(route)
         val fast = channel.trySend(item)
-        if (fast.isSuccess) {
-            recordEnqueued(route)
-            return true
-        }
+        if (fast.isSuccess) return true
         if (fast.isClosed) {
+            undoEnqueued(route)
             closedDrops.incrementAndGet()
             return false
         }
 
         backpressureWaits.incrementAndGet()
-        recordEnqueued(route)
         return try {
             channel.send(item)
             true
         } catch (_: Throwable) {
-            recordDequeued(route)
+            undoEnqueued(route)
             closedDrops.incrementAndGet()
             false
         }
@@ -238,11 +241,10 @@ internal class KotlinEventLanes(
     private fun offerBulkWithoutBlocking(item: Pair<String, String>): Boolean {
         synchronized(bulkLock) {
             if (bulkOverflow.isEmpty()) {
+                recordEnqueued(RealtimeEventRoute.BULK)
                 val res = bulkChannel.trySend(item)
-                if (res.isSuccess) {
-                    recordEnqueued(RealtimeEventRoute.BULK)
-                    return true
-                }
+                if (res.isSuccess) return true
+                undoEnqueued(RealtimeEventRoute.BULK)
                 if (res.isClosed) {
                     closedDrops.incrementAndGet()
                     return false
@@ -265,10 +267,13 @@ internal class KotlinEventLanes(
     private fun refillBulkFromOverflow() {
         synchronized(bulkLock) {
             while (bulkOverflow.isNotEmpty()) {
-                val res = bulkChannel.trySend(bulkOverflow.first())
-                if (!res.isSuccess) break
-                bulkOverflow.removeFirst()
                 recordEnqueued(RealtimeEventRoute.BULK)
+                val res = bulkChannel.trySend(bulkOverflow.first())
+                if (!res.isSuccess) {
+                    undoEnqueued(RealtimeEventRoute.BULK)
+                    break
+                }
+                bulkOverflow.removeFirst()
             }
             if (bulkPaused && bulkOverflow.isEmpty() && bulkInFlight.get() <= bulkResumeDepth) {
                 bulkPaused = false
@@ -281,10 +286,24 @@ internal class KotlinEventLanes(
         runCatching { onBulkDeliveryPaused(paused) }
     }
 
-    /** Marks one item as dequeued by the consumer for [route]. */
+    /**
+     * Marks one item as taken by the consumer for [route]. Every send path counts an item before
+     * it can reach the channel, so this never runs ahead of the matching count. The floor at 0 is
+     * only a guard; [countFloorHits] shows if it was ever needed.
+     */
     fun recordDequeued(route: RealtimeEventRoute) {
-        inFlightCounter(route).updateAndGet { cur -> (cur - 1).coerceAtLeast(0) }
+        decrementInFlight(route)
         if (route == RealtimeEventRoute.BULK) refillBulkFromOverflow()
+    }
+
+    /** Takes back a count for an item that never made it into the channel. */
+    private fun undoEnqueued(route: RealtimeEventRoute) {
+        decrementInFlight(route)
+    }
+
+    private fun decrementInFlight(route: RealtimeEventRoute) {
+        val before = inFlightCounter(route).getAndUpdate { cur -> (cur - 1).coerceAtLeast(0) }
+        if (before <= 0) countFloorHits.incrementAndGet()
     }
 
     /** Drains any currently buffered items across all four lanes (used on account/session reset). */
@@ -297,9 +316,8 @@ internal class KotlinEventLanes(
         }
         for (route in RealtimeEventRoute.entries) {
             val ch = channelFor(route)
-            val counter = inFlightCounter(route)
             while (ch.tryReceive().isSuccess) {
-                counter.updateAndGet { cur -> (cur - 1).coerceAtLeast(0) }
+                decrementInFlight(route)
             }
         }
         if (wasPaused) notifyBulkDeliveryPaused(false)
@@ -329,6 +347,8 @@ internal class KotlinEventLanes(
         criticalChannel.cancel()
         normalChannel.cancel()
         bulkChannel.cancel()
+        // Buffered items were thrown away without being taken, so nothing is in flight anymore.
+        for (route in RealtimeEventRoute.entries) inFlightCounter(route).set(0)
     }
 
     fun snapshot(): KotlinEventLaneSnapshot = KotlinEventLaneSnapshot(
@@ -345,7 +365,8 @@ internal class KotlinEventLanes(
         bulkOverflow = synchronized(bulkLock) { bulkOverflow.size },
         bulkOverflowPeak = bulkOverflowPeak.get(),
         bulkPauses = bulkPauses.get(),
-        bulkPaused = synchronized(bulkLock) { bulkPaused }
+        bulkPaused = synchronized(bulkLock) { bulkPaused },
+        countFloorHits = countFloorHits.get()
     )
 
     fun formatDiagnosticsLine(): String {
@@ -356,7 +377,8 @@ internal class KotlinEventLanes(
             "norm=${s.normalPeak}/${capacities.normal}, bulk=${s.bulkPeak}/${capacities.bulk}], " +
             "backpressureWaits=${s.backpressureWaits}, closedDrops=${s.closedDrops}, " +
             "bulkPauses=${s.bulkPauses}, bulkParkedPeak=${s.bulkOverflowPeak}" +
-            if (s.bulkPaused) ", bulkPausedNow" else ""
+            (if (s.bulkPaused) ", bulkPausedNow" else "") +
+            (if (s.countFloorHits > 0L) ", countFloorHits=${s.countFloorHits}" else "")
     }
 
     private fun recordEnqueued(route: RealtimeEventRoute) {

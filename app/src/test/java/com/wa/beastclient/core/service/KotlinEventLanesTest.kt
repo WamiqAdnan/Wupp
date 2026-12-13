@@ -232,4 +232,80 @@ class KotlinEventLanesTest {
         assertEquals(1, lanes.snapshot().bulkInFlight)
         lanes.cancel()
     }
+
+    /**
+     * Each send path used to count an item only after handing it to the channel. A fast consumer
+     * could take it and uncount it first (the floor at 0 swallowed that), leaving the count one too
+     * high for good. Here producers and consumers race hard on every path; every count must end at
+     * exactly 0 and the floor must never be hit.
+     */
+    @Test
+    fun countsEndAtZeroWhenConsumersRaceProducersOnEveryPath() = runBlocking {
+        val lanes = KotlinEventLanes(
+            KotlinEventLaneCapacities(call = 2, critical = 2, normal = 2, bulk = 2),
+            onBulkDeliveryPaused = {}
+        )
+        val perPath = 20_000
+        val received = java.util.concurrent.atomic.AtomicInteger(0)
+        val consumers = RealtimeEventRoute.entries.map { route ->
+            launch(Dispatchers.Default) {
+                for (item in lanes.channelFor(route)) {
+                    lanes.recordDequeued(route)
+                    received.incrementAndGet()
+                }
+            }
+        }
+        // sendBlocking from plain threads (the JNI pump), sendSuspending from coroutines.
+        val threads = listOf("CALL_INCOMING", "MESSAGE_UPSERT", "HISTORY_SYNC_BATCH").map { type ->
+            Thread { repeat(perPath) { assertTrue(lanes.sendBlocking(type, "{}")) } }.apply { start() }
+        }
+        val suspending = launch(Dispatchers.IO) {
+            repeat(perPath) { assertTrue(lanes.sendSuspending("PRESENCE", "{}")) }
+        }
+        threads.forEach { it.join() }
+        suspending.join()
+
+        // Parked Bulk events reach the channel only as the consumer frees room, so wait for all.
+        val deadline = System.currentTimeMillis() + 10_000
+        while (received.get() < perPath * 4 && System.currentTimeMillis() < deadline) delay(5)
+        assertEquals(perPath * 4, received.get())
+
+        val s = lanes.snapshot()
+        assertEquals(0, s.callInFlight)
+        assertEquals(0, s.criticalInFlight)
+        assertEquals(0, s.normalInFlight)
+        assertEquals(0, s.bulkInFlight)
+        assertEquals(0, s.bulkOverflow)
+        assertFalse("Bulk must not stay paused once everything is consumed", s.bulkPaused)
+        assertEquals(0L, s.countFloorHits)
+        assertFalse(lanes.formatDiagnosticsLine().contains("countFloorHits"))
+        lanes.close()
+        consumers.forEach { it.join() }
+    }
+
+    @Test
+    fun failedSendsTakeTheirCountBack() = runBlocking {
+        val lanes = KotlinEventLanes(KotlinEventLaneCapacities(call = 1, critical = 1, normal = 1, bulk = 1))
+        lanes.close()
+        assertFalse(lanes.sendBlocking("MESSAGE_UPSERT", "{}"))
+        assertFalse(lanes.sendSuspending("PRESENCE", "{}"))
+        assertFalse(lanes.sendBlocking("HISTORY_SYNC_BATCH", "{}"))
+        val s = lanes.snapshot()
+        assertEquals(0, s.criticalInFlight)
+        assertEquals(0, s.normalInFlight)
+        assertEquals(0, s.bulkInFlight)
+        assertEquals(3L, s.closedDrops)
+        assertEquals(0L, s.countFloorHits)
+    }
+
+    @Test
+    fun cancelClearsCountsForThrownAwayItems() {
+        val lanes = KotlinEventLanes(KotlinEventLaneCapacities(call = 4, critical = 4, normal = 4, bulk = 4))
+        assertTrue(lanes.sendBlocking("MESSAGE_UPSERT", "{}"))
+        assertTrue(lanes.sendBlocking("HISTORY_SYNC_BATCH", "{}"))
+        lanes.cancel()
+        val s = lanes.snapshot()
+        assertEquals(0, s.criticalInFlight)
+        assertEquals(0, s.bulkInFlight)
+    }
 }
