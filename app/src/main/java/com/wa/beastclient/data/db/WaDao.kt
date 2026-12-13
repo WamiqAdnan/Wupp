@@ -237,8 +237,12 @@ interface WaDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertChats(chats: List<ChatEntity>)
 
-    @Query("UPDATE chats SET unread_count = 0 WHERE jid = :chatJid")
-    suspend fun clearLocalUnread(chatJid: String)
+    /**
+     * Zeroes a chat's unread count. Only a chat that has one is written, so a chat already at 0
+     * doesn't wake the chat list (Part A3.7). Returns the number of rows changed.
+     */
+    @Query("UPDATE chats SET unread_count = 0 WHERE jid = :chatJid AND unread_count != 0")
+    suspend fun clearLocalUnread(chatJid: String): Int
 
     @Query(
         """
@@ -252,7 +256,68 @@ interface WaDao {
           AND timestamp <= :upToTs
         """
     )
-    suspend fun markIncomingReadUpTo(chatJid: String, upToTs: Long, readTs: Long)
+    suspend fun markIncomingReadUpTo(chatJid: String, upToTs: Long, readTs: Long): Int
+
+    /**
+     * Unread messages from others newer than [afterTs], counted up to [atMost]. Seeks the
+     * (chat_jid, timestamp, id) index from [afterTs], so it costs no more than [atMost] rows.
+     * Leaves out what the chat never shows (info lines, empty placeholders).
+     */
+    @Query(
+        """
+        SELECT COUNT(*) FROM (
+            SELECT 1 FROM messages
+            WHERE chat_jid = :chatJid
+              AND timestamp > :afterTs
+              AND is_from_me = 0
+              AND delivery_status != 'READ'
+              AND delivery_status != 'PLAYED'
+              AND msg_type != 'SYSTEM'
+              AND NOT (
+                  msg_type = 'UNKNOWN'
+                  AND body = ''
+                  AND (local_media_path IS NULL OR local_media_path = '')
+                  AND is_view_once = 0
+                  AND is_deleted_by_sender = 0
+              )
+            LIMIT :atMost
+        )
+        """
+    )
+    suspend fun countUnreadIncomingAfter(chatJid: String, afterTs: Long, atMost: Int): Int
+
+    @Query("SELECT unread_count FROM chats WHERE jid = :chatJid LIMIT 1")
+    suspend fun getUnreadCount(chatJid: String): Int?
+
+    /**
+     * You read the whole chat (here, or on your phone): every unread message from others is
+     * marked read and the count goes to 0, in one transaction (Part A3.7). A message that lands
+     * at the same moment is either counted and marked, or neither, never half.
+     * Already-read messages aren't rewritten. Returns how many messages were marked.
+     */
+    @Transaction
+    suspend fun markChatRead(chatJid: String): Int {
+        val marked = markIncomingLocallyRead(chatJid)
+        clearLocalUnread(chatJid)
+        return marked
+    }
+
+    /**
+     * Messages up to [upToTs] were read (a read receipt from your phone, which can cover only
+     * part of the chat). Those are marked read, and the count keeps the unread messages newer
+     * than [upToTs]: never more than it was, since the count can include messages WhatsApp
+     * counted that aren't stored here. All in one transaction (Part A3.7).
+     * Returns the unread count left.
+     */
+    @Transaction
+    suspend fun markChatReadUpTo(chatJid: String, upToTs: Long, readTs: Long): Int {
+        markIncomingReadUpTo(chatJid, upToTs, readTs)
+        val current = getUnreadCount(chatJid) ?: return 0
+        if (current <= 0) return 0
+        val left = minOf(current, countUnreadIncomingAfter(chatJid, upToTs, current))
+        updateUnreadCount(chatJid, left)
+        return left
+    }
 
     @Query("UPDATE chats SET unread_count = 0 WHERE jid LIKE '%@newsletter' AND unread_count > 0")
     suspend fun resetInflatedNewsletterUnread()
@@ -304,8 +369,15 @@ interface WaDao {
     @Query("UPDATE chats SET is_locked = :locked WHERE jid = :chatJid")
     suspend fun updateChatLock(chatJid: String, locked: Boolean)
 
-    @Query("UPDATE chats SET unread_count = :unreadCount WHERE jid = :chatJid")
-    suspend fun updateUnreadCount(chatJid: String, unreadCount: Int)
+    @Query("UPDATE chats SET unread_count = :unreadCount WHERE jid = :chatJid AND unread_count != :unreadCount")
+    suspend fun updateUnreadCount(chatJid: String, unreadCount: Int): Int
+
+    /**
+     * "Mark as unread": a read chat gets the unread dot (a count of 1). A chat that already has
+     * unread messages keeps its real count instead of dropping to 1 (Part A3.7).
+     */
+    @Query("UPDATE chats SET unread_count = 1 WHERE jid = :chatJid AND unread_count <= 0")
+    suspend fun markChatUnreadLocally(chatJid: String): Int
 
     @Query("DELETE FROM messages WHERE chat_jid = :chatJid")
     suspend fun deleteMessagesForChat(chatJid: String)
@@ -1123,8 +1195,19 @@ interface WaDao {
     )
     fun observeAllLocalStickers(limit: Int = 300): Flow<List<MessageEntity>>
 
-    @Query("UPDATE messages SET delivery_status = 'READ' WHERE chat_jid = :chatJid AND is_from_me = 0 AND delivery_status != 'PLAYED'")
-    suspend fun markIncomingLocallyRead(chatJid: String)
+    /**
+     * Marks the chat's unread messages from others as read. Only unread ones are written: every
+     * written message also rewrites its search index entry, and this used to rewrite every
+     * message you ever got in the chat each time you opened it (Part A3.7).
+     */
+    @Query(
+        """
+        UPDATE messages SET delivery_status = 'READ'
+        WHERE chat_jid = :chatJid AND is_from_me = 0
+          AND delivery_status != 'PLAYED' AND delivery_status != 'READ'
+        """
+    )
+    suspend fun markIncomingLocallyRead(chatJid: String): Int
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertMessagesIgnore(messages: List<MessageEntity>)

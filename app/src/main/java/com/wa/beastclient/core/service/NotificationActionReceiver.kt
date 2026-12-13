@@ -153,8 +153,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
         if (shouldSendReadReceiptOnNotificationAction(privacy.sendReadReceipts, offline)) {
             WaRealtimeService.markChatReadExplicitly(context, chatJid).getOrThrow()
         } else {
-            dao.markIncomingLocallyRead(chatJid)
-            dao.clearLocalUnread(chatJid)
+            dao.markChatRead(chatJid)
         }
     }
 

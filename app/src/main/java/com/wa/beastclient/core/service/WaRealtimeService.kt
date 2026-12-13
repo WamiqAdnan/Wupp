@@ -3613,8 +3613,8 @@ class WaRealtimeService : Service() {
                 rawChat.takeIf { it.isNotBlank() }
             ).distinct()
             targets.forEach { target ->
-                dao.clearLocalUnread(target)
-                dao.markIncomingReadUpTo(target, readCutoffTs, timestamp)
+                // Your phone may have read only part of the chat: newer unread ones stay counted.
+                dao.markChatReadUpTo(target, readCutoffTs, timestamp)
                 UnreadMentionManager.markMentionsSeenUpTo(target, readCutoffTs)
                 runCatching { mgr?.cancel(notificationIdForChat(target)) }; refreshMessageGroupSummary(mgr)
             }
@@ -4085,18 +4085,12 @@ class WaRealtimeService : Service() {
                     targets.forEach { t ->
                         val latestMsgTs = dao.getLatestMessageForChat(t)?.timestamp ?: 0L
                         val readCutoffTs = maxOf(latestMsgTs, readTs)
-                        dao.clearLocalUnread(t)
-                        dao.markIncomingReadUpTo(t, readCutoffTs, readTs)
+                        dao.markChatReadUpTo(t, readCutoffTs, readTs)
                         UnreadMentionManager.clearChatMentions(t)
                         runCatching { mgr?.cancel(notificationIdForChat(t)) }; refreshMessageGroupSummary(mgr)
                     }
                 } else {
-                    targets.forEach { t ->
-                        val c = dao.getChat(t)
-                        if (c != null && c.unreadCount <= 0) {
-                            dao.updateUnreadCount(t, 1)
-                        }
-                    }
+                    targets.forEach { t -> dao.markChatUnreadLocally(t) }
                 }
             }
             "DELETE_CHAT", "CLEAR_CHAT" -> {
@@ -7984,8 +7978,7 @@ class WaRealtimeService : Service() {
             }
             val unreadTuples = dao.getUnreadIncomingTuples(chatJid)
             if (unreadTuples.isEmpty()) return
-            dao.markIncomingLocallyRead(chatJid)
-            dao.clearLocalUnread(chatJid)
+            dao.markChatRead(chatJid)
             UnreadMentionManager.clearChatMentions(chatJid)
             if (runCatching { Whatsbridge.isLoggedIn() }.getOrDefault(false)) {
                 val isGroup = chatJid.endsWith("@g.us")
@@ -8011,8 +8004,7 @@ class WaRealtimeService : Service() {
                     val unreadTuples = dao.getUnreadIncomingTuples(chatJid)
                     val recentTuples = dao.getRecentIncomingTuplesForRead(chatJid, recentLimit)
                     val combinedTuples = (recentTuples + unreadTuples).distinctBy { it.id }.take(25)
-                    dao.markIncomingLocallyRead(chatJid)
-                    dao.clearLocalUnread(chatJid)
+                    dao.markChatRead(chatJid)
                     if (clearUnreadMentions) {
                         UnreadMentionManager.clearChatMentions(chatJid)
                     }

@@ -2144,10 +2144,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setChatsUnreadLocal(jids: Collection<String>, unread: Boolean) {
         if (jids.isEmpty()) return
         viewModelScope.launch(Dispatchers.IO) {
-            val count = if (unread) 1 else 0
             jids.forEach { jid ->
-                dao.updateUnreadCount(jid, count)
-                if (!unread) {
+                if (unread) {
+                    // A chat with unread messages keeps its count (Part A3.7).
+                    dao.markChatUnreadLocally(jid)
+                } else {
+                    dao.clearLocalUnread(jid)
                     UnreadMentionManager.clearChatMentions(jid)
                 }
             }

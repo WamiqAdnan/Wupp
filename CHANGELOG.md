@@ -10,6 +10,7 @@
 - Chats use less memory: very long messages load in full only when you open, copy, reply to or forward them.
 - Jumping to an old reply, mention or the unread line is now instant, even far back in a long chat.
 - The chat list stays smooth when people come online or start typing: only their own row updates.
+- Opening a long chat is faster, and unread counts stay right when you read only part of a chat on your phone.
 
 ### 🐛 Fixes
 - Wupp no longer crashes when you swipe back while a screen is closing.
