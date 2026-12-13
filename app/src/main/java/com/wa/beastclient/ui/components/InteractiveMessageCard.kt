@@ -69,7 +69,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.wa.beastclient.R
 import com.wa.beastclient.core.i18n.appString
-import com.wa.beastclient.data.db.MessageEntity
+import com.wa.beastclient.data.db.ChatMessage
 import com.wa.beastclient.data.media.MediaThumbs
 import com.wa.beastclient.ui.icons.Icon
 import com.wa.beastclient.ui.theme.LocalWaColors
@@ -104,7 +104,7 @@ internal data class InteractiveOptionList(val button: String, val sections: List
 /**
  * What a business message with buttons shows: text, buttons, an options list and side-scrolling
  * cards. The bridge reads it from the message and the app stores it in
- * [MessageEntity.interactiveJson]. [needsPhone] means some of it can only be seen on the phone.
+ * [ChatMessage.interactiveJson]. [needsPhone] means some of it can only be seen on the phone.
  */
 @Immutable
 internal data class InteractiveCard(
@@ -201,7 +201,7 @@ internal fun isSafeWebLink(url: String): Boolean {
  */
 @Composable
 internal fun InteractiveMessageCard(
-    msg: MessageEntity,
+    msg: ChatMessage,
     card: InteractiveCard,
     isSelectionMode: Boolean,
     isDownloading: Boolean,
@@ -345,7 +345,7 @@ private fun InteractiveBodyText(text: String, fontScale: Float) {
 /** The picture at the top: blurred preview until it's downloaded, then the real picture. */
 @Composable
 private fun InteractivePicture(
-    msg: MessageEntity,
+    msg: ChatMessage,
     isSelectionMode: Boolean,
     isDownloading: Boolean,
     downloadError: String?,

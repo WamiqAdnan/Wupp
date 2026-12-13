@@ -94,120 +94,123 @@ data class ChatEntity(
 data class MessageEntity(
     @PrimaryKey
     @ColumnInfo(name = "id")
-    val id: String,
+    override val id: String,
     @ColumnInfo(name = "chat_jid")
-    val chatJid: String,
+    override val chatJid: String,
     @ColumnInfo(name = "sender_jid")
-    val senderJid: String,
+    override val senderJid: String,
     @ColumnInfo(name = "sender_name")
-    val senderName: String = "",
+    override val senderName: String = "",
     @ColumnInfo(name = "is_from_me")
-    val isFromMe: Boolean = false,
+    override val isFromMe: Boolean = false,
     @ColumnInfo(name = "timestamp")
-    val timestamp: Long,
+    override val timestamp: Long,
     @ColumnInfo(name = "body")
-    val body: String = "",
+    override val body: String = "",
     @ColumnInfo(name = "msg_type")
-    val msgType: String = "TEXT",
+    override val msgType: String = "TEXT",
     @ColumnInfo(name = "mime_type")
-    val mimeType: String = "",
+    override val mimeType: String = "",
     @ColumnInfo(name = "local_media_path")
-    val localMediaPath: String? = null,
+    override val localMediaPath: String? = null,
     @ColumnInfo(name = "media_sha256")
-    val mediaSha256: String? = null,
+    override val mediaSha256: String? = null,
     @ColumnInfo(name = "file_size")
-    val fileSize: Long = 0L,
+    override val fileSize: Long = 0L,
     @ColumnInfo(name = "duration_sec")
-    val durationSec: Int = 0,
+    override val durationSec: Int = 0,
     @ColumnInfo(name = "waveform_csv")
-    val waveformCsv: String = "",
+    override val waveformCsv: String = "",
     @ColumnInfo(name = "audio_transcript")
-    val audioTranscript: String? = null,
+    override val audioTranscript: String? = null,
     @ColumnInfo(name = "delivery_status")
-    val deliveryStatus: String = "SENT", // PENDING, SENT, DELIVERED, READ, PLAYED
+    override val deliveryStatus: String = "SENT", // PENDING, SENT, DELIVERED, READ, PLAYED
     @ColumnInfo(name = "is_deleted_by_sender")
-    val isDeletedBySender: Boolean = false,
+    override val isDeletedBySender: Boolean = false,
     @ColumnInfo(name = "deleted_at")
-    val deletedAt: Long = 0L,
+    override val deletedAt: Long = 0L,
     @ColumnInfo(name = "is_edited")
-    val isEdited: Boolean = false,
+    override val isEdited: Boolean = false,
     @ColumnInfo(name = "edited_at")
-    val editedAt: Long = 0L,
+    override val editedAt: Long = 0L,
     @ColumnInfo(name = "is_view_once")
-    val isViewOnce: Boolean = false,
+    override val isViewOnce: Boolean = false,
     @ColumnInfo(name = "view_once_state")
-    val viewOnceState: String = "NONE", // NONE, AVAILABLE, STRIPPED
+    override val viewOnceState: String = "NONE", // NONE, AVAILABLE, STRIPPED
     @ColumnInfo(name = "is_ephemeral")
-    val isEphemeral: Boolean = false,
+    override val isEphemeral: Boolean = false,
     @ColumnInfo(name = "ephemeral_duration")
-    val ephemeralDuration: Int = 0,
+    override val ephemeralDuration: Int = 0,
     @ColumnInfo(name = "ephemeral_start")
-    val ephemeralStart: Long = 0L,
+    override val ephemeralStart: Long = 0L,
     @ColumnInfo(name = "quoted_id")
-    val quotedId: String? = null,
+    override val quotedId: String? = null,
     @ColumnInfo(name = "quoted_sender")
-    val quotedSender: String? = null,
+    override val quotedSender: String? = null,
     @ColumnInfo(name = "quoted_body")
-    val quotedBody: String? = null,
+    override val quotedBody: String? = null,
     @ColumnInfo(name = "mentions_csv")
-    val mentionsCsv: String = "",
+    override val mentionsCsv: String = "",
     @ColumnInfo(name = "reaction_summary")
-    val reactionSummary: String = "",
+    override val reactionSummary: String = "",
     @ColumnInfo(name = "is_pinned", defaultValue = "0")
-    val isPinned: Boolean = false,
+    override val isPinned: Boolean = false,
     @ColumnInfo(name = "pinned_until", defaultValue = "0")
-    val pinnedUntil: Long = 0L,
+    override val pinnedUntil: Long = 0L,
     @ColumnInfo(name = "pinned_at", defaultValue = "0")
-    val pinnedAt: Long = 0L,
+    override val pinnedAt: Long = 0L,
     @ColumnInfo(name = "delivered_at", defaultValue = "0")
-    val deliveredAt: Long = 0L,
+    override val deliveredAt: Long = 0L,
     @ColumnInfo(name = "read_at", defaultValue = "0")
-    val readAt: Long = 0L,
+    override val readAt: Long = 0L,
     @ColumnInfo(name = "played_at", defaultValue = "0")
-    val playedAt: Long = 0L,
+    override val playedAt: Long = 0L,
     // Link preview card (from the sender's message, or built by Wupp when sending).
     @ColumnInfo(name = "link_url", defaultValue = "")
-    val linkUrl: String = "",
+    override val linkUrl: String = "",
     @ColumnInfo(name = "link_title", defaultValue = "")
-    val linkTitle: String = "",
+    override val linkTitle: String = "",
     @ColumnInfo(name = "link_description", defaultValue = "")
-    val linkDescription: String = "",
+    override val linkDescription: String = "",
     @ColumnInfo(name = "link_thumb_path", defaultValue = "")
-    val linkThumbPath: String = "",
+    override val linkThumbPath: String = "",
     /** Photo/video size the sender reported, so the bubble has its real shape before download. 0 = unknown. */
     @ColumnInfo(name = "media_width", defaultValue = "0")
-    val mediaWidth: Int = 0,
+    override val mediaWidth: Int = 0,
     @ColumnInfo(name = "media_height", defaultValue = "0")
-    val mediaHeight: Int = 0,
+    override val mediaHeight: Int = 0,
     /** WhatsApp also delivered an HD copy of this photo/video (hidden as a duplicate, #412). */
     @ColumnInfo(name = "has_hd_copy", defaultValue = "0")
-    val hasHdCopy: Boolean = false,
+    override val hasHdCopy: Boolean = false,
     /**
      * Type of the message this one replies to (IMAGE, VIDEO, GIF, PTT, AUDIO, DOCUMENT, STICKER),
      * or empty for text or unknown. Lets the reply bar show the right icon and a translated label
      * even when the quoted message isn't stored here (#481).
      */
     @ColumnInfo(name = "quoted_type", defaultValue = "")
-    val quotedType: String = "",
+    override val quotedType: String = "",
     /**
      * A business message's buttons, list and cards, as the bridge read them (msgType INTERACTIVE).
      * JSON; empty for every other message. See [com.wa.beastclient.ui.components.parseInteractiveCard].
      */
     @ColumnInfo(name = "interactive_json", defaultValue = "")
-    val interactiveJson: String = "",
+    override val interactiveJson: String = "",
     /** WhatsApp marked this message as forwarded. */
     @ColumnInfo(name = "is_forwarded", defaultValue = "0")
-    val isForwarded: Boolean = false,
+    override val isForwarded: Boolean = false,
     /** WhatsApp's forward count: 0 on a first forward, 5 or more shows "Forwarded many times". */
     @ColumnInfo(name = "forwarding_score", defaultValue = "0")
-    val forwardingScore: Int = 0,
+    override val forwardingScore: Int = 0,
     /** Photos and videos sent together share their album's id; the chat shows them in one bubble. */
     @ColumnInfo(name = "album_parent_id", defaultValue = "")
-    val albumParentId: String = "",
+    override val albumParentId: String = "",
     /** Sent to you through the sender's broadcast list; it shows in their own chat with a broadcast icon. */
     @ColumnInfo(name = "is_broadcast", defaultValue = "0")
-    val isBroadcast: Boolean = false
-)
+    override val isBroadcast: Boolean = false
+) : ChatMessage {
+    /** A stored message always carries the text it was read with. */
+    override val isBodyCut: Boolean get() = false
+}
 
 @Fts4(contentEntity = MessageEntity::class)
 @Entity(tableName = "messages_fts")

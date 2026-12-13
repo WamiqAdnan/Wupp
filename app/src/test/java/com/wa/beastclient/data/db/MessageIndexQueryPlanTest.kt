@@ -152,13 +152,13 @@ class MessageIndexQueryPlanTest {
             assertUsesCompositeIndexWithNoTempBTree(
                 sqldb,
                 "pagingMessages raw",
-                "SELECT $SAFE_MESSAGE_COLUMNS FROM messages WHERE chat_jid = ? ORDER BY timestamp DESC, id DESC",
+                "SELECT $MESSAGE_ROW_COLUMNS FROM messages WHERE chat_jid = ? ORDER BY timestamp DESC, id DESC",
                 arrayOf(chatA)
             )
             assertUsesCompositeIndexWithNoTempBTree(
                 sqldb,
                 "pagingMessages Room wrapper",
-                "SELECT * FROM (SELECT $SAFE_MESSAGE_COLUMNS FROM messages WHERE chat_jid = ? ORDER BY timestamp DESC, id DESC) LIMIT ? OFFSET ?",
+                "SELECT * FROM (SELECT $MESSAGE_ROW_COLUMNS FROM messages WHERE chat_jid = ? ORDER BY timestamp DESC, id DESC) LIMIT ? OFFSET ?",
                 arrayOf(chatA, 40, 0)
             )
 

@@ -76,7 +76,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.core.location.LocationManagerCompat
-import com.wa.beastclient.data.db.MessageEntity
+import com.wa.beastclient.data.db.ChatMessage
 import com.wa.beastclient.ui.theme.WaColors
 import com.wa.beastclient.ui.theme.contrastingContentColor
 import java.util.Locale
@@ -366,7 +366,7 @@ fun LocationMapPreviewCanvas(
 
 @Composable
 fun LocationMessageCard(
-    msg: MessageEntity,
+    msg: ChatMessage,
     payload: ParsedLocationPayload,
     colors: WaColors,
     onClick: () -> Unit,

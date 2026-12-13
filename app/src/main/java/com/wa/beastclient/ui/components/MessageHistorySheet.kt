@@ -69,7 +69,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.wa.beastclient.data.db.ChatEntity
 import com.wa.beastclient.data.db.MessageEditEntity
-import com.wa.beastclient.data.db.MessageEntity
+import com.wa.beastclient.data.db.ChatMessage
 import com.wa.beastclient.ui.theme.LocalWaColors
 import com.wa.beastclient.ui.theme.LocalWaMonoFamily
 import com.wa.beastclient.ui.theme.LocalWuppShowSeconds
@@ -94,21 +94,21 @@ enum class MessageHistoryFilter(@androidx.annotation.StringRes val labelRes: Int
 }
 
 internal data class HistoryEventEntry(
-    val message: MessageEntity,
+    val message: ChatMessage,
     val edits: List<MessageEditEntity>,
     val eventTimestampMs: Long
 )
 
 internal fun buildMessageHistoryEntries(
-    deletedMessages: List<MessageEntity>,
-    editedMessages: List<MessageEntity>,
+    deletedMessages: List<ChatMessage>,
+    editedMessages: List<ChatMessage>,
     editsByMessageId: Map<String, List<MessageEditEntity>>,
     filter: MessageHistoryFilter,
     query: String,
     chatNamesByJid: Map<String, String>,
     chatJidFilter: String? = null
 ): List<HistoryEventEntry> {
-    val combinedById = LinkedHashMap<String, MessageEntity>()
+    val combinedById = LinkedHashMap<String, ChatMessage>()
     if (filter != MessageHistoryFilter.EDITED) {
         deletedMessages.forEach { combinedById[it.id] = it }
     }
@@ -155,14 +155,14 @@ private fun formatHistoryTimestamp(epochMs: Long, includeSeconds: Boolean, use24
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MessageHistorySheet(
-    deletedMessages: List<MessageEntity>,
-    editedMessages: List<MessageEntity>,
+    deletedMessages: List<ChatMessage>,
+    editedMessages: List<ChatMessage>,
     allEdits: List<MessageEditEntity>,
     chats: List<ChatEntity>,
     initialChatJid: String? = null,
     initialFilter: MessageHistoryFilter = MessageHistoryFilter.ALL,
     onJumpToChat: (String) -> Unit,
-    onDeleteEntry: (MessageEntity) -> Unit = {},
+    onDeleteEntry: (ChatMessage) -> Unit = {},
     onClearAll: (scopedChatJid: String?) -> Unit = {},
     onDismiss: () -> Unit,
     participantMeta: Map<String, com.wa.beastclient.ui.ResolvedParticipantUi> = emptyMap(),

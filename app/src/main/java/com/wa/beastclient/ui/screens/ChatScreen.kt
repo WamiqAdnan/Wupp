@@ -288,7 +288,9 @@ import com.wa.beastclient.core.service.WaRealtimeService
 import com.wa.beastclient.ui.components.NotSentRed
 import com.wa.beastclient.data.db.ChatEntity
 import com.wa.beastclient.data.db.ContactEntity
-import com.wa.beastclient.data.db.MessageEntity
+import com.wa.beastclient.data.db.ChatMessage
+import com.wa.beastclient.data.db.MessageRow
+import com.wa.beastclient.data.db.displayCopy
 import com.wa.beastclient.data.db.MessageReactionEntity
 import com.wa.beastclient.data.media.OutboundQualityMode
 import com.wa.beastclient.ui.components.CallBackConfirmSheet
@@ -467,7 +469,7 @@ fun ChatScreen(
         .collectAsStateWithLifecycle(initialValue = remember(chatJid) { viewModel.cachedChat(chatJid) })
     val contact by remember(chatJid) { viewModel.observeContact(chatJid) }.collectAsStateWithLifecycle(initialValue = null)
     val pinnedMessages by remember(chatJid) { viewModel.observePinnedMessages(chatJid) }.collectAsStateWithLifecycle(initialValue = emptyList())
-    var pinDurationDialogTarget by remember(chatJid) { mutableStateOf<MessageEntity?>(null) }
+    var pinDurationDialogTarget by remember(chatJid) { mutableStateOf<ChatMessage?>(null) }
     val isChannel = chatJid.endsWith("@newsletter")
     // Channels you own or admin get a message box for text posts and polls. Photos, videos,
     // voice notes and stickers can't be posted to a channel from Wupp yet.
@@ -518,12 +520,12 @@ fun ChatScreen(
             a == jid || (alt != null && a == alt) || WaRealtimeService.persistedLidToPn[a] == jid
         }
     }
-    val isAdminSender: (MessageEntity) -> Boolean = { m ->
+    val isAdminSender: (ChatMessage) -> Boolean = { m ->
         if (m.isFromMe) isSelfGroupAdmin else isAdminJid(m.senderJid)
     }
     // Only member replies to an admin's post fold away; a reply to a reply stays in the chat,
     // so nothing ends up hidden under a message that is itself hidden.
-    val isAnnouncementReply: (MessageEntity) -> Boolean = { m ->
+    val isAnnouncementReply: (ChatMessage) -> Boolean = { m ->
         threadsEnabled && !m.quotedId.isNullOrBlank() && !isAdminSender(m) &&
             isAdminJid(m.quotedSender.orEmpty())
     }
@@ -531,7 +533,7 @@ fun ChatScreen(
         if (!threadsEnabled) emptyMap()
         else quotedReplies.filter { isAnnouncementReply(it) }.groupBy { it.quotedId.orEmpty() }
     }
-    var announcementThreadTarget by remember(chatJid) { mutableStateOf<MessageEntity?>(null) }
+    var announcementThreadTarget by remember(chatJid) { mutableStateOf<ChatMessage?>(null) }
     val effectivePrivacy by remember(chatJid) { viewModel.observeEffectivePrivacy(chatJid) }.collectAsStateWithLifecycle(initialValue = null)
     val stealthConfig by viewModel.stealthConfig.collectAsStateWithLifecycle()
     // #481: the tail goes on the first bubble of a run when it sits at the top (WhatsApp style),
@@ -571,13 +573,13 @@ fun ChatScreen(
         runWithGhostGuardOnly(afterGhost)
     }
     // Declared here (not further down) so stickers can be sent as a reply too.
-    var replyTarget by remember { mutableStateOf<MessageEntity?>(null) }
+    var replyTarget by remember { mutableStateOf<ChatMessage?>(null) }
     fun sendStickerWithConfirm(
         file: File,
         soundPath: String = "",
         soundMimeType: String = "",
         soundDurationSec: Int = 0,
-        source: MessageEntity? = null
+        source: ChatMessage? = null
     ) {
         if (stealthConfig.confirmStickerSend) {
             pendingStickerConfirm = PendingStickerConfirm(file, soundPath, soundMimeType, soundDurationSec, source)
@@ -976,7 +978,7 @@ fun ChatScreen(
         }
     }
     var lastLatestMsgId by remember(chatJid) { mutableStateOf<String?>(null) }
-    var latestVisibleMsg: MessageEntity? = null
+    var latestVisibleMsg: ChatMessage? = null
     val latestPeekCount = minOf(pagedItems.itemCount, 8)
     for (idx in 0 until latestPeekCount) {
         val candidate = pagedItems.peek(idx)
@@ -1112,7 +1114,7 @@ fun ChatScreen(
             return@LaunchedEffect
         }
         val nowMs = System.currentTimeMillis()
-        var newlyReadMsg: MessageEntity? = null
+        var newlyReadMsg: ChatMessage? = null
         outgoing.forEach { m ->
             val prev = prevOutgoingStatusById[m.id]
             val curr = m.deliveryStatus
@@ -1358,27 +1360,27 @@ fun ChatScreen(
 
     var showSearchInChat by remember { mutableStateOf(false) }
     var inChatQuery by remember { mutableStateOf("") }
-    var inChatMatches by remember { mutableStateOf<List<MessageEntity>>(emptyList()) }
+    var inChatMatches by remember { mutableStateOf<List<ChatMessage>>(emptyList()) }
     var showOverflow by remember { mutableStateOf(false) }
     var showSelectionOverflow by remember { mutableStateOf(false) }
 
     var showGhostOverrideSheet by remember { mutableStateOf(false) }
     var showStickerStudioDialog by remember { mutableStateOf(false) }
     var showChatHistorySheet by remember { mutableStateOf(false) }
-    var editHistoryTarget by remember { mutableStateOf<MessageEntity?>(null) }
-    var reactionDetailsTarget by remember { mutableStateOf<MessageEntity?>(null) }
-    var groupReceiptsTarget by remember { mutableStateOf<MessageEntity?>(null) }
-    var actionMenuTarget by remember { mutableStateOf<MessageEntity?>(null) }
-    var deleteConfirmTarget by remember { mutableStateOf<MessageEntity?>(null) }
-    var forwardTarget by remember { mutableStateOf<MessageEntity?>(null) }
+    var editHistoryTarget by remember { mutableStateOf<ChatMessage?>(null) }
+    var reactionDetailsTarget by remember { mutableStateOf<ChatMessage?>(null) }
+    var groupReceiptsTarget by remember { mutableStateOf<ChatMessage?>(null) }
+    var actionMenuTarget by remember { mutableStateOf<ChatMessage?>(null) }
+    var deleteConfirmTarget by remember { mutableStateOf<ChatMessage?>(null) }
+    var forwardTarget by remember { mutableStateOf<ChatMessage?>(null) }
     var showMoreReactionEmojis by remember { mutableStateOf(false) }
     var showReactionEmojiInput by remember { mutableStateOf(false) }
-    var editMessageDialogTarget by remember { mutableStateOf<MessageEntity?>(null) }
-    var mediaLightboxTarget by remember { mutableStateOf<MessageEntity?>(null) }
+    var editMessageDialogTarget by remember { mutableStateOf<ChatMessage?>(null) }
+    var mediaLightboxTarget by remember { mutableStateOf<ChatMessage?>(null) }
     // The album page (all photos and videos of one album), by message id.
     var albumPageIds by remember(chatJid) { mutableStateOf<List<String>?>(null) }
-    var pendingViewOnceSheetTarget by remember { mutableStateOf<MessageEntity?>(null) }
-    var activeStickerActionMsg by remember { mutableStateOf<MessageEntity?>(null) }
+    var pendingViewOnceSheetTarget by remember { mutableStateOf<ChatMessage?>(null) }
+    var activeStickerActionMsg by remember { mutableStateOf<ChatMessage?>(null) }
     var pdfViewerTarget by remember { mutableStateOf<Pair<File, String>?>(null) }
     var pendingOutboundPreviews by remember { mutableStateOf<List<StagedOutboundMedia>>(emptyList()) }
     // The camera was opened from the preview to add more items to it.
@@ -1389,17 +1391,17 @@ fun ChatScreen(
     var showWallpaperDialog by remember { mutableStateOf(false) }
     var showShareLocationSheet by remember { mutableStateOf(false) }
     var showCreatePollDialog by remember { mutableStateOf(false) }
-    var callMessageActionTarget by remember { mutableStateOf<MessageEntity?>(null) }
-    var callInfoDialogTarget by remember { mutableStateOf<MessageEntity?>(null) }
+    var callMessageActionTarget by remember { mutableStateOf<ChatMessage?>(null) }
+    var callInfoDialogTarget by remember { mutableStateOf<ChatMessage?>(null) }
     var showScheduleDialog by remember { mutableStateOf(false) }
     var showQuickSchedule by remember { mutableStateOf(false) }
     var showScheduledSheet by remember { mutableStateOf(false) }
     var editingScheduledMessage by remember { mutableStateOf<ScheduledMessage?>(null) }
     // Multi-selection: keyed by message id so toggling is O(1).
-    var selectedMessages by remember(chatJid) { mutableStateOf<Map<String, MessageEntity>>(emptyMap()) }
+    var selectedMessages by remember(chatJid) { mutableStateOf<Map<String, ChatMessage>>(emptyMap()) }
     // Bulk delete/forward targets (populated when the user triggers the action from multi-select bar).
-    var deleteConfirmTargets by remember { mutableStateOf<List<MessageEntity>>(emptyList()) }
-    var forwardTargets by remember { mutableStateOf<List<MessageEntity>>(emptyList()) }
+    var deleteConfirmTargets by remember { mutableStateOf<List<ChatMessage>>(emptyList()) }
+    var forwardTargets by remember { mutableStateOf<List<ChatMessage>>(emptyList()) }
 
     BackHandler(enabled = showAttachTray) {
         showAttachTray = false
@@ -1429,7 +1431,7 @@ fun ChatScreen(
         showSelectionOverflow = false
     }
 
-    val toggleMessageSelection: (MessageEntity) -> Unit = { tapped ->
+    val toggleMessageSelection: (ChatMessage) -> Unit = { tapped ->
         showMoreReactionEmojis = false
         showSelectionOverflow = false
         val single = actionMenuTarget
@@ -1461,7 +1463,7 @@ fun ChatScreen(
         }
     }
     // Long-press on an album selects all of it, like WhatsApp; again clears it.
-    val toggleAlbumSelection: (List<MessageEntity>) -> Unit = { items ->
+    val toggleAlbumSelection: (List<ChatMessage>) -> Unit = { items ->
         showMoreReactionEmojis = false
         showSelectionOverflow = false
         val allSelected = items.all { selectedMessages.containsKey(it.id) }
@@ -1658,7 +1660,7 @@ fun ChatScreen(
 
     // Replying should put the cursor in the message box and bring up the keyboard.
     val replyWindowInfo = androidx.compose.ui.platform.LocalWindowInfo.current
-    val startReplyTo: (MessageEntity) -> Unit = { target ->
+    val startReplyTo: (ChatMessage) -> Unit = { target ->
         replyTarget = target
         if (!isRecordingVoice) {
             holdDockForIme = showEmojiPicker || showAttachTray
@@ -1678,7 +1680,24 @@ fun ChatScreen(
         }
     }
 
-    var selectTextTarget by remember(chatJid) { mutableStateOf<MessageEntity?>(null) }
+    // Chat rows carry only the start of very long texts (Part A3.4). Anything that uses the text
+    // itself (copy, select, edit, edit history) gets the whole stored message first.
+    val withWholeMessage: (ChatMessage, (ChatMessage) -> Unit) -> Unit = { m, block ->
+        if (!m.isBodyCut) block(m) else scope.launch { block(viewModel.loadFullMessage(m) ?: m) }
+    }
+    val withWholeMessages: (List<ChatMessage>, (List<ChatMessage>) -> Unit) -> Unit = { ms, block ->
+        if (ms.none { it.isBodyCut }) {
+            block(ms)
+        } else {
+            scope.launch { block(ms.map { m -> if (m.isBodyCut) viewModel.loadFullMessage(m) ?: m else m }) }
+        }
+    }
+    val fullMessageTextLoader: suspend (String) -> String? = remember(viewModel) {
+        val loader: suspend (String) -> String? = { id -> viewModel.loadFullMessageText(id) }
+        loader
+    }
+
+    var selectTextTarget by remember(chatJid) { mutableStateOf<ChatMessage?>(null) }
     selectTextTarget?.let { target ->
         val selectableText = target.body.ifBlank { target.audioTranscript.orEmpty() }
         com.wa.beastclient.ui.components.SelectMessageTextSheet(
@@ -1692,8 +1711,8 @@ fun ChatScreen(
         )
     }
 
-    var pendingTranscribeSetupTarget by remember(chatJid) { mutableStateOf<MessageEntity?>(null) }
-    val requestTranscribeVoiceNote: (MessageEntity) -> Unit = { target ->
+    var pendingTranscribeSetupTarget by remember(chatJid) { mutableStateOf<ChatMessage?>(null) }
+    val requestTranscribeVoiceNote: (ChatMessage) -> Unit = { target ->
         val transcriptState = com.wa.beastclient.data.media.VoiceTranscriptionManager.state.value
         if (!transcriptState.isModelDownloaded) {
             pendingTranscribeSetupTarget = target
@@ -1736,7 +1755,7 @@ fun ChatScreen(
         )
     }
 
-    val triggerSingleMessageAction: (MessageEntity, Boolean, SelectionBarAction) -> Unit = { selectedMsg, isSelectedDoc, action ->
+    val triggerSingleMessageAction: (ChatMessage, Boolean, SelectionBarAction) -> Unit = { selectedMsg, isSelectedDoc, action ->
         showSelectionOverflow = false
         when (action) {
             SelectionBarAction.REPLY -> {
@@ -1769,14 +1788,16 @@ fun ChatScreen(
                 }
             }
             SelectionBarAction.EDIT -> {
-                editMessageDialogTarget = selectedMsg
+                withWholeMessage(selectedMsg) { editMessageDialogTarget = it }
                 actionMenuTarget = null
                 showMoreReactionEmojis = false
             }
             SelectionBarAction.COPY -> {
-                val copyText = selectedMsg.body.ifBlank { selectedMsg.audioTranscript.orEmpty() }
-                clipboard.setText(AnnotatedString(copyText))
-                Toast.makeText(context, appString(R.string.chat_message_copied), Toast.LENGTH_SHORT).show()
+                withWholeMessage(selectedMsg) { whole ->
+                    val copyText = whole.body.ifBlank { whole.audioTranscript.orEmpty() }
+                    clipboard.setText(AnnotatedString(copyText))
+                    Toast.makeText(context, appString(R.string.chat_message_copied), Toast.LENGTH_SHORT).show()
+                }
                 actionMenuTarget = null
                 showMoreReactionEmojis = false
             }
@@ -1805,12 +1826,12 @@ fun ChatScreen(
                 showMoreReactionEmojis = false
             }
             SelectionBarAction.MESSAGE_INFO -> {
-                groupReceiptsTarget = selectedMsg
+                withWholeMessage(selectedMsg) { groupReceiptsTarget = it }
                 actionMenuTarget = null
                 showMoreReactionEmojis = false
             }
             SelectionBarAction.EDIT_HISTORY -> {
-                editHistoryTarget = selectedMsg
+                withWholeMessage(selectedMsg) { editHistoryTarget = it }
                 actionMenuTarget = null
                 showMoreReactionEmojis = false
             }
@@ -1834,7 +1855,7 @@ fun ChatScreen(
                 showMoreReactionEmojis = false
             }
             SelectionBarAction.SELECT_TEXT -> {
-                selectTextTarget = selectedMsg
+                withWholeMessage(selectedMsg) { selectTextTarget = it }
                 actionMenuTarget = null
                 showMoreReactionEmojis = false
             }
@@ -1863,7 +1884,7 @@ fun ChatScreen(
         }
     }
 
-    val labelForSingleAction: (MessageEntity, Boolean, SelectionBarAction) -> String = { selectedMsg, isSelectedDoc, action ->
+    val labelForSingleAction: (ChatMessage, Boolean, SelectionBarAction) -> String = { selectedMsg, isSelectedDoc, action ->
         when (action) {
             SelectionBarAction.REPLY -> appString(R.string.ui_full_screen_media_viewer_reply)
             SelectionBarAction.FORWARD -> appString(R.string.chat_forward)
@@ -1949,10 +1970,12 @@ fun ChatScreen(
                                 if (hasText) {
                                     IconButton(
                                         onClick = {
-                                            val text = msgs.sortedBy { it.timestamp }
-                                                .joinToString("\n") { it.body }
-                                            clipboard.setText(AnnotatedString(text))
-                                            Toast.makeText(context, if (msgs.size == 1) appString(R.string.chat_one_message_copied) else appString(R.string.chat_messages_copied, msgs.size), Toast.LENGTH_SHORT).show()
+                                            withWholeMessages(msgs) { whole ->
+                                                val text = whole.sortedBy { it.timestamp }
+                                                    .joinToString("\n") { it.body }
+                                                clipboard.setText(AnnotatedString(text))
+                                                Toast.makeText(context, if (whole.size == 1) appString(R.string.chat_one_message_copied) else appString(R.string.chat_messages_copied, whole.size), Toast.LENGTH_SHORT).show()
+                                            }
                                             selectedMessages = emptyMap()
                                         },
                                         modifier = Modifier.size(40.dp)
@@ -2663,7 +2686,10 @@ fun ChatScreen(
                             }
                         )
                 ) {
-                    CompositionLocalProvider(LocalReadMore provides readMore) {
+                    CompositionLocalProvider(
+                        LocalReadMore provides readMore,
+                        com.wa.beastclient.ui.components.LocalFullMessageText provides fullMessageTextLoader
+                    ) {
                     LazyColumn(
                         state = listState,
                         modifier = Modifier
@@ -2721,7 +2747,7 @@ fun ChatScreen(
                         // Remember: reverseLayout=true -> index + 1 is visually ABOVE index
                         // (for an album, above its oldest item).
                         var nextVisibleIdx = (albumRun?.oldestIndex ?: index) + 1
-                        var above: MessageEntity? = null
+                        var above: ChatMessage? = null
                         // True when the message above isn't loaded yet. Then we can't tell the day,
                         // so no date pill is drawn (it used to show a wrong extra one mid-day).
                         var aboveNotLoaded = false
@@ -2753,7 +2779,7 @@ fun ChatScreen(
                             (msgSenderKey.isBlank() && aboveSenderKey.isNotBlank()) ||
                             aboveSenderKey != msgSenderKey
                         var prevVisibleIdx = index - 1
-                        var below: MessageEntity? = null
+                        var below: ChatMessage? = null
                         while (prevVisibleIdx >= 0) {
                             val candidate = pagedItems.peek(prevVisibleIdx)
                             if (candidate != null && !isHiddenPlaceholderMessage(candidate) && !isAnnouncementReply(candidate)) {
@@ -3034,7 +3060,7 @@ fun ChatScreen(
                                         onQuickForward = handleQuickForward,
                                         onClickReaction = { reactionDetailsTarget = msg },
                                         reactionBadgeText = badgeText,
-                                        onClickEditBadge = { editHistoryTarget = msg },
+                                        onClickEditBadge = { withWholeMessage(msg) { editHistoryTarget = it } },
                                         onClickQuoted = jumpToQuotedMessage,
                                         onManualSendPlayedReceipt = { viewModel.markAudioPlayedExplicitly(msg) },
                                         onAutoRequestDownload = { viewModel.requestMediaDownload(msg, userInitiated = false) },
@@ -3097,7 +3123,7 @@ fun ChatScreen(
                                             onQuickForward = handleQuickForward,
                                             onClickReaction = { reactionDetailsTarget = msg },
                                             reactionBadgeText = badgeText,
-                                            onClickEditBadge = { editHistoryTarget = msg },
+                                            onClickEditBadge = { withWholeMessage(msg) { editHistoryTarget = it } },
                                             onClickQuoted = jumpToQuotedMessage,
                                             onManualSendPlayedReceipt = { viewModel.markAudioPlayedExplicitly(msg) },
                                             onAutoRequestDownload = { viewModel.requestMediaDownload(msg, userInitiated = false) },
@@ -3264,7 +3290,7 @@ fun ChatScreen(
                     }
 
                 // Bubble-Anchored Emoji Reaction Pill + Floating Liquid Glass Context Menu Column
-                var lastReactionTarget by remember { mutableStateOf<MessageEntity?>(null) }
+                var lastReactionTarget by remember { mutableStateOf<ChatMessage?>(null) }
                 LaunchedEffect(actionMenuTarget) {
                     if (actionMenuTarget != null) {
                         lastReactionTarget = actionMenuTarget
@@ -6403,7 +6429,7 @@ fun ChatScreen(
             if (liveTarget.isViewOnce) kotlinx.coroutines.flow.flowOf(emptyList())
             else viewModel.observeChatGalleryMedia(chatJid)
         }.collectAsStateWithLifecycle(initialValue = emptyList())
-        val resolveSenderLabel: (MessageEntity) -> String = { item ->
+        val resolveSenderLabel: (ChatMessage) -> String = { item ->
             if (item.isFromMe) {
                 "You"
             } else if (chat?.isGroup == true) {
@@ -6462,7 +6488,7 @@ fun ChatScreen(
             },
             onMarkViewOnceSeen = { item ->
                 viewModel.markViewOnceOpened(item)
-                mediaLightboxTarget = item.copy(viewOnceState = "STRIPPED", deliveryStatus = "PLAYED")
+                mediaLightboxTarget = item.displayCopy(viewOnceState = "STRIPPED", deliveryStatus = "PLAYED")
                 Toast.makeText(context, appString(R.string.view_once_marked_seen_toast), Toast.LENGTH_SHORT).show()
             },
             gallery = galleryItems,
@@ -6879,7 +6905,7 @@ fun ChatScreen(
 }
 
 internal fun findLoadedQuotedItemIndex(
-    items: List<MessageEntity?>,
+    items: List<ChatMessage?>,
     quotedId: String
 ): Int {
     val cleanId = quotedId.trim()
@@ -6893,7 +6919,7 @@ internal enum class MessageDeleteDialogMode {
     DELETE_OUTGOING_OPTIONS
 }
 
-internal fun resolveMessageDeleteDialogMode(msg: MessageEntity): MessageDeleteDialogMode = when {
+internal fun resolveMessageDeleteDialogMode(msg: ChatMessage): MessageDeleteDialogMode = when {
     msg.isDeletedBySender -> MessageDeleteDialogMode.PERMANENT_DELETE_CAPTURED
     msg.isFromMe -> MessageDeleteDialogMode.DELETE_OUTGOING_OPTIONS
     else -> MessageDeleteDialogMode.DELETE_FOR_ME_INCOMING
@@ -6921,7 +6947,7 @@ internal data class SelectionBarLayout(
 )
 
 internal fun resolveSelectionBarLayout(
-    msg: MessageEntity,
+    msg: ChatMessage,
     isChannel: Boolean,
     isGroupAnnounceLocked: Boolean,
     isGroup: Boolean,
@@ -6965,7 +6991,7 @@ internal fun resolveSelectionBarLayout(
 }
 
 internal fun resolveFloatingContextActions(
-    msg: MessageEntity,
+    msg: ChatMessage,
     isChannel: Boolean,
     isGroupAnnounceLocked: Boolean,
     isDocument: Boolean
@@ -7022,7 +7048,7 @@ private fun ActionSheetRow(
 @OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun MessageBubbleRow(
-    msg: MessageEntity,
+    msg: ChatMessage,
     isGroup: Boolean,
     isChannel: Boolean = false,
     channelDisplayName: String = "",
@@ -7071,10 +7097,10 @@ internal fun MessageBubbleRow(
     pollVoterName: (com.wa.beastclient.data.db.PollVoteEntity) -> String = { it.voterJid.substringBefore("@") },
     onPollVote: ((List<String>) -> Unit)? = null,
     // Photos and videos sent together, oldest first; drawn as one 2×2 grid when not empty.
-    album: List<MessageEntity> = emptyList(),
+    album: List<ChatMessage> = emptyList(),
     isAlbumItemDownloading: (String) -> Boolean = { false },
-    onOpenAlbumItem: (MessageEntity) -> Unit = {},
-    onDownloadAlbumItem: (MessageEntity, Boolean) -> Unit = { _, _ -> },
+    onOpenAlbumItem: (ChatMessage) -> Unit = {},
+    onDownloadAlbumItem: (ChatMessage, Boolean) -> Unit = { _, _ -> },
     onOpenAlbum: () -> Unit = {},
     onLongPressAlbum: () -> Unit = onLongPress,
     onRequestTranscribe: (() -> Unit)? = null
@@ -7917,7 +7943,11 @@ internal fun MessageBubbleRow(
                             if (albumCaption.isNotBlank()) {
                                 Box(modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)) {
                                     InlineTimestampMessage(
-                                        msg = msg.copy(body = albumCaption),
+                                        // The caption may come from another photo in the album: only load more text when it's this one's.
+                                        msg = msg.displayCopy(
+                                            body = albumCaption,
+                                            isBodyCut = msg.isBodyCut && msg.body == albumCaption
+                                        ),
                                         mentionDisplayResolver = mentionDisplayResolver
                                     )
                                 }
@@ -8641,7 +8671,7 @@ private fun MessageTagLabel(
     }
 }
 
-private fun isHiddenPlaceholderMessage(msg: MessageEntity): Boolean {
+private fun isHiddenPlaceholderMessage(msg: ChatMessage): Boolean {
     return msg.msgType == "UNKNOWN" &&
         msg.body.isBlank() &&
         msg.localMediaPath.isNullOrBlank() &&
@@ -8978,7 +9008,7 @@ private const val MESSAGE_FADE_IN_MS = 200
  */
 private const val PAGED_REPEAT_WINDOW = 12
 
-private fun isRepeatOfEarlierPagedItem(items: LazyPagingItems<MessageEntity>, index: Int, id: String): Boolean {
+private fun isRepeatOfEarlierPagedItem(items: LazyPagingItems<MessageRow>, index: Int, id: String): Boolean {
     val from = (index - PAGED_REPEAT_WINDOW).coerceAtLeast(0)
     for (i in index - 1 downTo from) {
         if (items.peek(i)?.id == id) return true
@@ -8986,7 +9016,7 @@ private fun isRepeatOfEarlierPagedItem(items: LazyPagingItems<MessageEntity>, in
     return false
 }
 
-private fun pagedMessageKey(items: LazyPagingItems<MessageEntity>, index: Int): Any {
+private fun pagedMessageKey(items: LazyPagingItems<MessageRow>, index: Int): Any {
     val id = items.peek(index)?.id ?: return "paged_slot_$index"
     return if (isRepeatOfEarlierPagedItem(items, index, id)) "paged_repeat_${id}_$index" else id
 }
@@ -9215,7 +9245,7 @@ internal fun initialOpenScrollTarget(
 internal fun localUnreadDividerFrom(
     chatJid: String,
     unreadCount: Int,
-    newestFirst: List<MessageEntity>
+    newestFirst: List<ChatMessage>
 ): com.wa.beastclient.core.service.UnreadDividerState? {
     if (unreadCount <= 0) return null
     val needed = unreadCount.coerceAtMost(500)
@@ -9230,7 +9260,7 @@ internal fun localUnreadDividerFrom(
 }
 
 /** Mirrors the filter of WaDao.getRecentVisibleIncomingIds. */
-internal fun countsTowardUnreadDivider(m: MessageEntity): Boolean =
+internal fun countsTowardUnreadDivider(m: ChatMessage): Boolean =
     !m.isFromMe &&
         m.msgType != "SYSTEM" &&
         !(m.msgType == "UNKNOWN" &&
@@ -9310,7 +9340,7 @@ private val mediaPrefetchDispatcher = Dispatchers.IO.limitedParallelism(1)
  * right size) by the time they scroll in. Only files already on the phone; nothing is downloaded.
  */
 private suspend fun prefetchMediaPreviews(
-    items: androidx.paging.compose.LazyPagingItems<MessageEntity>,
+    items: androidx.paging.compose.LazyPagingItems<MessageRow>,
     firstVisible: Int,
     lastVisible: Int
 ) {
@@ -9724,10 +9754,10 @@ private fun resolveSenderDisplayInfo(
 }
 
 private fun resolveQuotedBannerSender(
-    msg: MessageEntity,
+    msg: ChatMessage,
     isChannel: Boolean,
     channelDisplayName: String,
-    loadedMessagesById: Map<String, MessageEntity>,
+    loadedMessagesById: Map<String, ChatMessage>,
     quotedMsgMeta: Map<String, QuotedSenderMeta>,
     participantMeta: Map<String, ResolvedParticipantUi>,
     chatsByJid: Map<String, ChatEntity>,
@@ -9793,7 +9823,7 @@ internal fun ViewOnceSlimRow(
     italic: Boolean,
     contentDescription: String,
     timeText: String,
-    msg: MessageEntity,
+    msg: ChatMessage,
     onClick: () -> Unit,
     onLongClick: () -> Unit
 ) {
@@ -9837,7 +9867,7 @@ internal fun ViewOnceSlimRow(
 }
 
 @Composable
-private fun StickerSoundButton(msg: MessageEntity, modifier: Modifier = Modifier) {
+private fun StickerSoundButton(msg: ChatMessage, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val playingId by StickerSoundPlayer.playingId.collectAsStateWithLifecycle()
     val soundPaths by WaRealtimeService.stickerSoundPaths.collectAsStateWithLifecycle()
@@ -9903,7 +9933,7 @@ private fun StickerSoundButton(msg: MessageEntity, modifier: Modifier = Modifier
 
 @Composable
 private fun StickerMessageBubbleItem(
-    msg: MessageEntity,
+    msg: ChatMessage,
     showSeconds: Boolean,
     isDownloadingMedia: Boolean,
     mediaDownloadError: String?,
@@ -10381,7 +10411,7 @@ private fun maybeShowHoldForVideoHint(context: android.content.Context) {
 }
 
 /** Text for a thread reply with no body (photo, sticker...). */
-private fun threadReplyFallbackText(msg: MessageEntity): String = when (msg.msgType) {
+private fun threadReplyFallbackText(msg: ChatMessage): String = when (msg.msgType) {
     "IMAGE" -> appString(R.string.home_photo)
     "VIDEO" -> appString(R.string.home_video)
     "STICKER" -> appString(R.string.home_sticker)
@@ -10394,7 +10424,7 @@ private fun threadReplyFallbackText(msg: MessageEntity): String = when (msg.msgT
 /** "5 replies" under a community announcement (#395). */
 @Composable
 private fun AnnouncementRepliesPill(
-    replies: List<MessageEntity>,
+    replies: List<ChatMessage>,
     alignEnd: Boolean,
     startInset: Dp,
     onClick: () -> Unit
@@ -10538,7 +10568,7 @@ internal fun playedReceiptsBlocked(sendPlayed: Boolean?): Boolean = sendPlayed !
 /** Size of the round forward button beside photos and videos (WhatsApp's is about this big). */
 private const val QUICK_FORWARD_BUTTON_DP = 36
 
-private fun hasLocalMediaFile(m: MessageEntity): Boolean =
+private fun hasLocalMediaFile(m: ChatMessage): Boolean =
     !m.localMediaPath.isNullOrBlank() && File(m.localMediaPath).let { it.exists() && it.length() > 0L }
 
 /**
@@ -10547,12 +10577,12 @@ private fun hasLocalMediaFile(m: MessageEntity): Boolean =
  */
 @Composable
 private fun MediaAlbumGrid(
-    items: List<MessageEntity>,
-    newest: MessageEntity,
+    items: List<ChatMessage>,
+    newest: ChatMessage,
     isSelectionMode: Boolean,
     isItemDownloading: (String) -> Boolean,
-    onOpenItem: (MessageEntity) -> Unit,
-    onDownloadItem: (MessageEntity, Boolean) -> Unit,
+    onOpenItem: (ChatMessage) -> Unit,
+    onDownloadItem: (ChatMessage, Boolean) -> Unit,
     onOpenAlbum: () -> Unit,
     onToggleSelect: () -> Unit,
     onLongPress: () -> Unit,
@@ -10630,7 +10660,7 @@ private fun MediaAlbumGrid(
 /** One square tile of an album: the picture, or its blurred preview with a download button. */
 @Composable
 private fun MediaAlbumTile(
-    item: MessageEntity,
+    item: ChatMessage,
     size: androidx.compose.ui.unit.Dp,
     plusCount: Int,
     isDownloading: Boolean,
@@ -10761,11 +10791,11 @@ private fun MediaAlbumTile(
 /** Every photo and video of one album, full width, like WhatsApp's album page. */
 @Composable
 private fun MediaAlbumPage(
-    items: List<MessageEntity>,
+    items: List<ChatMessage>,
     title: String,
     isItemDownloading: (String) -> Boolean,
-    onOpenItem: (MessageEntity) -> Unit,
-    onDownloadItem: (MessageEntity) -> Unit,
+    onOpenItem: (ChatMessage) -> Unit,
+    onDownloadItem: (ChatMessage) -> Unit,
     onDismiss: () -> Unit
 ) {
     val colors = LocalWaColors.current
@@ -10846,7 +10876,7 @@ private data class PendingStickerConfirm(
     val soundPath: String = "",
     val soundMimeType: String = "",
     val soundDurationSec: Int = 0,
-    val source: MessageEntity? = null
+    val source: ChatMessage? = null
 )
 
 /** How the edit window lines up text for the chat's direction; Auto follows the text itself. */

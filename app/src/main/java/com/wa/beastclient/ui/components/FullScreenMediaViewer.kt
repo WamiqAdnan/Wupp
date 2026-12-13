@@ -81,7 +81,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
-import com.wa.beastclient.data.db.MessageEntity
+import com.wa.beastclient.data.db.ChatMessage
 import com.wa.beastclient.ui.theme.LocalWuppShowSeconds
 import com.wa.beastclient.ui.theme.LocalWuppUse24Hour
 import androidx.lifecycle.Lifecycle
@@ -102,7 +102,7 @@ import androidx.compose.ui.res.stringResource
 import com.wa.beastclient.R
 
 /** Pages shown by the lightbox: the surrounding chat media when [target] is part of it. */
-internal fun resolveLightboxPages(target: MessageEntity, gallery: List<MessageEntity>): List<MessageEntity> =
+internal fun resolveLightboxPages(target: ChatMessage, gallery: List<ChatMessage>): List<ChatMessage> =
     if (gallery.any { it.id == target.id }) gallery else listOf(target)
 
 /** Photo grows from its bubble to full screen. */
@@ -139,23 +139,23 @@ internal fun centeredLightboxPageKey(pages: List<androidx.compose.foundation.pag
 internal fun centeredPageKey(keyOffsets: List<Pair<Any, Int>>): String? =
     keyOffsets.minByOrNull { kotlin.math.abs(it.second) }?.first as? String
 
-internal fun resolveLightboxStartIndex(pages: List<MessageEntity>, targetId: String): Int =
+internal fun resolveLightboxStartIndex(pages: List<ChatMessage>, targetId: String): Int =
     pages.indexOfFirst { it.id == targetId }.coerceAtLeast(0)
 
-internal fun resolveLightboxPageKey(pages: List<MessageEntity>, index: Int): String =
+internal fun resolveLightboxPageKey(pages: List<ChatMessage>, index: Int): String =
     pages.getOrNull(index)?.id ?: "page_$index"
 
 @Composable
 fun FullScreenMediaViewer(
-    msg: MessageEntity,
+    msg: ChatMessage,
     senderDisplayName: String,
     onDismiss: () -> Unit,
-    onSaveToGallery: (MessageEntity) -> Unit,
-    onReply: ((MessageEntity) -> Unit)? = null,
-    onQuickReaction: ((MessageEntity, String) -> Unit)? = null,
-    onMarkViewOnceSeen: ((MessageEntity) -> Unit)? = null,
-    gallery: List<MessageEntity> = emptyList(),
-    senderDisplayNameFor: (MessageEntity) -> String = { senderDisplayName },
+    onSaveToGallery: (ChatMessage) -> Unit,
+    onReply: ((ChatMessage) -> Unit)? = null,
+    onQuickReaction: ((ChatMessage, String) -> Unit)? = null,
+    onMarkViewOnceSeen: ((ChatMessage) -> Unit)? = null,
+    gallery: List<ChatMessage> = emptyList(),
+    senderDisplayNameFor: (ChatMessage) -> String = { senderDisplayName },
     /** Where the tapped bubble is on screen. The photo grows out of it and shrinks back on close. */
     originBounds: androidx.compose.ui.geometry.Rect? = null
 ) {
@@ -636,7 +636,7 @@ private fun LightboxDarkOrb(
 
 @Composable
 private fun MediaLightboxPage(
-    msg: MessageEntity,
+    msg: ChatMessage,
     isActivePage: Boolean,
     showChrome: Boolean,
     onToggleChrome: () -> Unit
@@ -774,7 +774,7 @@ private fun LightboxPreviewStill(bitmap: androidx.compose.ui.graphics.ImageBitma
 
 @Composable
 private fun LightboxMessagePlaceholder(
-    msg: MessageEntity,
+    msg: ChatMessage,
     onToggleChrome: () -> Unit
 ) {
     Box(

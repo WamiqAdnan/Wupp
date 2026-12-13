@@ -45,6 +45,7 @@ import com.wa.beastclient.data.db.PollEntity
 import com.wa.beastclient.data.db.PollVoteEntity
 import com.wa.beastclient.data.db.GroupReceiptEntity
 import com.wa.beastclient.data.db.MessageEditEntity
+import com.wa.beastclient.data.db.ChatMessage
 import com.wa.beastclient.data.db.MessageEntity
 import com.wa.beastclient.data.db.MessageReactionEntity
 import com.wa.beastclient.data.db.PresenceLogEntity
@@ -2024,7 +2025,7 @@ class WaRealtimeService : Service() {
                 for (i in 0 until msgsArr.length()) {
                     val m = msgsArr.optJSONObject(i) ?: continue
                     val hdParentId = m.optString("hdParentId")
-                    if (hdParentId.isNotBlank() && (hdParentId in batchIds || dao.getMessage(hdParentId) != null)) {
+                    if (hdParentId.isNotBlank() && (hdParentId in batchIds || dao.messageExists(hdParentId))) {
                         hdParentIds.add(hdParentId)
                         continue
                     }
@@ -2575,7 +2576,7 @@ class WaRealtimeService : Service() {
     private suspend fun handleMessageUpsert(json: JSONObject) {
         // The HD copy of a photo or video we already have: keep just the first one (#412).
         val hdParentId = json.optString("hdParentId")
-        if (hdParentId.isNotBlank() && dao.getMessage(hdParentId) != null) {
+        if (hdParentId.isNotBlank() && dao.messageExists(hdParentId)) {
             // Show "HD" on the copy we kept.
             dao.markHasHdCopy(listOf(hdParentId))
             return
@@ -5667,7 +5668,7 @@ class WaRealtimeService : Service() {
             else -> NetworkReaction.NONE
         }
 
-        internal fun isForwardableMessageType(msg: MessageEntity): Boolean {
+        internal fun isForwardableMessageType(msg: ChatMessage): Boolean {
             if (msg.isViewOnce || msg.msgType == "VIEW_ONCE_STRIPPED" || msg.isDeletedBySender) return false
             val upper = msg.msgType.uppercase()
             if (upper in setOf("CALL", "SYSTEM", "UNDECRYPTABLE", "UNKNOWN")) return false
@@ -6543,7 +6544,7 @@ class WaRealtimeService : Service() {
         private val downloadingStartedAtMs = ConcurrentHashMap<String, Long>()
         private val markOpenedAfterDownloadIds = ConcurrentHashMap.newKeySet<String>()
 
-        internal fun isViewOnceStubWithoutKeys(msg: MessageEntity): Boolean =
+        internal fun isViewOnceStubWithoutKeys(msg: ChatMessage): Boolean =
             msg.msgType == "VIEW_ONCE_STUB" ||
                 msg.msgType == "VIEW_ONCE_STRIPPED" ||
                 msg.mimeType.equals("application/x-view-once-stub", ignoreCase = true)
@@ -6556,7 +6557,7 @@ class WaRealtimeService : Service() {
             isAndroidCompanion
 
         internal fun isViewOnceBlockedDownload(
-            msg: MessageEntity,
+            msg: ChatMessage,
             userInitiated: Boolean = false,
             viewOnceDownloadAllowed: Boolean = isViewOnceDownloadAllowed(_bridgeStatus.value.isAndroidCompanion)
         ): Boolean =
@@ -6565,12 +6566,12 @@ class WaRealtimeService : Service() {
                 (msg.msgType == "VIEW_ONCE_STRIPPED" && msg.viewOnceState == "STRIPPED") ||
                 (!userInitiated && isViewOnceStubWithoutKeys(msg))
 
-        fun downloadViewOnce(context: Context, msg: MessageEntity) {
+        fun downloadViewOnce(context: Context, msg: ChatMessage) {
             if (msg.id.isBlank() || !msg.isViewOnce) return
             requestMediaDownload(context, msg, userInitiated = true)
         }
 
-        fun downloadViewOnceAndMarkOpened(context: Context, msg: MessageEntity) {
+        fun downloadViewOnceAndMarkOpened(context: Context, msg: ChatMessage) {
             if (msg.id.isBlank() || !msg.isViewOnce) return
             if (!isViewOnceDownloadAllowed(_bridgeStatus.value.isAndroidCompanion)) return
             markOpenedAfterDownloadIds.add(msg.id)
@@ -6667,7 +6668,7 @@ class WaRealtimeService : Service() {
          * one sticker at a time, like the official app. If the file is already on the phone the
          * bridge answers straight away without any server traffic.
          */
-        fun requestStickerSoundDownload(context: Context, msg: MessageEntity) {
+        fun requestStickerSoundDownload(context: Context, msg: ChatMessage) {
             if (msg.id.isBlank() || msg.msgType != "STICKER" || msg.durationSec <= 0) return
             val soundId = stickerSoundId(msg.id)
             val nowMs = System.currentTimeMillis()
@@ -6699,7 +6700,7 @@ class WaRealtimeService : Service() {
             }
         }
 
-        fun requestMediaDownload(context: Context, msg: MessageEntity, userInitiated: Boolean = true) {
+        fun requestMediaDownload(context: Context, msg: ChatMessage, userInitiated: Boolean = true) {
             if (msg.id.isBlank()) return
             if (isViewOnceBlockedDownload(msg, userInitiated = userInitiated)) return
             val nowMs = System.currentTimeMillis()
@@ -6772,12 +6773,13 @@ class WaRealtimeService : Service() {
                     while (System.currentTimeMillis() < giveUpAtMs &&
                         _downloadingMediaIds.value.contains(msg.id) &&
                         downloadingStartedAtMs[msg.id] == nowMs &&
-                        dao.getMessage(msg.id)?.localMediaPath.isNullOrBlank() &&
+                        dao.getMessageCapped(msg.id)?.localMediaPath.isNullOrBlank() &&
                         runCatching { Whatsbridge.isMediaDownloadInFlight(msg.id) }.getOrDefault(false)
                     ) {
                         delay(2_000L)
                     }
-                    val refreshed = dao.getMessage(msg.id)
+                    // Only the file path and view-once state are read here, so the capped row is enough.
+                    val refreshed = dao.getMessageCapped(msg.id)
                     if (refreshed?.localMediaPath.isNullOrBlank() &&
                         _downloadingMediaIds.value.contains(msg.id) &&
                         downloadingStartedAtMs[msg.id] == nowMs
@@ -6846,7 +6848,7 @@ class WaRealtimeService : Service() {
             }
         }
 
-        private suspend fun triggerMediaDownloadWithAnchor(dao: WaDao, msg: MessageEntity) {
+        private suspend fun triggerMediaDownloadWithAnchor(dao: WaDao, msg: ChatMessage) {
             val now = System.currentTimeMillis()
             if (lastChatHistoryAnchorMs.size > 256) {
                 lastChatHistoryAnchorMs.entries.removeIf { now - it.value >= 300_000L }
@@ -7421,7 +7423,7 @@ class WaRealtimeService : Service() {
          * message that you wrote yourself goes out as a new message ([Whatsbridge.NOT_FORWARDED]),
          * so it has no label, like on WhatsApp.
          */
-        internal fun nextForwardingScore(msg: MessageEntity): Int = when {
+        internal fun nextForwardingScore(msg: ChatMessage): Int = when {
             msg.isForwarded -> {
                 val next = msg.forwardingScore.coerceAtLeast(0) + 1
                 if (next >= FREQUENTLY_FORWARDED_SCORE) FREQUENTLY_FORWARDED_SENTINEL else next
@@ -7431,14 +7433,14 @@ class WaRealtimeService : Service() {
         }
 
         /** Shows "Forwarded many times". */
-        fun isFrequentlyForwarded(msg: MessageEntity): Boolean =
+        fun isFrequentlyForwarded(msg: ChatMessage): Boolean =
             msg.isForwarded && msg.forwardingScore >= FREQUENTLY_FORWARDED_SCORE
 
         /**
          * How many chats [msgs] can go to at once. Raised from 5 to [MAX_FORWARD_RECIPIENTS]; past the
          * first 5 they're sent slowly, a few seconds apart (see [forwardGapMs]).
          */
-        fun forwardRecipientLimit(msgs: Collection<MessageEntity>): Int = MAX_FORWARD_RECIPIENTS
+        fun forwardRecipientLimit(msgs: Collection<ChatMessage>): Int = MAX_FORWARD_RECIPIENTS
 
         suspend fun forwardMessageToChats(
             context: Context,
@@ -8027,7 +8029,7 @@ class WaRealtimeService : Service() {
                 }
             }
 
-        suspend fun sendManualPlayedReceipt(context: Context, msg: MessageEntity): Result<Unit> =
+        suspend fun sendManualPlayedReceipt(context: Context, msg: ChatMessage): Result<Unit> =
             withContext(Dispatchers.IO) {
                 runCatching {
                     if (StealthMatrixManager.config.value.offlineMode) return@runCatching
@@ -8041,7 +8043,7 @@ class WaRealtimeService : Service() {
                 }
             }
 
-        fun markViewOnceOpened(context: Context, msg: MessageEntity) {
+        fun markViewOnceOpened(context: Context, msg: ChatMessage) {
             if (msg.id.isBlank() || !msg.isViewOnce) return
             val appCtx = context.applicationContext
             companionScope.launch {

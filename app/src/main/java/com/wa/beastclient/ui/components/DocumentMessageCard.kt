@@ -69,7 +69,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.FileProvider
 import com.wa.beastclient.R
-import com.wa.beastclient.data.db.MessageEntity
+import com.wa.beastclient.data.db.ChatMessage
 import com.wa.beastclient.domain.security.AppLockManager
 import com.wa.beastclient.ui.theme.WaColors
 import kotlinx.coroutines.Dispatchers
@@ -100,7 +100,7 @@ internal fun resolveDocumentCaptionLine(body: String): String =
 /**
  * Returns true when [msg] represents a document attachment (PDF, Office file, archive, etc.).
  */
-internal fun isDocumentMessage(msg: MessageEntity): Boolean {
+internal fun isDocumentMessage(msg: ChatMessage): Boolean {
     if (msg.isDeletedBySender || msg.isViewOnce || msg.msgType == "VIEW_ONCE_STRIPPED") return false
     if (isContactMessage(msg)) return false
     val upper = msg.msgType.uppercase(Locale.US)
@@ -126,7 +126,7 @@ internal fun isDocumentMessage(msg: MessageEntity): Boolean {
         ext in DOC_EXTENSIONS
 }
 
-internal fun isPdfDocument(msg: MessageEntity, localFile: File? = null): Boolean {
+internal fun isPdfDocument(msg: ChatMessage, localFile: File? = null): Boolean {
     if (msg.mimeType.contains("pdf", ignoreCase = true)) return true
     if (resolveDocumentTitleLine(msg.body).endsWith(".pdf", ignoreCase = true)) return true
     if (localFile != null && localFile.extension.equals("pdf", ignoreCase = true)) return true
@@ -140,7 +140,7 @@ internal fun isPdfDocument(msg: MessageEntity, localFile: File? = null): Boolean
     return false
 }
 
-internal fun isApkDocument(msg: MessageEntity, localFile: File? = null): Boolean {
+internal fun isApkDocument(msg: ChatMessage, localFile: File? = null): Boolean {
     val mime = msg.mimeType.trim()
     if (mime.equals("application/vnd.android.package-archive", ignoreCase = true)) return true
     if (resolveDocumentTitleLine(msg.body).endsWith(".apk", ignoreCase = true)) return true
@@ -148,7 +148,7 @@ internal fun isApkDocument(msg: MessageEntity, localFile: File? = null): Boolean
     return false
 }
 
-internal fun resolveDocumentMimeType(msg: MessageEntity, localFile: File? = null): String {
+internal fun resolveDocumentMimeType(msg: ChatMessage, localFile: File? = null): String {
     val rawMime = msg.mimeType.trim()
     if (rawMime.isNotBlank() && !rawMime.equals("application/octet-stream", ignoreCase = true)) {
         return rawMime
@@ -187,7 +187,7 @@ internal fun resolveDocumentExtensionLabel(mimeType: String, fileName: String): 
     }
 }
 
-internal fun resolveDocumentDisplayName(msg: MessageEntity, mimeType: String, localFile: File?): String {
+internal fun resolveDocumentDisplayName(msg: ChatMessage, mimeType: String, localFile: File?): String {
     val title = resolveDocumentTitleLine(msg.body)
     if (title.isNotBlank()) return title
     val extLabel = resolveDocumentExtensionLabel(mimeType, localFile?.name.orEmpty()).lowercase(Locale.US)
@@ -195,7 +195,7 @@ internal fun resolveDocumentDisplayName(msg: MessageEntity, mimeType: String, lo
     return "Document.$safeExt"
 }
 
-internal fun buildDocumentExportFileName(msg: MessageEntity, localFile: File): String {
+internal fun buildDocumentExportFileName(msg: ChatMessage, localFile: File): String {
     val resolvedMime = resolveDocumentMimeType(msg, localFile)
     val rawName = resolveDocumentTitleLine(msg.body)
     val extLabel = resolveDocumentExtensionLabel(resolvedMime, rawName).lowercase(Locale.US)
@@ -263,7 +263,7 @@ internal fun formatDocumentMetaLine(
  */
 fun openDocumentNatively(
     context: Context,
-    msg: MessageEntity,
+    msg: ChatMessage,
     localFile: File,
     onFallbackPdfViewer: (File) -> Unit
 ) {
@@ -365,7 +365,7 @@ private fun renderPdfFirstPagePreview(file: File): PdfFirstPagePreview? {
 @OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun DocumentMessageCard(
-    msg: MessageEntity,
+    msg: ChatMessage,
     localFile: File?,
     colors: WaColors,
     isDownloading: Boolean,

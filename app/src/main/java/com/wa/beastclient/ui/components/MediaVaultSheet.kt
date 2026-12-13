@@ -100,7 +100,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.wa.beastclient.data.db.MessageEntity
+import com.wa.beastclient.data.db.ChatMessage
 import com.wa.beastclient.data.db.StatusEntity
 import com.wa.beastclient.data.media.EagerMediaVault
 import com.wa.beastclient.domain.security.AppLockConfig
@@ -175,7 +175,7 @@ private fun formatVaultDate(epochMs: Long): String {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MediaVaultSheet(
-    viewOnceMessages: List<MessageEntity>,
+    viewOnceMessages: List<ChatMessage>,
     statuses: List<StatusEntity>,
     vaultLockEnabled: Boolean,
     appLockConfig: AppLockConfig,

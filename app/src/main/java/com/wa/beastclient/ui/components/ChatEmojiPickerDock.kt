@@ -108,7 +108,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.emoji2.emojipicker.EmojiPickerView
 import com.wa.beastclient.R
-import com.wa.beastclient.data.db.MessageEntity
+import com.wa.beastclient.data.db.ChatMessage
 import com.wa.beastclient.data.media.BuiltinSticker
 import com.wa.beastclient.data.media.CuppyPackManager
 import com.wa.beastclient.data.media.CustomStickerItem
@@ -199,16 +199,16 @@ fun ChatEmojiPickerDock(
     onDismiss: () -> Unit = {},
     onEmojiSelected: (String) -> Unit = {},
     onBackspace: () -> Unit = {},
-    recentStickers: List<MessageEntity> = emptyList(),
-    favoriteStickers: List<MessageEntity> = emptyList(),
+    recentStickers: List<ChatMessage> = emptyList(),
+    favoriteStickers: List<ChatMessage> = emptyList(),
     favoriteStickerKeys: Set<String> = emptySet(),
     cuppyStickers: List<BuiltinSticker> = emptyList(),
     customStickers: List<CustomStickerItem> = emptyList(),
-    onStickerSelected: (MessageEntity) -> Unit = {},
+    onStickerSelected: (ChatMessage) -> Unit = {},
     onSendBuiltinSticker: (BuiltinSticker) -> Unit = {},
     onSendCustomSticker: (CustomStickerItem) -> Unit = {},
     onDeleteCustomSticker: (CustomStickerItem) -> Unit = {},
-    onToggleFavorite: (MessageEntity) -> Unit = {},
+    onToggleFavorite: (ChatMessage) -> Unit = {},
     onCreateSticker: () -> Unit = {},
     /** Called each time the sticker tab shows, to fetch favorites synced from the phone. */
     onStickerTabShown: () -> Unit = {},
@@ -217,7 +217,7 @@ fun ChatEmojiPickerDock(
     var selectedTab by rememberSaveable { mutableStateOf(DockTab.STICKER) }
     var isSearchActive by rememberSaveable { mutableStateOf(false) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
-    var contextStickerItem by remember { mutableStateOf<Any?>(null) } // MessageEntity or BuiltinSticker
+    var contextStickerItem by remember { mutableStateOf<Any?>(null) } // ChatMessage or BuiltinSticker
 
     val latestOnEmojiSelected by rememberUpdatedState(onEmojiSelected)
     val latestOnBackspace by rememberUpdatedState(onBackspace)
@@ -1016,7 +1016,7 @@ fun ChatEmojiPickerDock(
             },
             text = {
                 Column(modifier = Modifier.fillMaxWidth()) {
-                    if (item is MessageEntity) {
+                    if (item is ChatMessage) {
                         val isFav = isStickerMatchedByFavoriteKeys(
                             sha256 = item.mediaSha256,
                             localPath = item.localMediaPath,

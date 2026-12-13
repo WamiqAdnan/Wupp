@@ -1,6 +1,6 @@
 package com.wa.beastclient.ui.screens
 
-import com.wa.beastclient.data.db.MessageEntity
+import com.wa.beastclient.data.db.ChatMessage
 
 /**
  * Content type for a chat row, so the message list can reuse a photo bubble for the next photo
@@ -9,7 +9,7 @@ import com.wa.beastclient.data.db.MessageEntity
  * Kept coarse on purpose: direction plus the bubble's main layout. Finer splits (quoted or not,
  * edited or not) would leave fewer rows to reuse from.
  */
-internal fun messageRowContentType(msg: MessageEntity?): String {
+internal fun messageRowContentType(msg: ChatMessage?): String {
     if (msg == null) return "msg_placeholder"
     val kind = when (msg.msgType) {
         "IMAGE", "VIDEO", "GIF" -> "media"

@@ -271,8 +271,8 @@ interface WaDao {
     suspend fun countPinnedChats(): Int
 
     /** Messages in a chat that quote another one (used for community announcement threads). */
-    @Query("SELECT $SAFE_MESSAGE_COLUMNS FROM messages WHERE chat_jid = :chatJid AND quoted_id IS NOT NULL AND quoted_id != '' ORDER BY timestamp ASC LIMIT 2000")
-    fun observeQuotedReplies(chatJid: String): kotlinx.coroutines.flow.Flow<List<MessageEntity>>
+    @Query("SELECT $MESSAGE_ROW_COLUMNS FROM messages WHERE chat_jid = :chatJid AND quoted_id IS NOT NULL AND quoted_id != '' ORDER BY timestamp ASC LIMIT 2000")
+    fun observeQuotedReplies(chatJid: String): kotlinx.coroutines.flow.Flow<List<MessageRow>>
 
     @Query("UPDATE chats SET pin_order = 0 WHERE is_pinned = 0 AND pin_order != 0")
     suspend fun clearStaleUnpinnedPinOrders()
@@ -789,8 +789,9 @@ interface WaDao {
     )
     suspend fun getNextEphemeralExpiryMs(): Long?
 
-    @Query("SELECT $SAFE_MESSAGE_COLUMNS FROM messages WHERE chat_jid = :chatJid ORDER BY timestamp DESC, id DESC")
-    fun pagingMessages(chatJid: String): PagingSource<Int, MessageEntity>
+    /** Chat timeline as slim display rows (Part A3.4). Load the whole message with [getMessage]. */
+    @Query("SELECT $MESSAGE_ROW_COLUMNS FROM messages WHERE chat_jid = :chatJid ORDER BY timestamp DESC, id DESC")
+    fun pagingMessages(chatJid: String): PagingSource<Int, MessageRow>
 
     @Query("SELECT $SAFE_MESSAGE_COLUMNS FROM messages WHERE chat_jid = :chatJid ORDER BY timestamp DESC, id DESC LIMIT :limit")
     fun observeRecentMessages(chatJid: String, limit: Int = 200): Flow<List<MessageEntity>>
@@ -886,8 +887,74 @@ interface WaDao {
     )
     fun observeChatLinkMessages(chatJid: String): Flow<List<MessageEntity>>
 
+    /** One message with its big text columns capped (see [SAFE_MESSAGE_COLUMNS]). Use [getMessage]. */
     @Query("SELECT $SAFE_MESSAGE_COLUMNS FROM messages WHERE id = :messageId LIMIT 1")
-    suspend fun getMessage(messageId: String): MessageEntity?
+    suspend fun getMessageCapped(messageId: String): MessageEntity?
+
+    @Query(
+        "SELECT length(body) AS body, length(audio_transcript) AS audio_transcript, " +
+            "length(quoted_body) AS quoted_body, length(interactive_json) AS interactive_json " +
+            "FROM messages WHERE id = :messageId LIMIT 1"
+    )
+    suspend fun getMessageTextLengths(messageId: String): MessageTextLengths?
+
+    @Query("SELECT substr(audio_transcript, :startPos, :length) FROM messages WHERE id = :messageId LIMIT 1")
+    suspend fun getMessageTranscriptChunk(messageId: String, startPos: Int, length: Int): String?
+
+    @Query("SELECT substr(quoted_body, :startPos, :length) FROM messages WHERE id = :messageId LIMIT 1")
+    suspend fun getMessageQuotedBodyChunk(messageId: String, startPos: Int, length: Int): String?
+
+    @Query("SELECT substr(interactive_json, :startPos, :length) FROM messages WHERE id = :messageId LIMIT 1")
+    suspend fun getMessageInteractiveChunk(messageId: String, startPos: Int, length: Int): String?
+
+    /** True if a message with this id is stored, without reading any of it. */
+    @Query("SELECT EXISTS(SELECT 1 FROM messages WHERE id = :messageId)")
+    suspend fun messageExists(messageId: String): Boolean
+
+    /**
+     * The whole stored message, with every text column complete (Part A3.4).
+     *
+     * Small rows come back in one read. A column longer than the CursorWindow-safe cap is read
+     * again in chunks, so even a multi-MB text never crosses the 2 MB CursorWindow in one piece.
+     * Every read-modify-write must start here: saving a capped copy would cut the stored text.
+     */
+    suspend fun getMessage(messageId: String): MessageEntity? {
+        val capped = getMessageCapped(messageId) ?: return null
+        // A Kotlin string is never shorter than its SQLite character count, so anything under a cap
+        // here wasn't cut. Most messages stop here with a single read (history sync calls this a lot).
+        val maybeCut = capped.body.length >= CURSOR_WINDOW_SAFE_BODY_CHARS ||
+            (capped.audioTranscript?.length ?: 0) >= CURSOR_WINDOW_SAFE_BODY_CHARS ||
+            (capped.quotedBody?.length ?: 0) >= SAFE_QUOTED_BODY_CHARS ||
+            capped.interactiveJson.length >= CURSOR_WINDOW_SAFE_BODY_CHARS
+        if (!maybeCut) return capped
+        val lengths = getMessageTextLengths(messageId) ?: return capped
+        var full = capped
+        if (lengths.body > CURSOR_WINDOW_SAFE_BODY_CHARS) {
+            full = full.copy(body = readTextInChunks(lengths.body) { pos, n -> getMessageBodyChunk(messageId, pos, n) })
+        }
+        if ((lengths.audioTranscript ?: 0) > CURSOR_WINDOW_SAFE_BODY_CHARS) {
+            full = full.copy(
+                audioTranscript = readTextInChunks(lengths.audioTranscript ?: 0) { pos, n ->
+                    getMessageTranscriptChunk(messageId, pos, n)
+                }
+            )
+        }
+        if ((lengths.quotedBody ?: 0) > SAFE_QUOTED_BODY_CHARS) {
+            full = full.copy(
+                quotedBody = readTextInChunks(lengths.quotedBody ?: 0) { pos, n ->
+                    getMessageQuotedBodyChunk(messageId, pos, n)
+                }
+            )
+        }
+        if (lengths.interactiveJson > CURSOR_WINDOW_SAFE_BODY_CHARS) {
+            full = full.copy(
+                interactiveJson = readTextInChunks(lengths.interactiveJson) { pos, n ->
+                    getMessageInteractiveChunk(messageId, pos, n)
+                }
+            )
+        }
+        return full
+    }
 
     /** Exact character length of a message's stored body without loading it into CursorWindow. */
     @Query("SELECT length(body) FROM messages WHERE id = :messageId LIMIT 1")
@@ -2410,7 +2477,7 @@ interface WaDao {
             else -> 0
         }
 
-        fun safeSenderLabelForChatPreview(msg: MessageEntity): String {
+        fun safeSenderLabelForChatPreview(msg: ChatMessage): String {
             if (msg.isFromMe) return ""
             val cleanName = msg.senderName.trim()
             if (cleanName.isNotBlank() &&
@@ -2434,7 +2501,7 @@ interface WaDao {
             return ""
         }
 
-        fun previewTextFor(msg: MessageEntity): String {
+        fun previewTextFor(msg: ChatMessage): String {
             val voStripped = (msg.isViewOnce && msg.viewOnceState == "STRIPPED") ||
                 msg.msgType == "VIEW_ONCE_STRIPPED"
             return when {

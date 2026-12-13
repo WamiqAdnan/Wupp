@@ -72,7 +72,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.wa.beastclient.R
 import com.wa.beastclient.data.db.ChatEntity
-import com.wa.beastclient.data.db.MessageEntity
+import com.wa.beastclient.data.db.ChatMessage
 import com.wa.beastclient.data.db.WaDao
 import com.wa.beastclient.ui.screens.ContactAvatar
 import com.wa.beastclient.ui.theme.LocalWaColors
@@ -84,7 +84,7 @@ import java.io.File
 import com.wa.beastclient.ui.theme.WuppTextSize
 import com.wa.beastclient.ui.theme.WuppRadius
 
-internal fun isHiddenPeekPlaceholder(msg: MessageEntity): Boolean =
+internal fun isHiddenPeekPlaceholder(msg: ChatMessage): Boolean =
     msg.msgType == "UNKNOWN" &&
         msg.body.isBlank() &&
         msg.localMediaPath.isNullOrBlank() &&
@@ -96,9 +96,9 @@ internal fun isHiddenPeekPlaceholder(msg: MessageEntity): Boolean =
  * dropping invisible protocol placeholder rows.
  */
 internal fun orderMessagesForPeek(
-    messagesDescending: List<MessageEntity>,
+    messagesDescending: List<ChatMessage>,
     maxMessages: Int = 20
-): List<MessageEntity> = messagesDescending
+): List<ChatMessage> = messagesDescending
     .asSequence()
     .filterNot(::isHiddenPeekPlaceholder)
     .take(maxMessages.coerceAtLeast(0))
@@ -109,7 +109,7 @@ internal fun orderMessagesForPeek(
  * Resolves a concise display label for incoming group messages inside the peek preview.
  */
 internal fun resolvePeekSenderLabel(
-    msg: MessageEntity,
+    msg: ChatMessage,
     isGroupChat: Boolean,
     participantMeta: Map<String, com.wa.beastclient.ui.ResolvedParticipantUi> = emptyMap(),
     chatsByJid: Map<String, ChatEntity> = emptyMap(),
@@ -149,7 +149,7 @@ internal fun resolvePeekSenderLabel(
 /**
  * Resolves consistent display text for a message inside the peek popup.
  */
-internal fun resolvePeekMessageText(msg: MessageEntity): String =
+internal fun resolvePeekMessageText(msg: ChatMessage): String =
     WaDao.previewTextFor(msg).trim()
 
 private fun decodePeekThumbnail(path: String?): ImageBitmap? {
@@ -181,7 +181,7 @@ private data class PeekActionSpec(
 @Composable
 fun ChatPeekPopupOverlay(
     chat: ChatEntity,
-    recentMessagesDescending: List<MessageEntity>,
+    recentMessagesDescending: List<ChatMessage>,
     showSeconds: Boolean,
     backdropState: WuppBackdropState?,
     classicMode: Boolean = LocalWuppClassicUi.current,
@@ -274,7 +274,7 @@ fun ChatPeekPopupOverlay(
 @Composable
 private fun ChatPeekPreviewCard(
     chat: ChatEntity,
-    messages: List<MessageEntity>,
+    messages: List<ChatMessage>,
     showSeconds: Boolean,
     backdropState: WuppBackdropState?,
     classicMode: Boolean,
@@ -446,7 +446,7 @@ private fun ChatPeekPreviewCard(
 
 @Composable
 private fun ChatPeekMessageBubble(
-    msg: MessageEntity,
+    msg: ChatMessage,
     isGroupChat: Boolean,
     showSeconds: Boolean,
     contactsByJid: Map<String, com.wa.beastclient.data.db.ContactEntity>,

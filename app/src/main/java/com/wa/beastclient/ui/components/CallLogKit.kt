@@ -37,7 +37,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.wa.beastclient.R
 import com.wa.beastclient.core.i18n.appString
-import com.wa.beastclient.data.db.MessageEntity
+import com.wa.beastclient.data.db.ChatMessage
 import com.wa.beastclient.ui.icons.Icon
 import com.wa.beastclient.ui.theme.LocalWaColors
 import com.wa.beastclient.ui.theme.WuppRadius
@@ -109,7 +109,7 @@ fun localizeCallText(raw: String): String {
 fun localizeCallBody(body: String): String =
     body.split("|").filter { it.isNotBlank() }.joinToString(" · ") { localizeCallText(it) }
 
-fun parseCallLog(msg: MessageEntity): CallLogInfo {
+fun parseCallLog(msg: ChatMessage): CallLogInfo {
     val parts = msg.body.split("|", limit = 2)
     val rawTitle = parts.getOrNull(0)?.ifBlank { null } ?: "Voice call"
     val rawSubtitle = parts.getOrNull(1)?.ifBlank { null } ?: when {
@@ -144,10 +144,10 @@ fun parseCallLog(msg: MessageEntity): CallLogInfo {
 }
 
 /** A run of calls with one person, of one kind, on one day. Shown as a single row. */
-data class CallLogGroup(val head: MessageEntity, val info: CallLogInfo, val count: Int)
+data class CallLogGroup(val head: ChatMessage, val info: CallLogInfo, val count: Int)
 
 /** Merges back-to-back calls with the same person and outcome, newest first. */
-fun groupCallLogs(logs: List<MessageEntity>): List<CallLogGroup> {
+fun groupCallLogs(logs: List<ChatMessage>): List<CallLogGroup> {
     val out = ArrayList<CallLogGroup>(logs.size)
     for (log in logs) {
         val info = parseCallLog(log)

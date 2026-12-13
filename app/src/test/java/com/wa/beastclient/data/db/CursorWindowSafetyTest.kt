@@ -84,11 +84,14 @@ class CursorWindowSafetyTest {
             assertTrue("Expected Page result, got $pageResult", pageResult is PagingSource.LoadResult.Page)
             val paged = (pageResult as PagingSource.LoadResult.Page).data
             assertEquals(3, paged.size)
+            // The timeline reads slim rows (Part A3.4): only the start of the big texts.
             val pagedBig = paged.first { it.id == "MSG_2MB" }
-            assertEquals(CURSOR_WINDOW_SAFE_BODY_CHARS, pagedBig.body.length)
+            assertEquals(MESSAGE_ROW_BODY_PREVIEW_CHARS, pagedBig.body.length)
+            assertTrue(pagedBig.isBodyCut)
             assertTrue(pagedBig.body.startsWith("https://example.com needle_head "))
-            assertEquals(CURSOR_WINDOW_SAFE_BODY_CHARS, pagedBig.audioTranscript?.length)
-            assertEquals(2048, pagedBig.quotedBody?.length)
+            assertEquals(MESSAGE_ROW_BODY_PREVIEW_CHARS, pagedBig.audioTranscript?.length)
+            assertEquals(MESSAGE_ROW_QUOTE_CHARS, pagedBig.quotedBody?.length)
+            assertTrue(paged.filter { it.id != "MSG_2MB" }.none { it.isBodyCut })
 
             // 2. Recent messages Flow
             val recent = dao.observeRecentMessages(chatJid, limit = 20).first()
@@ -96,9 +99,13 @@ class CursorWindowSafetyTest {
             assertEquals(CURSOR_WINDOW_SAFE_BODY_CHARS, recent.first { it.id == "MSG_2MB" }.body.length)
 
             // 3. Direct lookup & boundary queries
+            // getMessage returns the whole stored message, read in chunks (Part A3.4).
             val fetched = dao.getMessage("MSG_2MB")
             assertNotNull(fetched)
-            assertEquals(CURSOR_WINDOW_SAFE_BODY_CHARS, fetched!!.body.length)
+            assertEquals(twoMbBody, fetched!!.body)
+            assertEquals(hugeTranscript, fetched.audioTranscript)
+            assertEquals(hugeQuoted, fetched.quotedBody)
+            assertEquals(CURSOR_WINDOW_SAFE_BODY_CHARS, dao.getMessageCapped("MSG_2MB")!!.body.length)
             assertEquals("MSG_AFTER", dao.getLatestMessageForChat(chatJid)?.id)
             assertEquals("MSG_2MB", dao.getNextNewerMessage(chatJid, 1_000L)?.id)
             assertEquals("MSG_BEFORE", dao.getOldestServerMessage(chatJid)?.id)

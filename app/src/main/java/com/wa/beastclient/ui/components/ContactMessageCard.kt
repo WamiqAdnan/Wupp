@@ -30,7 +30,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.wa.beastclient.data.db.MessageEntity
+import com.wa.beastclient.data.db.ChatMessage
 import com.wa.beastclient.ui.theme.WaColors
 import java.io.File
 import androidx.compose.foundation.background
@@ -43,7 +43,7 @@ import com.wa.beastclient.R
 /**
  * Returns true when this message is a shared contact attachment (vCard).
  */
-internal fun isContactMessage(msg: MessageEntity): Boolean {
+internal fun isContactMessage(msg: ChatMessage): Boolean {
     if (msg.isDeletedBySender) return false
     val upper = msg.msgType.uppercase()
     if (upper == "CONTACT") return true
@@ -57,7 +57,7 @@ internal fun isContactMessage(msg: MessageEntity): Boolean {
 /**
  * Extracts a phone number from an attached vCard file or body text if present.
  */
-internal fun extractPhoneFromVCardOrMessage(msg: MessageEntity): String? {
+internal fun extractPhoneFromVCardOrMessage(msg: ChatMessage): String? {
     val path = msg.localMediaPath
     if (!path.isNullOrBlank()) {
         val file = File(path)
@@ -82,7 +82,7 @@ internal fun extractPhoneFromVCardOrMessage(msg: MessageEntity): String? {
 /**
  * Resolves contact display name and phone number from message body and attached vCard.
  */
-internal fun resolveContactNameAndPhone(msg: MessageEntity): Pair<String, String?> {
+internal fun resolveContactNameAndPhone(msg: ChatMessage): Pair<String, String?> {
     var displayName = "Contact"
     var phoneNumber: String? = null
 
@@ -127,7 +127,7 @@ internal fun resolveContactNameAndPhone(msg: MessageEntity): Pair<String, String
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun ContactMessageCard(
-    msg: MessageEntity,
+    msg: ChatMessage,
     colors: WaColors,
     onLongClick: () -> Unit,
     onMessageClick: (String) -> Unit = {}

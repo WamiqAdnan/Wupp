@@ -42,7 +42,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.wa.beastclient.R
-import com.wa.beastclient.data.db.MessageEntity
+import com.wa.beastclient.data.db.ChatMessage
 import com.wa.beastclient.data.db.WaDao
 import com.wa.beastclient.ui.theme.LocalWaColors
 import com.wa.beastclient.ui.theme.WaColors
@@ -56,10 +56,10 @@ import com.wa.beastclient.ui.theme.WuppRadius
  */
 @Composable
 fun PinnedMessageBanner(
-    pinnedMessages: List<MessageEntity>,
+    pinnedMessages: List<ChatMessage>,
     colors: WaColors = LocalWaColors.current,
-    onMessageClick: (MessageEntity) -> Unit,
-    onUnpinClick: (MessageEntity) -> Unit,
+    onMessageClick: (ChatMessage) -> Unit,
+    onUnpinClick: (ChatMessage) -> Unit,
     modifier: Modifier = Modifier
 ) {
     if (pinnedMessages.isEmpty()) return

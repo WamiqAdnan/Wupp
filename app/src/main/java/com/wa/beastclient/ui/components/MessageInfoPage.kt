@@ -57,7 +57,7 @@ import com.wa.beastclient.core.service.WaRealtimeService
 import com.wa.beastclient.data.db.ChatEntity
 import com.wa.beastclient.data.db.ContactEntity
 import com.wa.beastclient.data.db.GroupReceiptEntity
-import com.wa.beastclient.data.db.MessageEntity
+import com.wa.beastclient.data.db.ChatMessage
 import com.wa.beastclient.data.db.WaDao
 import com.wa.beastclient.domain.contacts.ParticipantDisplayResolver
 import com.wa.beastclient.ui.ResolvedParticipantUi
@@ -82,7 +82,7 @@ import kotlinx.coroutines.launch
  */
 @Composable
 internal fun MessageInfoPage(
-    msg: MessageEntity,
+    msg: ChatMessage,
     isGroup: Boolean,
     groupReceipts: List<GroupReceiptEntity>,
     showSeconds: Boolean,
@@ -170,7 +170,7 @@ internal fun MessageInfoPage(
 /** The page itself, without the window and motion (also used by screenshot tests). */
 @Composable
 internal fun MessageInfoContent(
-    msg: MessageEntity,
+    msg: ChatMessage,
     isGroup: Boolean,
     groupReceipts: List<GroupReceiptEntity>,
     showSeconds: Boolean,

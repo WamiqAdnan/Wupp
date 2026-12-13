@@ -7,6 +7,7 @@
 - Busy syncs no longer drop messages or updates, and they use steady memory.
 - Opening and scrolling large chats is faster thanks to a better message index.
 - Every message database query is now paged or capped so huge chats never spike memory.
+- Chats use less memory: very long messages load in full only when you open, copy, reply to or forward them.
 
 ### 🐛 Fixes
 - Wupp no longer crashes when you swipe back while a screen is closing.
@@ -14,6 +15,7 @@
 - Edits, deletes, reactions, and pins that arrive before their message now wait and apply automatically once the message arrives.
 - If Wupp is closed or killed in the middle of a sync, it now picks up right where it left off without losing messages.
 - Wupp no longer runs out of memory when loading large contact lists, exporting long chats, or opening huge messages.
+- Deleting or editing a very long message no longer cuts off its saved text.
 
 ## [1.1.4-pre.1] - 2026-12-10
 

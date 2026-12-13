@@ -27,7 +27,9 @@ import com.wa.beastclient.data.db.ChatEntity
 import com.wa.beastclient.data.db.ContactEntity
 import com.wa.beastclient.data.db.GroupReceiptEntity
 import com.wa.beastclient.data.db.MessageEditEntity
+import com.wa.beastclient.data.db.ChatMessage
 import com.wa.beastclient.data.db.MessageEntity
+import com.wa.beastclient.data.db.MessageRow
 import com.wa.beastclient.data.db.MessageReactionEntity
 import com.wa.beastclient.data.db.PresenceLogEntity
 import com.wa.beastclient.data.db.ProfileHistoryEntity
@@ -502,9 +504,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var recordingStartMs: Long = 0L
     private var accumulatedRecordingMs: Long = 0L
 
-    private val pagerFlowCache = object : LinkedHashMap<String, Flow<PagingData<MessageEntity>>>(16, 0.75f, true) {
+    private val pagerFlowCache = object : LinkedHashMap<String, Flow<PagingData<MessageRow>>>(16, 0.75f, true) {
         override fun removeEldestEntry(
-            eldest: MutableMap.MutableEntry<String, Flow<PagingData<MessageEntity>>>?
+            eldest: MutableMap.MutableEntry<String, Flow<PagingData<MessageRow>>>?
         ): Boolean = size > 12
     }
 
@@ -1082,7 +1084,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val downloadingMediaIds: StateFlow<Set<String>> = WaRealtimeService.downloadingMediaIds
     val failedMediaIds: StateFlow<Map<String, String>> = WaRealtimeService.failedMediaIds
 
-    fun requestMediaDownload(msg: MessageEntity, userInitiated: Boolean = true) {
+    /**
+     * The whole stored message for an action that starts from a chat row (Part A3.4). Rows and
+     * other lists only carry the start of long texts, so anything that copies, quotes, forwards,
+     * edits or sends a message must go through here. Falls back to [msg] only if it is already a
+     * stored message and the row has since been removed.
+     */
+    suspend fun loadFullMessage(msg: ChatMessage): MessageEntity? =
+        withContext(Dispatchers.IO) { runCatching { dao.getMessage(msg.id) }.getOrNull() } ?: (msg as? MessageEntity)
+
+    /** The whole text of one message, for a bubble whose row holds only the start (Part A3.4). */
+    suspend fun loadFullMessageText(messageId: String): String? =
+        withContext(Dispatchers.IO) { runCatching { dao.getMessage(messageId)?.body }.getOrNull() }
+
+    /** [loadFullMessage] for a reply target; null stays null. */
+    private suspend fun fullQuote(quoted: ChatMessage?): MessageEntity? = quoted?.let { loadFullMessage(it) }
+
+    fun requestMediaDownload(msg: ChatMessage, userInitiated: Boolean = true) {
         WaRealtimeService.requestMediaDownload(appContext, msg, userInitiated)
     }
 
@@ -1121,7 +1139,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             chat?.withLocalPins(localPins, WaRealtimeService.persistedLidToPn)
         }
 
-    fun observeQuotedReplies(chatJid: String): Flow<List<MessageEntity>> =
+    fun observeQuotedReplies(chatJid: String): Flow<List<MessageRow>> =
         activeDaoFlow.flatMapLatest { it.observeQuotedReplies(chatJid) }
 
     fun observeRecentMessages(chatJid: String, limit: Int = 20): Flow<List<MessageEntity>> =
@@ -1197,7 +1215,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun pagedMessages(chatJid: String): Flow<PagingData<MessageEntity>> = synchronized(pagerFlowCache) {
+    fun pagedMessages(chatJid: String): Flow<PagingData<MessageRow>> = synchronized(pagerFlowCache) {
         val cacheKey = "${AccountManager.activeAccountId.value}::${AccountManager.accountGeneration.value}::$chatJid"
         pagerFlowCache.getOrPut(cacheKey) {
             Pager(
@@ -1465,7 +1483,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         label: String,
         soundUri: Uri? = null,
         allowUnsavedColdStart: Boolean = false,
-        quoted: MessageEntity? = null
+        quoted: ChatMessage? = null
     ) {
         viewModelScope.launch(Dispatchers.IO) {
             val saved = saveCustomSticker(bitmap, label, soundUri) ?: return@launch
@@ -1482,7 +1500,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         chatJid: String,
         custom: CustomStickerItem,
         allowUnsavedColdStart: Boolean = false,
-        quoted: MessageEntity? = null
+        quoted: ChatMessage? = null
     ) {
         sendSticker(
             chatJid = chatJid,
@@ -2126,9 +2144,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun isGroupAnnounceLocked(chatJid: String): Flow<Boolean> =
         WaRealtimeService.announceLockedGroups.map { it.contains(chatJid) }
 
-    fun sendReaction(chatJid: String, target: MessageEntity, emoji: String) {
+    fun sendReaction(chatJid: String, target: ChatMessage, emoji: String) {
         viewModelScope.launch {
-            WaRealtimeService.sendReaction(appContext, chatJid, target, emoji)
+            val stored = loadFullMessage(target) ?: return@launch
+            WaRealtimeService.sendReaction(appContext, chatJid, stored, emoji)
                 .onFailure { err ->
                     showToast(appString(R.string.main_view_model_reaction_saved_locally, err.message ?: appString(R.string.main_view_model_offline_lower)))
                 }
@@ -2179,7 +2198,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun pinMessage(chatJid: String, target: MessageEntity, durationSec: Long) {
+    fun pinMessage(chatJid: String, target: ChatMessage, durationSec: Long) {
         viewModelScope.launch {
             WaRealtimeService.pinInChatMessage(
                 context = appContext,
@@ -2195,7 +2214,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun unpinMessage(chatJid: String, target: MessageEntity) {
+    fun unpinMessage(chatJid: String, target: ChatMessage) {
         viewModelScope.launch {
             WaRealtimeService.pinInChatMessage(
                 context = appContext,
@@ -2313,7 +2332,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun sendText(
         chatJid: String,
         text: String,
-        quoted: MessageEntity?,
+        quoted: ChatMessage?,
         ghostMentionEveryone: Boolean,
         allowUnsavedColdStart: Boolean = false,
         explicitMentionsCsv: String = "",
@@ -2325,7 +2344,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 context = appContext,
                 chatJid = chatJid,
                 text = text.trim(),
-                quoted = quoted,
+                quoted = fullQuote(quoted),
                 ghostMentionEveryone = ghostMentionEveryone,
                 allowUnsavedColdStart = allowUnsavedColdStart,
                 explicitMentionsCsv = explicitMentionsCsv,
@@ -2342,7 +2361,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         displayName: String,
         phoneNumber: String,
         vcard: String,
-        quoted: MessageEntity? = null,
+        quoted: ChatMessage? = null,
         allowUnsavedColdStart: Boolean = false
     ) {
         viewModelScope.launch {
@@ -2352,7 +2371,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 displayName = displayName,
                 phoneNumber = phoneNumber,
                 vcard = vcard,
-                quoted = quoted,
+                quoted = fullQuote(quoted),
                 allowUnsavedColdStart = allowUnsavedColdStart
             ).onFailure { err ->
                 showToast(err.message ?: appString(R.string.main_view_model_failed_to_send_contact))
@@ -2414,10 +2433,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         ScheduledMessageManager.retryScheduledMessage(appContext, id)
     }
 
-    fun forwardMessage(msg: MessageEntity, targetChatJids: List<String>) {
+    fun forwardMessage(msg: ChatMessage, targetChatJids: List<String>) {
         if (targetChatJids.isEmpty()) return
         viewModelScope.launch {
-            WaRealtimeService.forwardMessageToChats(appContext, msg, targetChatJids)
+            val full = loadFullMessage(msg) ?: return@launch
+            WaRealtimeService.forwardMessageToChats(appContext, full, targetChatJids)
                 .onSuccess { count ->
                     showToast(if (count == 1) appString(R.string.main_view_model_forwarded_to_one_chat) else appString(R.string.main_view_model_forwarded_to_chats, count))
                 }
@@ -2427,14 +2447,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun forwardMessages(msgs: List<MessageEntity>, targetChatJids: List<String>) {
+    fun forwardMessages(msgs: List<ChatMessage>, targetChatJids: List<String>) {
         if (msgs.isEmpty() || targetChatJids.isEmpty()) return
         viewModelScope.launch {
             var forwardedCount = 0
             var firstErr: Throwable? = null
             msgs.forEachIndexed { index, msg ->
                 if (index > 0) kotlinx.coroutines.delay(500L)
-                WaRealtimeService.forwardMessageToChats(appContext, msg, targetChatJids)
+                val full = loadFullMessage(msg)
+                if (full == null) {
+                    if (firstErr == null) firstErr = IllegalStateException(appString(R.string.main_view_model_forward_failed))
+                    return@forEachIndexed
+                }
+                WaRealtimeService.forwardMessageToChats(appContext, full, targetChatJids)
                     .onSuccess { forwardedCount++ }
                     .onFailure { if (firstErr == null) firstErr = it }
             }
@@ -2573,26 +2598,26 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun markAudioPlayedExplicitly(msg: MessageEntity) {
+    fun markAudioPlayedExplicitly(msg: ChatMessage) {
         viewModelScope.launch {
             WaRealtimeService.sendManualPlayedReceipt(appContext, msg)
                 .onSuccess { showToast(appString(R.string.main_view_model_sent_manual_played_receipt)) }
         }
     }
 
-    fun markViewOnceOpened(msg: MessageEntity) {
+    fun markViewOnceOpened(msg: ChatMessage) {
         WaRealtimeService.markViewOnceOpened(appContext, msg)
     }
 
-    fun downloadViewOnce(msg: MessageEntity) {
+    fun downloadViewOnce(msg: ChatMessage) {
         WaRealtimeService.downloadViewOnce(appContext, msg)
     }
 
-    fun downloadViewOnceAndMarkOpened(msg: MessageEntity) {
+    fun downloadViewOnceAndMarkOpened(msg: ChatMessage) {
         WaRealtimeService.downloadViewOnceAndMarkOpened(appContext, msg)
     }
 
-    fun deleteMessageHistoryItem(msg: MessageEntity) {
+    fun deleteMessageHistoryItem(msg: ChatMessage) {
         viewModelScope.launch(Dispatchers.IO) {
             dao.deleteEditsForMessage(msg.id)
             if (msg.isDeletedBySender) {
@@ -2796,14 +2821,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         qualityMode: OutboundQualityMode,
         isViewOnce: Boolean,
         allowUnsavedColdStart: Boolean,
-        quoted: MessageEntity? = null,
+        quoted: ChatMessage? = null,
         album: OutboundAlbumSlot? = null
     ): Boolean {
         var ok = false
         WaRealtimeService.sendMediaMessage(
             context = appContext,
             chatJid = chatJid,
-            quoted = quoted,
+            quoted = fullQuote(quoted),
             sourceFile = plan.file,
             mimeType = plan.mimeType,
             caption = caption,
@@ -2836,7 +2861,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         qualityMode: OutboundQualityMode,
         isViewOnce: Boolean,
         allowUnsavedColdStart: Boolean,
-        quoted: MessageEntity? = null
+        quoted: ChatMessage? = null
     ) {
         val plan = planOutboundSend(staged.file, staged.mimeType, staged.isVideo, isViewOnce) ?: return
         if (sendPlanned(chatJid, staged, plan, caption, qualityMode, isViewOnce, allowUnsavedColdStart, quoted)) {
@@ -2851,7 +2876,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         qualityMode: OutboundQualityMode,
         isViewOnce: Boolean = false,
         allowUnsavedColdStart: Boolean = false,
-        quoted: MessageEntity? = null
+        quoted: ChatMessage? = null
     ) {
         viewModelScope.launch {
             sendStagedMediaNow(chatJid, staged, caption, qualityMode, isViewOnce, allowUnsavedColdStart, quoted)
@@ -2892,7 +2917,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         qualityMode: OutboundQualityMode,
         isViewOnce: Boolean = false,
         allowUnsavedColdStart: Boolean = false,
-        quoted: MessageEntity? = null
+        quoted: ChatMessage? = null
     ) {
         viewModelScope.launch {
             // Videos are converted first, so a video that has to go out as a file isn't counted
@@ -2935,7 +2960,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         caption: String,
         qualityMode: OutboundQualityMode,
         allowUnsavedColdStart: Boolean = false,
-        quoted: MessageEntity? = null
+        quoted: ChatMessage? = null
     ) {
         viewModelScope.launch {
             val staged = stageMediaForPreview(uri, mimeType) ?: return@launch
@@ -2951,11 +2976,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         chatJid: String,
         stickerFile: File,
         allowUnsavedColdStart: Boolean = false,
-        quoted: MessageEntity? = null,
+        quoted: ChatMessage? = null,
         soundPath: String = "",
         soundMimeType: String = "",
         soundDurationSec: Int = 0,
-        source: MessageEntity? = null
+        source: ChatMessage? = null
     ) {
         viewModelScope.launch {
             if (!stickerFile.exists() || stickerFile.length() == 0L) {
@@ -2965,7 +2990,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             WaRealtimeService.sendMediaMessage(
                 context = appContext,
                 chatJid = chatJid,
-                quoted = quoted,
+                quoted = fullQuote(quoted),
                 sourceFile = stickerFile,
                 mimeType = "image/webp",
                 caption = "",
@@ -2989,7 +3014,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         caption: String = "",
         durationSec: Int = 0,
         allowUnsavedColdStart: Boolean = false,
-        quoted: MessageEntity? = null
+        quoted: ChatMessage? = null
     ) {
         viewModelScope.launch {
             if (!gifMp4File.exists() || gifMp4File.length() == 0L) {
@@ -3001,7 +3026,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             WaRealtimeService.sendMediaMessage(
                 context = appContext,
                 chatJid = chatJid,
-                quoted = quoted,
+                quoted = fullQuote(quoted),
                 sourceFile = plan.file,
                 mimeType = plan.mimeType,
                 forceDocument = plan.forceDocument,
@@ -3048,7 +3073,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun toggleFavoriteSticker(msg: MessageEntity): Boolean {
+    fun toggleFavoriteSticker(msg: ChatMessage): Boolean {
         val knownSoundPath = WaRealtimeService.stickerSoundPaths.value[msg.id]
             ?.takeIf { path -> path.isNotBlank() && File(path).let { it.exists() && it.length() > 0L } }
         val soundMime = knownSoundPath?.let { com.wa.beastclient.data.media.inferStickerAudioMimeType(it) }
@@ -3066,7 +3091,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         return favorited
     }
 
-    fun resolveStickerSoundForSend(msg: MessageEntity): Triple<String?, String?, Int> {
+    fun resolveStickerSoundForSend(msg: ChatMessage): Triple<String?, String?, Int> {
         stickerFavoritesStore.findFavoriteSound(
             sha256 = msg.mediaSha256,
             localPath = msg.localMediaPath,
@@ -3084,7 +3109,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
-    fun isStickerFavorite(msg: MessageEntity): Boolean =
+    fun isStickerFavorite(msg: ChatMessage): Boolean =
         stickerFavoritesStore.isFavoriteAny(
             sha256 = msg.mediaSha256,
             localPath = msg.localMediaPath,
@@ -3092,7 +3117,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         )
 
     /** Copies a keyboard sticker before the keyboard's read grant is released, then sends it. */
-    suspend fun sendKeyboardSticker(chatJid: String, uri: Uri, quoted: MessageEntity? = null) {
+    suspend fun sendKeyboardSticker(chatJid: String, uri: Uri, quoted: ChatMessage? = null) {
         val cached = withContext(Dispatchers.IO) { EagerMediaVault.copyUriToCacheFile(appContext, uri, "webp") }
         if (cached == null) {
             showToast(appString(R.string.main_view_model_unable_to_read_selected_file))
@@ -3108,7 +3133,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** Copies a keyboard GIF (MP4) before the read grant is released, then sends it as a GIF. */
-    suspend fun sendKeyboardGifMp4(chatJid: String, uri: Uri, quoted: MessageEntity? = null) {
+    suspend fun sendKeyboardGifMp4(chatJid: String, uri: Uri, quoted: ChatMessage? = null) {
         val cached = withContext(Dispatchers.IO) { EagerMediaVault.copyUriToCacheFile(appContext, uri, "mp4") }
         if (cached == null) {
             showToast(appString(R.string.main_view_model_unable_to_read_selected_file))
@@ -3137,7 +3162,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         name: String = "",
         address: String = "",
         url: String = "",
-        quoted: MessageEntity? = null,
+        quoted: ChatMessage? = null,
         allowUnsavedColdStart: Boolean = false
     ) {
         viewModelScope.launch {
@@ -3149,7 +3174,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 name = name,
                 address = address,
                 url = url,
-                quoted = quoted,
+                quoted = fullQuote(quoted),
                 allowUnsavedColdStart = allowUnsavedColdStart
             ).onFailure { err ->
                 showToast(err.message ?: appString(R.string.main_view_model_failed_to_send_location))
@@ -3162,7 +3187,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         hasRecordPermission: Boolean,
         allowUnsavedColdStart: Boolean = false,
         isViewOnce: Boolean = false,
-        quoted: MessageEntity? = null
+        quoted: ChatMessage? = null
     ) {
         if (_isRecordingVoice.value) {
             stopAndSendVoiceRecording(
@@ -3326,7 +3351,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         chatJid: String,
         allowUnsavedColdStart: Boolean = false,
         isViewOnce: Boolean = false,
-        quoted: MessageEntity? = null
+        quoted: ChatMessage? = null
     ) {
         val opusRec = activeOpusRecorder
         activeOpusRecorder = null
@@ -3394,7 +3419,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 isViewOnce = isViewOnce,
                 waveformCsvOverride = if (dispatch.isVoiceNote) recordedWaveformCsv else "",
                 allowUnsavedColdStart = allowUnsavedColdStart,
-                quoted = quoted
+                quoted = fullQuote(quoted)
             ).onFailure { err ->
                 showToast(err.message ?: appString(R.string.main_view_model_voice_send_failed))
             }

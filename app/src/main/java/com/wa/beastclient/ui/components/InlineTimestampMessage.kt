@@ -59,7 +59,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.wa.beastclient.R
-import com.wa.beastclient.data.db.MessageEntity
+import com.wa.beastclient.data.db.ChatMessage
 import com.wa.beastclient.ui.theme.LocalWaColors
 import com.wa.beastclient.ui.theme.LocalWaMonoFamily
 import com.wa.beastclient.ui.theme.LocalWuppChatFontScale
@@ -149,10 +149,16 @@ class ReadMoreState(
     /** How many times "Read more" was tapped on this message. */
     val openedSteps: (messageId: String) -> Int,
     val expand: (messageId: String) -> Unit,
-    val canCollapse: (MessageEntity) -> Boolean
+    val canCollapse: (ChatMessage) -> Boolean
 )
 
 val LocalReadMore = androidx.compose.runtime.staticCompositionLocalOf<ReadMoreState?> { null }
+
+/**
+ * Loads the whole text of a message by id (Part A3.4). Chat rows carry only the start of very long
+ * texts; a bubble asks for the rest once the reader opens past that start.
+ */
+val LocalFullMessageText = androidx.compose.runtime.staticCompositionLocalOf<(suspend (messageId: String) -> String?)?> { null }
 
 /** A long text first shows about this many characters, then "Read more". */
 internal const val READ_MORE_CHARS = 450
@@ -209,7 +215,7 @@ internal fun readMoreCut(text: String, openedSteps: Int = 0): String? {
 
 @Composable
 fun InlineTimestampMessage(
-    msg: MessageEntity,
+    msg: ChatMessage,
     modifier: Modifier = Modifier,
     mentionDisplayResolver: ((String) -> String?)? = null,
     /** The bubble behind this message is hidden, so the time and ticks get their own small pill. */
@@ -225,10 +231,21 @@ fun InlineTimestampMessage(
     // Survives recompositions so the tap handler never reads a stale layout.
     val linkLayout = androidx.compose.runtime.remember { arrayOfNulls<TextLayoutResult>(1) }
 
+    // A chat row holds only the start of a very long text. Fetch the rest once it's needed:
+    // after the first "Read more", or right away where the text isn't collapsed.
+    val readMoreForCut = LocalReadMore.current
+    val fullTextLoader = LocalFullMessageText.current
+    val needsWholeText = msg.isBodyCut && fullTextLoader != null && (
+        readMoreForCut == null || !readMoreForCut.canCollapse(msg) || readMoreForCut.openedSteps(msg.id) > 0
+        )
+    val wholeText by androidx.compose.runtime.produceState<String?>(null, msg.id, needsWholeText) {
+        if (needsWholeText) value = runCatching { fullTextLoader?.invoke(msg.id) }.getOrNull()
+    }
+    val sourceText = wholeText?.takeIf { it.length >= msg.body.length } ?: msg.body
     val displayText = if (msg.mentionsCsv.isNotBlank() && mentionDisplayResolver != null) {
-        resolveMentionsInText(msg.body, msg.mentionsCsv, mentionDisplayResolver)
+        resolveMentionsInText(sourceText, msg.mentionsCsv, mentionDisplayResolver)
     } else {
-        msg.body
+        sourceText
     }
     val timeText = formatMessageClock(msg.timestamp, includeSeconds = showSeconds, use24Hour = use24Hour)
     val linkColor = colors.accentGreen

@@ -1,6 +1,6 @@
 package com.wa.beastclient.ui.components
 
-import com.wa.beastclient.data.db.MessageEntity
+import com.wa.beastclient.data.db.ChatMessage
 import kotlin.math.abs
 
 /**
@@ -32,13 +32,13 @@ internal object MediaAlbum {
      * [newestIndex] is the row that draws the bubble; the others draw nothing.
      * [items] runs oldest first, the order they were sent.
      */
-    data class Run(val newestIndex: Int, val oldestIndex: Int, val items: List<MessageEntity>)
+    data class Run(val newestIndex: Int, val oldestIndex: Int, val items: List<ChatMessage>)
 
     /**
      * Only photos and videos join: no reply, view once or deleted message. A caption is fine on an
      * item linked to its album (it shows under the album); without a link it keeps its own bubble.
      */
-    fun canJoin(m: MessageEntity): Boolean =
+    fun canJoin(m: ChatMessage): Boolean =
         (m.msgType == "IMAGE" || m.msgType == "VIDEO") &&
             !m.mimeType.equals("image/gif", ignoreCase = true) &&
             !m.isViewOnce &&
@@ -47,10 +47,10 @@ internal object MediaAlbum {
             m.quotedId.isNullOrBlank()
 
     /** The text shown under an album: its captions in the order sent, or blank when it has none. */
-    fun caption(items: List<MessageEntity>): String =
+    fun caption(items: List<ChatMessage>): String =
         items.map { it.body.trim() }.filter { it.isNotEmpty() }.joinToString("\n")
 
-    fun sameAlbum(a: MessageEntity, b: MessageEntity): Boolean {
+    fun sameAlbum(a: ChatMessage, b: ChatMessage): Boolean {
         if (!canJoin(a) || !canJoin(b)) return false
         if (a.chatJid != b.chatJid || a.isFromMe != b.isFromMe) return false
         if (!a.isFromMe && a.senderJid != b.senderJid) return false
@@ -69,12 +69,12 @@ internal object MediaAlbum {
     fun runAt(
         index: Int,
         count: Int,
-        peek: (Int) -> MessageEntity?,
-        skip: (MessageEntity) -> Boolean = { false }
+        peek: (Int) -> ChatMessage?,
+        skip: (ChatMessage) -> Boolean = { false }
     ): Run? {
         val start = peek(index) ?: return null
         if (!canJoin(start)) return null
-        val newer = mutableListOf<Pair<Int, MessageEntity>>()
+        val newer = mutableListOf<Pair<Int, ChatMessage>>()
         var last = start
         var i = index - 1
         while (i >= 0 && index - i <= MAX_SCAN) {
@@ -85,7 +85,7 @@ internal object MediaAlbum {
             last = m
             i--
         }
-        val older = mutableListOf<Pair<Int, MessageEntity>>()
+        val older = mutableListOf<Pair<Int, ChatMessage>>()
         last = start
         i = index + 1
         while (i < count && i - index <= MAX_SCAN) {
