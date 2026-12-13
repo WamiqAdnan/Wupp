@@ -125,6 +125,7 @@ import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.Tune
 import com.wa.beastclient.domain.appearance.DEFAULT_NAV_TAB_ORDER
 import com.wa.beastclient.domain.appearance.sanitizeNavTabOrder
+import com.wa.beastclient.ui.motion.WuppMotion
 
 internal enum class ChromeSurfaceStyle {
     LIQUID_GLASS,
@@ -1070,16 +1071,18 @@ fun WuppGlassNavBar(
 
     val pressProgress by animateFloatAsState(
         targetValue = if (isScrubbing) 1f else 0f,
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = 500f),
+        animationSpec = WuppMotion.springGesture(),
         label = "liquid_nav_press_progress"
     )
     val lensScale by animateFloatAsState(
         targetValue = if (isScrubbing) 1.12f else 1f,
-        animationSpec = spring(dampingRatio = 0.65f, stiffness = 420f),
+        animationSpec = WuppMotion.springPop(),
         label = "liquid_nav_lens_scale"
     )
 
-    // Liquid stretch-and-settle animation (#67):
+    // Liquid stretch-and-settle animation (#67). The stretch comes from two different springs: the
+    // leading edge uses WuppMotion's firm gesture spring, the trailing edge the softer no-bounce
+    // layout spring, so the pill grows toward the new tab and then catches up.
     // When moving forward, the leading right edge springs ahead quickly while the trailing left edge follows with a softer spring.
     // When moving backward, the leading left edge springs ahead first while the trailing right edge follows.
     // This creates an organic jelly stretch in transit that cleanly contracts and settles back at the destination.
@@ -1102,13 +1105,13 @@ fun WuppGlassNavBar(
                 launch {
                     rightEdge.animateTo(
                         targetValue = targetRight,
-                        animationSpec = spring(dampingRatio = 0.72f, stiffness = 440f)
+                        animationSpec = WuppMotion.springGesture()
                     )
                 }
                 launch {
                     leftEdge.animateTo(
                         targetValue = targetLeft,
-                        animationSpec = spring(dampingRatio = 0.78f, stiffness = 300f)
+                        animationSpec = WuppMotion.springLayout()
                     )
                 }
             } else if (targetLeft < currentLeft - 0.001f) {
@@ -1116,13 +1119,13 @@ fun WuppGlassNavBar(
                 launch {
                     leftEdge.animateTo(
                         targetValue = targetLeft,
-                        animationSpec = spring(dampingRatio = 0.72f, stiffness = 440f)
+                        animationSpec = WuppMotion.springGesture()
                     )
                 }
                 launch {
                     rightEdge.animateTo(
                         targetValue = targetRight,
-                        animationSpec = spring(dampingRatio = 0.78f, stiffness = 300f)
+                        animationSpec = WuppMotion.springLayout()
                     )
                 }
             } else {
@@ -1130,13 +1133,13 @@ fun WuppGlassNavBar(
                 launch {
                     leftEdge.animateTo(
                         targetValue = targetLeft,
-                        animationSpec = spring(dampingRatio = 0.75f, stiffness = 400f)
+                        animationSpec = WuppMotion.springLayout()
                     )
                 }
                 launch {
                     rightEdge.animateTo(
                         targetValue = targetRight,
-                        animationSpec = spring(dampingRatio = 0.75f, stiffness = 400f)
+                        animationSpec = WuppMotion.springLayout()
                     )
                 }
             }
@@ -1158,8 +1161,8 @@ fun WuppGlassNavBar(
                     if (following) {
                         following = false
                         val target = latestActivePosition.toFloat()
-                        launch { leftEdge.animateTo(target, spring(dampingRatio = 0.8f, stiffness = 500f)) }
-                        launch { rightEdge.animateTo(target + 1f, spring(dampingRatio = 0.8f, stiffness = 500f)) }
+                        launch { leftEdge.animateTo(target, WuppMotion.springGesture()) }
+                        launch { rightEdge.animateTo(target + 1f, WuppMotion.springGesture()) }
                     }
                     return@collect
                 }
