@@ -252,6 +252,7 @@ dependencies {
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")
+    testImplementation("androidx.paging:paging-testing:3.3.2")
     testImplementation("org.robolectric:robolectric:4.18.1")
     testImplementation("io.github.takahirom.roborazzi:roborazzi:1.80.0")
     testImplementation("io.github.takahirom.roborazzi:roborazzi-compose:1.80.0")

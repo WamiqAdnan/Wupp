@@ -1,7 +1,6 @@
 package com.wa.beastclient.data.db
 
 import android.app.Application
-import androidx.paging.PagingSource
 import androidx.room.Room
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -49,12 +48,7 @@ class MessageRowTest {
         msgType = type
     )
 
-    private suspend fun timeline(): List<MessageRow> {
-        val result = dao.pagingMessages(chat).load(
-            PagingSource.LoadParams.Refresh(key = null, loadSize = 50, placeholdersEnabled = false)
-        )
-        return (result as PagingSource.LoadResult.Page).data
-    }
+    private suspend fun timeline(): List<MessageRow> = dao.newestMessageRows(chat, 50)
 
     @Test
     fun rowsCapHeavyTextAndFlagOnlyRealCuts() = runBlocking {

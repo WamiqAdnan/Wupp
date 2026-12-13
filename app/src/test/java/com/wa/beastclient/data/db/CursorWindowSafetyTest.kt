@@ -73,8 +73,9 @@ class CursorWindowSafetyTest {
                 )
             )
 
-            // 1. PagingSource (main chat timeline)
-            val pageResult = dao.pagingMessages(chatJid).load(
+            // 1. PagingSource (main chat timeline, keyset pages since Part A3.5)
+            val source = MessageKeysetPagingSource(db, dao, chatJid)
+            val pageResult = source.load(
                 PagingSource.LoadParams.Refresh(
                     key = null,
                     loadSize = 20,
@@ -92,6 +93,7 @@ class CursorWindowSafetyTest {
             assertEquals(MESSAGE_ROW_BODY_PREVIEW_CHARS, pagedBig.audioTranscript?.length)
             assertEquals(MESSAGE_ROW_QUOTE_CHARS, pagedBig.quotedBody?.length)
             assertTrue(paged.filter { it.id != "MSG_2MB" }.none { it.isBodyCut })
+            source.invalidate()
 
             // 2. Recent messages Flow
             val recent = dao.observeRecentMessages(chatJid, limit = 20).first()

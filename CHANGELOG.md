@@ -8,6 +8,7 @@
 - Opening and scrolling large chats is faster thanks to a better message index.
 - Every message database query is now paged or capped so huge chats never spike memory.
 - Chats use less memory: very long messages load in full only when you open, copy, reply to or forward them.
+- Jumping to an old reply, mention or the unread line is now instant, even far back in a long chat.
 
 ### 🐛 Fixes
 - Wupp no longer crashes when you swipe back while a screen is closing.

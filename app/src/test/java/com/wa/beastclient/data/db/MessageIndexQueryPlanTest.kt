@@ -148,19 +148,10 @@ class MessageIndexQueryPlanTest {
 
             val sqldb = db.openHelper.readableDatabase
 
-            // 1. Main chat timeline (pagingMessages) — raw and Room LimitOffsetPagingSource wrapper.
-            assertUsesCompositeIndexWithNoTempBTree(
-                sqldb,
-                "pagingMessages raw",
-                "SELECT $MESSAGE_ROW_COLUMNS FROM messages WHERE chat_jid = ? ORDER BY timestamp DESC, id DESC",
-                arrayOf(chatA)
-            )
-            assertUsesCompositeIndexWithNoTempBTree(
-                sqldb,
-                "pagingMessages Room wrapper",
-                "SELECT * FROM (SELECT $MESSAGE_ROW_COLUMNS FROM messages WHERE chat_jid = ? ORDER BY timestamp DESC, id DESC) LIMIT ? OFFSET ?",
-                arrayOf(chatA, 40, 0)
-            )
+            // 1. Main chat timeline: keyset pages (Part A3.5). See also the seek test below.
+            for ((label, sql, args) in keysetTimelineQueries(chatA)) {
+                assertUsesCompositeIndexWithNoTempBTree(sqldb, label, sql, args)
+            }
 
             // 2. Recent messages, latest message, paged ascending export, boundary helpers.
             assertUsesCompositeIndexWithNoTempBTree(
@@ -276,6 +267,71 @@ class MessageIndexQueryPlanTest {
                     .replace("\${TABLE_NAME}", tableName)
                 db.execSQL(indexSql)
             }
+        }
+    }
+
+    /** The four keyset page reads of [MessageKeysetPagingSource], as [WaDao] runs them. */
+    private fun keysetTimelineQueries(chat: String): List<Triple<String, String, Array<Any>>> {
+        val ts = 1_700_000_000_000L + 30 * 1_000L
+        val id = "MSG_0090"
+        return listOf(
+            Triple(
+                "newestMessageRows",
+                "SELECT $MESSAGE_ROW_COLUMNS FROM messages WHERE chat_jid = ? ORDER BY timestamp DESC, id DESC LIMIT ?",
+                arrayOf<Any>(chat, 60)
+            ),
+            Triple(
+                "olderMessageRows",
+                "SELECT $MESSAGE_ROW_COLUMNS FROM messages WHERE chat_jid = ? AND timestamp <= ? AND (timestamp < ? OR id < ?) " +
+                    "ORDER BY timestamp DESC, id DESC LIMIT ?",
+                arrayOf<Any>(chat, ts, ts, id, 60)
+            ),
+            Triple(
+                "messageRowsAtOrOlder",
+                "SELECT $MESSAGE_ROW_COLUMNS FROM messages WHERE chat_jid = ? AND timestamp <= ? AND (timestamp < ? OR id <= ?) " +
+                    "ORDER BY timestamp DESC, id DESC LIMIT ?",
+                arrayOf<Any>(chat, ts, ts, id, 30)
+            ),
+            Triple(
+                "newerMessageRows",
+                "SELECT $MESSAGE_ROW_COLUMNS FROM messages WHERE chat_jid = ? AND timestamp >= ? AND (timestamp > ? OR id > ?) " +
+                    "ORDER BY timestamp ASC, id ASC LIMIT ?",
+                arrayOf<Any>(chat, ts, ts, id, 30)
+            )
+        )
+    }
+
+    @Test
+    fun keysetPageReadsSeekTheIndexInsteadOfScanningFromTheNewest() = runBlocking {
+        val db = openInMemoryDb()
+        try {
+            val dao = db.waDao()
+            val chat = "15550001003@s.whatsapp.net"
+            dao.upsertChat(ChatEntity(jid = chat, name = "Seek"))
+            dao.insertMessagesIgnore(
+                (1..300).map { i ->
+                    MessageEntity(
+                        id = "MSG_${i.toString().padStart(4, '0')}",
+                        chatJid = chat,
+                        senderJid = chat,
+                        timestamp = 1_700_000_000_000L + (i / 3) * 1_000L,
+                        body = "m$i"
+                    )
+                }
+            )
+            val sqldb = db.openHelper.readableDatabase
+            for ((label, sql, args) in keysetTimelineQueries(chat).drop(1)) {
+                val plan = explainQueryPlan(sqldb, sql, args).joinToString(" | ")
+                // A range on timestamp means SQLite jumps straight to the key, so a page far back
+                // costs the same as the newest one.
+                assertTrue(
+                    "$label should seek by timestamp, got: $plan",
+                    plan.contains("timestamp<", ignoreCase = true) || plan.contains("timestamp>", ignoreCase = true)
+                )
+                assertFalse("$label must not sort in a temp B-tree, got: $plan", plan.contains("TEMP B-TREE", ignoreCase = true))
+            }
+        } finally {
+            db.close()
         }
     }
 }

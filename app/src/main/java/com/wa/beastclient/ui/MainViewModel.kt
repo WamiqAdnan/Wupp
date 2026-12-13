@@ -29,6 +29,9 @@ import com.wa.beastclient.data.db.GroupReceiptEntity
 import com.wa.beastclient.data.db.MessageEditEntity
 import com.wa.beastclient.data.db.ChatMessage
 import com.wa.beastclient.data.db.MessageEntity
+import com.wa.beastclient.data.db.MessageKeysetPagingSource
+import com.wa.beastclient.data.db.MessagePageStart
+import com.wa.beastclient.data.db.MessagePagerControl
 import com.wa.beastclient.data.db.MessageRow
 import com.wa.beastclient.data.db.MessageReactionEntity
 import com.wa.beastclient.data.db.PresenceLogEntity
@@ -504,9 +507,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var recordingStartMs: Long = 0L
     private var accumulatedRecordingMs: Long = 0L
 
-    private val pagerFlowCache = object : LinkedHashMap<String, Flow<PagingData<MessageRow>>>(16, 0.75f, true) {
+    /** One chat's cached message pages and the control that moves them (Part A3.5). */
+    private class ChatPager(val pages: Flow<PagingData<MessageRow>>, val control: MessagePagerControl)
+
+    private val pagerFlowCache = object : LinkedHashMap<String, ChatPager>(16, 0.75f, true) {
         override fun removeEldestEntry(
-            eldest: MutableMap.MutableEntry<String, Flow<PagingData<MessageRow>>>?
+            eldest: MutableMap.MutableEntry<String, ChatPager>?
         ): Boolean = size > 12
     }
 
@@ -1215,21 +1221,62 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun pagedMessages(chatJid: String): Flow<PagingData<MessageRow>> = synchronized(pagerFlowCache) {
+    /**
+     * A chat's message pages. A chat left on an older stretch after a jump comes back at its
+     * newest message, like WhatsApp; the reload starts now, so it's usually ready on open.
+     */
+    fun pagedMessages(chatJid: String): Flow<PagingData<MessageRow>> {
+        val pager = chatPager(chatJid)
+        if (pager.control.isAwayFromNewest) pager.control.restartAt(MessagePageStart.Newest)
+        return pager.pages
+    }
+
+    /**
+     * Keyset pages (Part A3.5): each page starts after a known message by (timestamp, id), so
+     * nothing repeats or shifts while messages land, and a jump loads around its target directly.
+     */
+    private fun chatPager(chatJid: String): ChatPager = synchronized(pagerFlowCache) {
         val cacheKey = "${AccountManager.activeAccountId.value}::${AccountManager.accountGeneration.value}::$chatJid"
         pagerFlowCache.getOrPut(cacheKey) {
-            Pager(
+            val control = MessagePagerControl()
+            val pages = Pager(
                 config = PagingConfig(
                     pageSize = 60,
                     // One page, not two: a smaller first read is ready before the chat slides in.
-                    // Chats with more unread messages load the rest through the unread-line search.
+                    // A jump (unread line, quote, mention, search) loads around its target.
                     initialLoadSize = 60,
                     prefetchDistance = 20,
                     enablePlaceholders = false
                 ),
-                pagingSourceFactory = { WaUiDatabase.getInstance(appContext).waDao().pagingMessages(chatJid) }
+                pagingSourceFactory = {
+                    control.newSource { start ->
+                        val db = WaUiDatabase.getInstance(appContext)
+                        MessageKeysetPagingSource(db, db.waDao(), chatJid, start)
+                    }
+                }
             ).flow.cachedIn(viewModelScope)
+            ChatPager(pages, control)
         }
+    }
+
+    /**
+     * Reloads a chat's open timeline around one of its messages, for a jump to a quote, mention,
+     * search hit or the unread line that isn't loaded yet. One local read, however far back.
+     * False if the message isn't stored in this chat. Local only: nothing goes to WhatsApp.
+     */
+    suspend fun showChatAround(chatJid: String, messageId: String): Boolean {
+        val id = messageId.trim()
+        if (id.isEmpty()) return false
+        val key = withContext(Dispatchers.IO) {
+            runCatching { dao.getMessageKeyInChat(chatJid, id) }.getOrNull()
+        } ?: return false
+        chatPager(chatJid).control.restartAt(MessagePageStart.Around(key))
+        return true
+    }
+
+    /** Reloads a chat's timeline at its newest message, e.g. after a jump back in time. */
+    fun showNewestMessages(chatJid: String) {
+        chatPager(chatJid).control.restartAt(MessagePageStart.Newest)
     }
 
     private val prewarmJobs = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.Job>()

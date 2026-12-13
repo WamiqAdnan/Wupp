@@ -779,6 +779,33 @@ fun ChatScreen(
         }
     }
 
+    // Keyset paging (Part A3.5): a message that isn't loaded yet is reached by loading the stretch
+    // around it in one read, instead of paging through everything newer first.
+    val waitUntilLoaded: suspend (String) -> Int = { id ->
+        withTimeoutOrNull(JUMP_LOAD_TIMEOUT_MS) {
+            snapshotFlow { findLoadedQuotedItemIndex(pagedItems.itemSnapshotList, id) }.first { it >= 0 }
+        } ?: -1
+    }
+    val loadAroundAndFind: suspend (String) -> Int = { id ->
+        if (viewModel.showChatAround(chatJid, id)) waitUntilLoaded(id) else -1
+    }
+    // After a jump the list can hold an older stretch of the chat. Going to the newest message
+    // then loads the newest page first; at the newest end it just scrolls.
+    val scrollToNewest: suspend () -> Unit = {
+        if (pagedItems.itemCount == 0 || pagedItems.loadState.prepend.endOfPaginationReached) {
+            listState.animateScrollToItem(0)
+        } else {
+            viewModel.showNewestMessages(chatJid)
+            withTimeoutOrNull(JUMP_LOAD_TIMEOUT_MS) {
+                snapshotFlow {
+                    pagedItems.loadState.refresh is LoadState.NotLoading &&
+                        pagedItems.loadState.prepend.endOfPaginationReached
+                }.first { it }
+            }
+            listState.scrollToItem(0)
+        }
+    }
+
     val jumpToQuotedMessage: (String) -> Unit = { rawQuotedId ->
         val qid = rawQuotedId.trim()
         if (qid.isNotEmpty()) {
@@ -794,46 +821,10 @@ fun ChatScreen(
                     highlightedMessageId = qid
                     return@launch
                 }
-
-                val existsInChat = viewModel.findMessageExistsInChat(chatJid, qid)
-                if (!existsInChat) {
-                    Toast.makeText(context, quotedNotFoundLabel, Toast.LENGTH_SHORT).show()
-                    return@launch
-                }
-
-                var foundIdx = -1
-                var step = 0
-                while (step < 40) {
-                    val prevCount = pagedItems.itemCount
-                    if (prevCount > 0) {
-                        pagedItems[prevCount - 1]
-                    }
-                    withTimeoutOrNull(2000L) {
-                        snapshotFlow { pagedItems.itemSnapshotList to pagedItems.loadState.append }
-                            .first { (snap, appendState) ->
-                                findLoadedQuotedItemIndex(snap, qid) >= 0 ||
-                                    snap.size > prevCount ||
-                                    (appendState is LoadState.NotLoading && appendState.endOfPaginationReached)
-                            }
-                    }
-                    foundIdx = findLoadedQuotedItemIndex(pagedItems.itemSnapshotList, qid)
-                    if (foundIdx >= 0) break
-                    val appendState = pagedItems.loadState.append
-                    if (appendState is LoadState.NotLoading &&
-                        appendState.endOfPaginationReached &&
-                        pagedItems.itemCount == prevCount
-                    ) {
-                        break
-                    }
-                    step++
-                }
-
+                // Far away, so no animation: the list lands on it, like WhatsApp.
+                val foundIdx = loadAroundAndFind(qid)
                 if (foundIdx >= 0) {
-                    if (abs(foundIdx - listState.firstVisibleItemIndex) <= 35) {
-                        listState.animateScrollToItem(foundIdx)
-                    } else {
-                        listState.scrollToItem(foundIdx)
-                    }
+                    listState.scrollToItem(foundIdx)
                     highlightedMessageId = qid
                 } else {
                     Toast.makeText(context, quotedNotFoundLabel, Toast.LENGTH_SHORT).show()
@@ -861,46 +852,9 @@ fun ChatScreen(
                     viewModel.markMentionSeen(chatJid, mid)
                     return@launch
                 }
-
-                val existsInChat = viewModel.findMessageExistsInChat(chatJid, mid)
-                if (!existsInChat) {
-                    viewModel.markMentionSeen(chatJid, mid)
-                    return@launch
-                }
-
-                var foundIdx = -1
-                var step = 0
-                while (step < 40) {
-                    val prevCount = pagedItems.itemCount
-                    if (prevCount > 0) {
-                        pagedItems[prevCount - 1]
-                    }
-                    withTimeoutOrNull(2000L) {
-                        snapshotFlow { pagedItems.itemSnapshotList to pagedItems.loadState.append }
-                            .first { (snap, appendState) ->
-                                findLoadedQuotedItemIndex(snap, mid) >= 0 ||
-                                    snap.size > prevCount ||
-                                    (appendState is LoadState.NotLoading && appendState.endOfPaginationReached)
-                            }
-                    }
-                    foundIdx = findLoadedQuotedItemIndex(pagedItems.itemSnapshotList, mid)
-                    if (foundIdx >= 0) break
-                    val appendState = pagedItems.loadState.append
-                    if (appendState is LoadState.NotLoading &&
-                        appendState.endOfPaginationReached &&
-                        pagedItems.itemCount == prevCount
-                    ) {
-                        break
-                    }
-                    step++
-                }
-
+                val foundIdx = loadAroundAndFind(mid)
                 if (foundIdx >= 0) {
-                    if (abs(foundIdx - listState.firstVisibleItemIndex) <= 35) {
-                        listState.animateScrollToItem(foundIdx)
-                    } else {
-                        listState.scrollToItem(foundIdx)
-                    }
+                    listState.scrollToItem(foundIdx)
                     highlightedMessageId = mid
                 }
                 viewModel.markMentionSeen(chatJid, mid)
@@ -932,6 +886,7 @@ fun ChatScreen(
     }
     val chatUnreadDivider = activeUnreadDivider?.takeIf { it.chatJid == chatJid } ?: localUnreadDivider[0]
     var didScrollToUnreadDivider by remember(chatJid) { mutableStateOf(false) }
+    val unreadAroundRequested = remember(chatJid) { booleanArrayOf(false) }
     LaunchedEffect(chatJid, chatUnreadDivider?.firstUnreadMessageId, pagedItems.itemCount) {
         val divider = chatUnreadDivider ?: return@LaunchedEffect
         if (didScrollToUnreadDivider || pagedItems.itemCount <= 0) return@LaunchedEffect
@@ -941,30 +896,15 @@ fun ChatScreen(
         }
         val targetId = divider.firstUnreadMessageId
         var foundIdx = findLoadedQuotedItemIndex(pagedItems.itemSnapshotList, targetId)
-        var step = 0
-        while (foundIdx < 0 && step < 25) {
-            val prevCount = pagedItems.itemCount
-            if (prevCount > 0) {
-                pagedItems[prevCount - 1]
+        if (foundIdx < 0) {
+            // More unread than the first page holds: load around the first unread message
+            // (Part A3.5). Asked once; if this effect restarts meanwhile it just waits for it.
+            foundIdx = if (unreadAroundRequested[0]) {
+                waitUntilLoaded(targetId)
+            } else {
+                unreadAroundRequested[0] = true
+                loadAroundAndFind(targetId)
             }
-            withTimeoutOrNull(1500L) {
-                snapshotFlow { pagedItems.itemSnapshotList to pagedItems.loadState.append }
-                    .first { (snap, appendState) ->
-                        findLoadedQuotedItemIndex(snap, targetId) >= 0 ||
-                            snap.size > prevCount ||
-                            (appendState is LoadState.NotLoading && appendState.endOfPaginationReached)
-                    }
-            }
-            foundIdx = findLoadedQuotedItemIndex(pagedItems.itemSnapshotList, targetId)
-            if (foundIdx >= 0) break
-            val appendState = pagedItems.loadState.append
-            if (appendState is LoadState.NotLoading &&
-                appendState.endOfPaginationReached &&
-                pagedItems.itemCount == prevCount
-            ) {
-                break
-            }
-            step++
         }
         didScrollToUnreadDivider = true
         if (foundIdx >= 0) {
@@ -1006,10 +946,15 @@ fun ChatScreen(
             if (target != null && target > 0) listState.requestScrollToItem(target)
         }
     }
+    // Whether the loaded stretch reached the newest message when the effect below last ran.
+    val timelineWasAtNewest = remember(chatJid) { booleanArrayOf(true) }
     LaunchedEffect(chatJid, latestVisibleMsg?.id, pagedItems.itemCount) {
         val newest = latestVisibleMsg ?: return@LaunchedEffect
         val prevId = lastLatestMsgId
         lastLatestMsgId = newest.id
+        val atNewest = pagedItems.loadState.prepend.endOfPaginationReached
+        val wasAtNewest = timelineWasAtNewest[0]
+        timelineWasAtNewest[0] = atNewest
         if (prevId == null) {
             val firstUnreadMention = unreadMentionsForChat.firstOrNull()
             val unread = chatUnreadDivider?.unreadCount ?: initialUnreadCount ?: chat?.unreadCount ?: 0
@@ -1031,7 +976,9 @@ fun ChatScreen(
                 listState.scrollToItem(0)
             }
             scrollToBottomPending = false
-        } else if (newest.id != prevId) {
+        } else if (newest.id != prevId && atNewest && wasAtNewest) {
+            // Only a message landing at the newest end counts. After a jump the list holds an
+            // older stretch, and newer pages loading in below it aren't new messages (Part A3.5).
             // Near the newest messages, and not reading inside a long one: someone who scrolled
             // up into a long Meta AI answer isn't pulled back down when another message lands.
             val nearBottom = isNearNewestMessages(
@@ -1509,7 +1456,7 @@ fun ChatScreen(
                 replyTarget = null
                 draftValue = TextFieldValue("")
                 viewModel.saveChatDraft(chatJid, "")
-                scope.launch { listState.animateScrollToItem(0) }
+                scope.launch { scrollToNewest() }
             }
         }
     }
@@ -2716,7 +2663,8 @@ fun ChatScreen(
                     ) {
                     items(
                         count = pagedItems.itemCount,
-                        key = { index -> pagedMessageKey(pagedItems, index) },
+                        // Keyset pages never repeat a message (Part A3.5), so the id is the key.
+                        key = { index -> pagedItems.peek(index)?.id ?: "paged_slot_$index" },
                         contentType = { index -> messageRowContentType(pagedItems.peek(index)) }
                     ) { index ->
                         val pagedMsg = pagedItems[index] ?: return@items
@@ -2727,9 +2675,7 @@ fun ChatScreen(
                         } else {
                             pagedMsg
                         }
-                        if (isRepeatOfEarlierPagedItem(pagedItems, index, msg.id) ||
-                            isHiddenPlaceholderMessage(msg) || isAnnouncementReply(msg)
-                        ) {
+                        if (isHiddenPlaceholderMessage(msg) || isAnnouncementReply(msg)) {
                             return@items
                         }
                         // Photos and videos sent together: the newest one draws the whole album,
@@ -3240,13 +3186,18 @@ fun ChatScreen(
                         }
                     }
 
-                    val showScrollToBottom by remember(listState) {
+                    val showScrollToBottom by remember(listState, pagedItems) {
                         derivedStateOf {
                             isFarFromNewestMessages(
                                 firstIndex = listState.firstVisibleItemIndex,
                                 firstOffset = listState.firstVisibleItemScrollOffset,
                                 viewportHeight = listState.layoutInfo.viewportSize.height
-                            )
+                            ) || (
+                                // After a jump back in time the newest messages aren't loaded yet.
+                                pagedItems.itemCount > 0 &&
+                                    pagedItems.loadState.refresh is LoadState.NotLoading &&
+                                    !pagedItems.loadState.prepend.endOfPaginationReached
+                                )
                         }
                     }
                     Box(
@@ -3991,7 +3942,7 @@ fun ChatScreen(
                                     .clickable(
                                         interactionSource = scrollOrbInteraction,
                                         indication = null
-                                    ) { scope.launch { listState.animateScrollToItem(0) } },
+                                    ) { scope.launch { scrollToNewest() } },
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
@@ -4273,7 +4224,7 @@ fun ChatScreen(
                                                     quoted = replyTarget
                                                 )
                                                 replyTarget = null
-                                                scope.launch { listState.animateScrollToItem(0) }
+                                                scope.launch { scrollToNewest() }
                                             },
                                         contentAlignment = Alignment.Center
                                     ) {
@@ -4700,7 +4651,7 @@ fun ChatScreen(
                                                             viewModel.saveChatDraft(chatJid, "")
                                                             replyTarget = null
                                                             ghostMentionEveryone = false
-                                                            scope.launch { listState.animateScrollToItem(0) }
+                                                            scope.launch { scrollToNewest() }
                                                         }
                                                     }
                                                 }
@@ -4849,7 +4800,7 @@ fun ChatScreen(
                                                             viewModel.saveChatDraft(chatJid, "")
                                                             replyTarget = null
                                                             ghostMentionEveryone = false
-                                                            scope.launch { listState.animateScrollToItem(0) }
+                                                            scope.launch { scrollToNewest() }
                                                         }
                                                     },
                                                     onLongClick = {
@@ -5519,7 +5470,7 @@ fun ChatScreen(
                     )
                     replyTarget = null
                     draftValue = androidx.compose.ui.text.input.TextFieldValue("")
-                    scope.launch { listState.animateScrollToItem(0) }
+                    scope.launch { scrollToNewest() }
                 }
             }
         )
@@ -6151,7 +6102,7 @@ fun ChatScreen(
                         allowUnsavedColdStart = allowUnsaved
                     )
                     replyTarget = null
-                    scope.launch { listState.animateScrollToItem(0) }
+                    scope.launch { scrollToNewest() }
                 }
             }
         )
@@ -6539,7 +6490,7 @@ fun ChatScreen(
                     replyTarget = null
                     draftValue = TextFieldValue("")
                     viewModel.saveChatDraft(chatJid, "")
-                    scope.launch { listState.animateScrollToItem(0) }
+                    scope.launch { scrollToNewest() }
                 }
             }
         )
@@ -9002,24 +8953,8 @@ private fun SystemNoticePill(text: String) {
 /** How long a new message takes to fade in. */
 private const val MESSAGE_FADE_IN_MS = 200
 
-/**
- * When new messages land while older pages load, page offsets shift and the same message can
- * come back twice. Two equal keys crash the list (#412), so a repeat gets its own key and is skipped.
- */
-private const val PAGED_REPEAT_WINDOW = 12
-
-private fun isRepeatOfEarlierPagedItem(items: LazyPagingItems<MessageRow>, index: Int, id: String): Boolean {
-    val from = (index - PAGED_REPEAT_WINDOW).coerceAtLeast(0)
-    for (i in index - 1 downTo from) {
-        if (items.peek(i)?.id == id) return true
-    }
-    return false
-}
-
-private fun pagedMessageKey(items: LazyPagingItems<MessageRow>, index: Int): Any {
-    val id = items.peek(index)?.id ?: return "paged_slot_$index"
-    return if (isRepeatOfEarlierPagedItem(items, index, id)) "paged_repeat_${id}_$index" else id
-}
+/** How long a jump waits for the stretch around its target to load (Part A3.5). */
+private const val JUMP_LOAD_TIMEOUT_MS = 4_000L
 
 @Composable
 private fun HdMediaBadge(modifier: Modifier = Modifier) {
@@ -9340,7 +9275,7 @@ private val mediaPrefetchDispatcher = Dispatchers.IO.limitedParallelism(1)
  * right size) by the time they scroll in. Only files already on the phone; nothing is downloaded.
  */
 private suspend fun prefetchMediaPreviews(
-    items: androidx.paging.compose.LazyPagingItems<MessageRow>,
+    items: LazyPagingItems<MessageRow>,
     firstVisible: Int,
     lastVisible: Int
 ) {

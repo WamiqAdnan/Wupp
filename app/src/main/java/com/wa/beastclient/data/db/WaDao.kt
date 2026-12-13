@@ -1,6 +1,5 @@
 package com.wa.beastclient.data.db
 
-import androidx.paging.PagingSource
 import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Insert
@@ -789,9 +788,42 @@ interface WaDao {
     )
     suspend fun getNextEphemeralExpiryMs(): Long?
 
-    /** Chat timeline as slim display rows (Part A3.4). Load the whole message with [getMessage]. */
-    @Query("SELECT $MESSAGE_ROW_COLUMNS FROM messages WHERE chat_jid = :chatJid ORDER BY timestamp DESC, id DESC")
-    fun pagingMessages(chatJid: String): PagingSource<Int, MessageRow>
+    // Chat timeline pages (Part A3.5), read by [MessageKeysetPagingSource]. Each page starts right
+    // after a known message, by (timestamp, id), so pages never overlap or skip, however many
+    // messages land meanwhile. `timestamp <= :t` lets SQLite seek the (chat_jid, timestamp, id)
+    // index; the OR only settles ties on the same timestamp. Rows are slim (Part A3.4).
+
+    /** The newest [limit] messages of a chat, newest first. */
+    @Query("SELECT $MESSAGE_ROW_COLUMNS FROM messages WHERE chat_jid = :chatJid ORDER BY timestamp DESC, id DESC LIMIT :limit")
+    suspend fun newestMessageRows(chatJid: String, limit: Int): List<MessageRow>
+
+    /** Up to [limit] messages strictly older than ([timestamp], [id]), newest first. */
+    @Query(
+        "SELECT $MESSAGE_ROW_COLUMNS FROM messages WHERE chat_jid = :chatJid " +
+            "AND timestamp <= :timestamp AND (timestamp < :timestamp OR id < :id) " +
+            "ORDER BY timestamp DESC, id DESC LIMIT :limit"
+    )
+    suspend fun olderMessageRows(chatJid: String, timestamp: Long, id: String, limit: Int): List<MessageRow>
+
+    /** Up to [limit] messages at or older than ([timestamp], [id]), newest first. */
+    @Query(
+        "SELECT $MESSAGE_ROW_COLUMNS FROM messages WHERE chat_jid = :chatJid " +
+            "AND timestamp <= :timestamp AND (timestamp < :timestamp OR id <= :id) " +
+            "ORDER BY timestamp DESC, id DESC LIMIT :limit"
+    )
+    suspend fun messageRowsAtOrOlder(chatJid: String, timestamp: Long, id: String, limit: Int): List<MessageRow>
+
+    /** Up to [limit] messages strictly newer than ([timestamp], [id]), OLDEST first. */
+    @Query(
+        "SELECT $MESSAGE_ROW_COLUMNS FROM messages WHERE chat_jid = :chatJid " +
+            "AND timestamp >= :timestamp AND (timestamp > :timestamp OR id > :id) " +
+            "ORDER BY timestamp ASC, id ASC LIMIT :limit"
+    )
+    suspend fun newerMessageRows(chatJid: String, timestamp: Long, id: String, limit: Int): List<MessageRow>
+
+    /** Where a message sits in its chat's timeline, or null if it isn't stored in that chat. */
+    @Query("SELECT timestamp, id FROM messages WHERE id = :messageId AND chat_jid = :chatJid LIMIT 1")
+    suspend fun getMessageKeyInChat(chatJid: String, messageId: String): MessageKey?
 
     @Query("SELECT $SAFE_MESSAGE_COLUMNS FROM messages WHERE chat_jid = :chatJid ORDER BY timestamp DESC, id DESC LIMIT :limit")
     fun observeRecentMessages(chatJid: String, limit: Int = 200): Flow<List<MessageEntity>>
