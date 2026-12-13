@@ -651,11 +651,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
      * from the server.
      */
     val groupsWithUnsavedLastSender: StateFlow<Set<String>> = activeDaoFlow
-        .flatMapLatest { d -> combine(d.observeGroupLastSenders(), d.observeContacts()) { rows, contacts -> rows to contacts } }
+        .flatMapLatest { d -> combine(d.observeGroupLastSenders(), d.observeSavedContactJids()) { rows, savedJids -> rows to savedJids } }
         .throttleLatest(DB_LIST_THROTTLE_MS)
-        .map { (rows, contacts) ->
+        .map { (rows, savedJids) ->
             if (rows.isEmpty()) return@map emptySet()
-            val saved = contacts.asSequence().filter { it.isSaved }.map { normalizeSenderJid(it.jid) }.toHashSet()
+            val saved = savedJids.asSequence().map { normalizeSenderJid(it) }.toHashSet()
             val senders = rows.map { normalizeSenderJid(it.senderJid) }
             val aliases = runCatching {
                 WaRealtimeService.findKnownAliasesForBatch(appContext, senders.filter { it !in saved })
@@ -701,12 +701,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
      */
     val unsavedPrivateChats: StateFlow<Set<String>> = activeDaoFlow
         .flatMapLatest { d ->
-            combine(d.observeChats(true), d.observeContacts()) { chats, contacts -> Triple(d, chats, contacts) }
+            combine(d.observePersonChatJids(), d.observeSavedContactJids()) { chatJids, savedJids ->
+                Triple(d, chatJids, savedJids)
+            }
         }
         .throttleLatest(DB_LIST_THROTTLE_MS)
-        .map { (account, chats, contacts) ->
-            val saved = contacts.asSequence().filter { it.isSaved }.map { normalizeSenderJid(it.jid) }.toHashSet()
-            val people = chats.filter { isPersonChatJid(it.jid) && !it.isGroup }.map { normalizeSenderJid(it.jid) }
+        .map { (account, chatJids, savedJids) ->
+            val saved = savedJids.asSequence().map { normalizeSenderJid(it) }.toHashSet()
+            val people = chatJids.asSequence().filter { isPersonChatJid(it) }.map { normalizeSenderJid(it) }.toList()
             val aliases = runCatching {
                 WaRealtimeService.findKnownAliasesForBatch(appContext, people.filter { it !in saved })
             }.getOrDefault(emptyMap())
@@ -1763,37 +1765,58 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun exportChatToText(chatJid: String, context: android.content.Context) {
         viewModelScope.launch(Dispatchers.IO) {
-            val msgs = dao.getMessagesForChat(chatJid)
             val chat = dao.getChat(chatJid)
             val chatsByJid = dao.getAllChatsOnce().associateBy { it.jid }
             val contactsByJid = dao.getAllContactsOnce().associateBy { it.jid }
             val metaSnapshot = _participantMeta.value
             val status = bridgeStatus.value
             val title = chat?.name?.ifBlank { chatJid.substringBefore("@") } ?: chatJid.substringBefore("@")
-            val sb = StringBuilder()
-            sb.append(appString(R.string.main_view_model_whatsapp_chat_with_n_n, title))
-            msgs.reversed().forEach { m ->
-                val time = java.text.SimpleDateFormat("dd/MM/yyyy, HH:mm", java.util.Locale.getDefault()).format(java.util.Date(m.timestamp))
-                val sender = if (m.isFromMe) {
-                    "You"
-                } else {
-                    ParticipantDisplayResolver.resolve(
-                        rawJidOrText = m.senderJid,
-                        explicitName = m.senderName,
-                        isSelf = false,
-                        ownJid = status.ownJid,
-                        ownLid = status.ownLid,
-                        participantMeta = metaSnapshot,
-                        chatsByJid = chatsByJid,
-                        contactsByJid = contactsByJid,
-                        lidToPn = WaRealtimeService.persistedLidToPn,
-                        prefixPushWithTilde = false
-                    ).primary
-                }
-                sb.append("[$time] $sender: ${m.body}\n")
-            }
+            val dateFormat = java.text.SimpleDateFormat("dd/MM/yyyy, HH:mm", java.util.Locale.getDefault())
             val file = java.io.File(context.cacheDir, "chat_${chatJid.filter { it.isLetterOrDigit() }}.txt")
-            file.writeText(sb.toString())
+            val pageSize = 500
+            val chunkChars = com.wa.beastclient.data.db.CURSOR_WINDOW_SAFE_BODY_CHARS
+            file.bufferedWriter().use { writer ->
+                writer.write(appString(R.string.main_view_model_whatsapp_chat_with_n_n, title))
+                var offset = 0
+                while (true) {
+                    val page = dao.getMessagesForChatPageAsc(chatJid, limit = pageSize, offset = offset)
+                    if (page.isEmpty()) break
+                    for (m in page) {
+                        val time = dateFormat.format(java.util.Date(m.timestamp))
+                        val sender = if (m.isFromMe) {
+                            "You"
+                        } else {
+                            ParticipantDisplayResolver.resolve(
+                                rawJidOrText = m.senderJid,
+                                explicitName = m.senderName,
+                                isSelf = false,
+                                ownJid = status.ownJid,
+                                ownLid = status.ownLid,
+                                participantMeta = metaSnapshot,
+                                chatsByJid = chatsByJid,
+                                contactsByJid = contactsByJid,
+                                lidToPn = WaRealtimeService.persistedLidToPn,
+                                prefixPushWithTilde = false
+                            ).primary
+                        }
+                        writer.write("[$time] $sender: ")
+                        writer.write(m.body)
+                        if (m.body.length >= chunkChars) {
+                            val totalLen = dao.getMessageBodyLength(m.id) ?: m.body.length
+                            var pos = m.body.length + 1
+                            while (pos <= totalLen) {
+                                val chunk = dao.getMessageBodyChunk(m.id, pos, chunkChars)
+                                if (chunk.isNullOrEmpty()) break
+                                writer.write(chunk)
+                                pos += chunk.length
+                            }
+                        }
+                        writer.write("\n")
+                    }
+                    if (page.size < pageSize) break
+                    offset += page.size
+                }
+            }
             withContext(Dispatchers.Main) {
                 runCatching {
                     val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)

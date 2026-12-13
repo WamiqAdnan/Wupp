@@ -36,6 +36,45 @@ data class MessageMediaRef(
     @ColumnInfo(name = "is_deleted_by_sender") val isDeletedBySender: Boolean = false
 )
 
+/** Maximum characters read per message body inside one CursorWindow row (Part A3.1, #645). */
+internal const val CURSOR_WINDOW_SAFE_BODY_CHARS: Int = 65_536
+
+/**
+ * Contact projection that bounds `name` and `about_text` inside SQLite so oversized bios never
+ * blow up Android's 2 MB `CursorWindow` (#645).
+ */
+internal const val SAFE_CONTACT_COLUMNS: String =
+    "jid, " +
+        "CASE WHEN length(name) > 256 THEN substr(name, 1, 256) ELSE name END AS name, " +
+        "CASE WHEN length(about_text) > 512 THEN substr(about_text, 1, 512) ELSE about_text END AS about_text, " +
+        "avatar_path, is_saved, updated_at"
+
+/**
+ * Full [MessageEntity] projection with `body`, `audio_transcript`, `quoted_body`, and
+ * `interactive_json` capped inside SQLite before crossing Android's 2 MB `CursorWindow` (Part A3.1).
+ * Table-qualified with `messages.` so it works identically on plain `FROM messages` and FTS joins.
+ */
+internal const val SAFE_MESSAGE_COLUMNS: String =
+    "messages.id, messages.chat_jid, messages.sender_jid, messages.sender_name, " +
+        "messages.is_from_me, messages.timestamp, " +
+        "CASE WHEN length(messages.body) > 65536 THEN substr(messages.body, 1, 65536) ELSE messages.body END AS body, " +
+        "messages.msg_type, messages.mime_type, messages.local_media_path, messages.media_sha256, " +
+        "messages.file_size, messages.duration_sec, messages.waveform_csv, " +
+        "CASE WHEN length(messages.audio_transcript) > 65536 THEN substr(messages.audio_transcript, 1, 65536) ELSE messages.audio_transcript END AS audio_transcript, " +
+        "messages.delivery_status, messages.is_deleted_by_sender, messages.deleted_at, " +
+        "messages.is_edited, messages.edited_at, messages.is_view_once, messages.view_once_state, " +
+        "messages.is_ephemeral, messages.ephemeral_duration, messages.ephemeral_start, " +
+        "messages.quoted_id, messages.quoted_sender, " +
+        "CASE WHEN length(messages.quoted_body) > 2048 THEN substr(messages.quoted_body, 1, 2048) ELSE messages.quoted_body END AS quoted_body, " +
+        "messages.mentions_csv, messages.reaction_summary, messages.is_pinned, " +
+        "messages.pinned_until, messages.pinned_at, messages.delivered_at, messages.read_at, " +
+        "messages.played_at, messages.link_url, messages.link_title, messages.link_description, " +
+        "messages.link_thumb_path, messages.media_width, messages.media_height, " +
+        "messages.has_hd_copy, messages.quoted_type, " +
+        "CASE WHEN length(messages.interactive_json) > 65536 THEN substr(messages.interactive_json, 1, 65536) ELSE messages.interactive_json END AS interactive_json, " +
+        "messages.is_forwarded, messages.forwarding_score, messages.album_parent_id, " +
+        "messages.is_broadcast"
+
 @Dao
 interface WaDao {
     /** Every message that has a downloaded file on this phone (#464). */
@@ -65,8 +104,16 @@ interface WaDao {
     @Query("SELECT * FROM chats ORDER BY last_message_timestamp DESC")
     suspend fun getAllChatsOnce(): List<ChatEntity>
 
-    @Query("SELECT * FROM contacts ORDER BY is_saved DESC, LOWER(name) ASC")
+    /** Slim 1-column query for unsaved-chat checks instead of full `observeChats(true)` (#645). */
+    @Query("SELECT jid FROM chats WHERE is_group = 0")
+    fun observePersonChatJids(): Flow<List<String>>
+
+    @Query("SELECT $SAFE_CONTACT_COLUMNS FROM contacts ORDER BY is_saved DESC, LOWER(name) ASC")
     fun observeContacts(): Flow<List<ContactEntity>>
+
+    /** Slim 1-column query for saved-contact checks instead of duplicate full `observeContacts()` (#645). */
+    @Query("SELECT jid FROM contacts WHERE is_saved = 1")
+    fun observeSavedContactJids(): Flow<List<String>>
 
     /** Sender of each group's last incoming message. Local only. */
     @Query(
@@ -78,10 +125,10 @@ interface WaDao {
     )
     fun observeGroupLastSenders(): Flow<List<GroupLastSenderRow>>
 
-    @Query("SELECT * FROM contacts WHERE jid = :jid LIMIT 1")
+    @Query("SELECT $SAFE_CONTACT_COLUMNS FROM contacts WHERE jid = :jid LIMIT 1")
     suspend fun getContact(jid: String): ContactEntity?
 
-    @Query("SELECT * FROM contacts WHERE jid = :jid LIMIT 1")
+    @Query("SELECT $SAFE_CONTACT_COLUMNS FROM contacts WHERE jid = :jid LIMIT 1")
     fun observeContact(jid: String): Flow<ContactEntity?>
 
     @Query(
@@ -96,11 +143,8 @@ interface WaDao {
     )
     fun observeArchivedCount(): Flow<Int>
 
-    @Query("SELECT * FROM contacts")
+    @Query("SELECT $SAFE_CONTACT_COLUMNS FROM contacts")
     suspend fun getAllContactsOnce(): List<ContactEntity>
-
-    @Query("SELECT * FROM contacts")
-    fun observeAllContacts(): Flow<List<ContactEntity>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertContactRow(contact: ContactEntity)
@@ -208,7 +252,7 @@ interface WaDao {
     suspend fun countPinnedChats(): Int
 
     /** Messages in a chat that quote another one (used for community announcement threads). */
-    @Query("SELECT * FROM messages WHERE chat_jid = :chatJid AND quoted_id IS NOT NULL AND quoted_id != '' ORDER BY timestamp ASC LIMIT 2000")
+    @Query("SELECT $SAFE_MESSAGE_COLUMNS FROM messages WHERE chat_jid = :chatJid AND quoted_id IS NOT NULL AND quoted_id != '' ORDER BY timestamp ASC LIMIT 2000")
     fun observeQuotedReplies(chatJid: String): kotlinx.coroutines.flow.Flow<List<MessageEntity>>
 
     @Query("UPDATE chats SET pin_order = 0 WHERE is_pinned = 0 AND pin_order != 0")
@@ -257,10 +301,10 @@ interface WaDao {
     @Query("UPDATE messages SET is_edited = 0, edited_at = 0 WHERE id = :messageId")
     suspend fun clearEditedFlagForMessage(messageId: String)
 
-    @Query("SELECT * FROM messages WHERE is_deleted_by_sender = 1")
+    @Query("SELECT $SAFE_MESSAGE_COLUMNS FROM messages WHERE is_deleted_by_sender = 1")
     suspend fun getAllDeletedMessagesOnce(): List<MessageEntity>
 
-    @Query("SELECT * FROM messages WHERE is_deleted_by_sender = 1 AND chat_jid = :chatJid")
+    @Query("SELECT $SAFE_MESSAGE_COLUMNS FROM messages WHERE is_deleted_by_sender = 1 AND chat_jid = :chatJid")
     suspend fun getDeletedMessagesForChatOnce(chatJid: String): List<MessageEntity>
 
     @Query("DELETE FROM messages WHERE is_deleted_by_sender = 1")
@@ -533,7 +577,7 @@ interface WaDao {
 
     @Query(
         """
-        SELECT * FROM messages
+        SELECT $SAFE_MESSAGE_COLUMNS FROM messages
         WHERE chat_jid = :chatJid
           AND is_from_me = 0
           AND msg_type != 'SYSTEM'
@@ -640,19 +684,23 @@ interface WaDao {
     @Query("SELECT * FROM chats WHERE last_message_preview = '' OR last_message_type IN ('UNKNOWN', '')")
     suspend fun getChatsWithBlankPreview(): List<ChatEntity>
 
-    @Query("SELECT * FROM messages WHERE chat_jid = :chatJid ORDER BY timestamp DESC, id DESC LIMIT 1")
+    @Query("SELECT $SAFE_MESSAGE_COLUMNS FROM messages WHERE chat_jid = :chatJid ORDER BY timestamp DESC, id DESC LIMIT 1")
     suspend fun getLatestMessageForChat(chatJid: String): MessageEntity?
 
-    @Query("SELECT * FROM messages WHERE chat_jid = :chatJid ORDER BY timestamp DESC, id DESC")
+    @Query("SELECT $SAFE_MESSAGE_COLUMNS FROM messages WHERE chat_jid = :chatJid ORDER BY timestamp DESC, id DESC")
     suspend fun getMessagesForChat(chatJid: String): List<MessageEntity>
 
-    @Query("SELECT * FROM messages WHERE chat_jid = :chatJid AND timestamp > :afterTimestamp ORDER BY timestamp ASC LIMIT 1")
+    /** Paged ascending reader for chat export so large chats never load all rows into RAM (#645). */
+    @Query("SELECT $SAFE_MESSAGE_COLUMNS FROM messages WHERE chat_jid = :chatJid ORDER BY timestamp ASC, id ASC LIMIT :limit OFFSET :offset")
+    suspend fun getMessagesForChatPageAsc(chatJid: String, limit: Int, offset: Int): List<MessageEntity>
+
+    @Query("SELECT $SAFE_MESSAGE_COLUMNS FROM messages WHERE chat_jid = :chatJid AND timestamp > :afterTimestamp ORDER BY timestamp ASC LIMIT 1")
     suspend fun getNextNewerMessage(chatJid: String, afterTimestamp: Long): MessageEntity?
 
     /** Oldest message in a chat that WhatsApp knows about (skips call logs and local-only rows). */
     @Query(
         """
-        SELECT * FROM messages
+        SELECT $SAFE_MESSAGE_COLUMNS FROM messages
         WHERE chat_jid = :chatJid AND msg_type NOT IN ('CALL', 'SYSTEM')
           AND id NOT LIKE 'LOCAL!_%' ESCAPE '!' AND id NOT LIKE 'MEDIA!_%' ESCAPE '!'
         ORDER BY timestamp ASC, id ASC LIMIT 1
@@ -720,15 +768,15 @@ interface WaDao {
     )
     suspend fun getNextEphemeralExpiryMs(): Long?
 
-    @Query("SELECT * FROM messages WHERE chat_jid = :chatJid ORDER BY timestamp DESC, id DESC")
+    @Query("SELECT $SAFE_MESSAGE_COLUMNS FROM messages WHERE chat_jid = :chatJid ORDER BY timestamp DESC, id DESC")
     fun pagingMessages(chatJid: String): PagingSource<Int, MessageEntity>
 
-    @Query("SELECT * FROM messages WHERE chat_jid = :chatJid ORDER BY timestamp DESC, id DESC LIMIT :limit")
+    @Query("SELECT $SAFE_MESSAGE_COLUMNS FROM messages WHERE chat_jid = :chatJid ORDER BY timestamp DESC, id DESC LIMIT :limit")
     fun observeRecentMessages(chatJid: String, limit: Int = 200): Flow<List<MessageEntity>>
 
     @Query(
         """
-        SELECT * FROM messages
+        SELECT $SAFE_MESSAGE_COLUMNS FROM messages
         WHERE chat_jid = :chatJid
           AND is_pinned = 1
           AND (pinned_until = 0 OR pinned_until > :now)
@@ -740,7 +788,7 @@ interface WaDao {
 
     @Query(
         """
-        SELECT * FROM messages
+        SELECT $SAFE_MESSAGE_COLUMNS FROM messages
         WHERE chat_jid = :chatJid
           AND is_pinned = 1
           AND (pinned_until = 0 OR pinned_until > :now)
@@ -758,7 +806,7 @@ interface WaDao {
 
     @Query(
         """
-        SELECT * FROM messages
+        SELECT $SAFE_MESSAGE_COLUMNS FROM messages
         WHERE chat_jid = :chatJid
           AND is_view_once = 0
           AND (msg_type = 'IMAGE' OR msg_type = 'VIDEO')
@@ -771,7 +819,7 @@ interface WaDao {
 
     @Query(
         """
-        SELECT * FROM messages
+        SELECT $SAFE_MESSAGE_COLUMNS FROM messages
         WHERE chat_jid = :chatJid
           AND is_view_once = 0
           AND is_deleted_by_sender = 0
@@ -784,7 +832,7 @@ interface WaDao {
 
     @Query(
         """
-        SELECT * FROM messages
+        SELECT $SAFE_MESSAGE_COLUMNS FROM messages
         WHERE chat_jid = :chatJid
           AND is_view_once = 0
           AND is_deleted_by_sender = 0
@@ -801,7 +849,7 @@ interface WaDao {
 
     @Query(
         """
-        SELECT * FROM messages
+        SELECT $SAFE_MESSAGE_COLUMNS FROM messages
         WHERE chat_jid = :chatJid
           AND is_view_once = 0
           AND is_deleted_by_sender = 0
@@ -816,8 +864,16 @@ interface WaDao {
     )
     fun observeChatLinkMessages(chatJid: String): Flow<List<MessageEntity>>
 
-    @Query("SELECT * FROM messages WHERE id = :messageId LIMIT 1")
+    @Query("SELECT $SAFE_MESSAGE_COLUMNS FROM messages WHERE id = :messageId LIMIT 1")
     suspend fun getMessage(messageId: String): MessageEntity?
+
+    /** Exact character length of a message's stored body without loading it into CursorWindow. */
+    @Query("SELECT length(body) FROM messages WHERE id = :messageId LIMIT 1")
+    suspend fun getMessageBodyLength(messageId: String): Int?
+
+    /** 1-based SQLite `substr` chunk reader so even multi-MB bodies can be read safely in chunks. */
+    @Query("SELECT substr(body, :startPos, :length) FROM messages WHERE id = :messageId LIMIT 1")
+    suspend fun getMessageBodyChunk(messageId: String, startPos: Int, length: Int): String?
 
     @Query("SELECT DISTINCT sender_jid FROM messages WHERE chat_jid = :chatJid AND sender_jid != ''")
     suspend fun getDistinctSenders(chatJid: String): List<String>
@@ -876,7 +932,7 @@ interface WaDao {
 
     @Query(
         """
-        SELECT * FROM messages
+        SELECT $SAFE_MESSAGE_COLUMNS FROM messages
         WHERE chat_jid = :chatJid
           AND msg_type IN ('PTT', 'AUDIO')
           AND is_view_once = 0
@@ -890,7 +946,7 @@ interface WaDao {
 
     @Query(
         """
-        SELECT * FROM messages
+        SELECT $SAFE_MESSAGE_COLUMNS FROM messages
         WHERE chat_jid = :chatJid
           AND is_view_once = 0
           AND view_once_state != 'STRIPPED'
@@ -1275,7 +1331,7 @@ interface WaDao {
 
     @Query(
         """
-        SELECT messages.* FROM messages
+        SELECT $SAFE_MESSAGE_COLUMNS FROM messages
         JOIN messages_fts ON messages.rowid = messages_fts.rowid
         WHERE messages_fts MATCH :ftsQuery
         ORDER BY messages.timestamp DESC
@@ -1286,7 +1342,7 @@ interface WaDao {
 
     @Query(
         """
-        SELECT * FROM messages
+        SELECT $SAFE_MESSAGE_COLUMNS FROM messages
         WHERE chat_jid = :chatJid AND (body LIKE '%' || :query || '%' OR audio_transcript LIKE '%' || :query || '%')
         ORDER BY timestamp DESC
         LIMIT 5000
@@ -1294,13 +1350,13 @@ interface WaDao {
     )
     suspend fun searchInChat(chatJid: String, query: String): List<MessageEntity>
 
-    @Query("SELECT * FROM messages WHERE is_view_once = 1 ORDER BY timestamp DESC")
+    @Query("SELECT $SAFE_MESSAGE_COLUMNS FROM messages WHERE is_view_once = 1 ORDER BY timestamp DESC")
     fun observeViewOnceVault(): Flow<List<MessageEntity>>
 
-    @Query("SELECT * FROM messages WHERE is_deleted_by_sender = 1 ORDER BY CASE WHEN deleted_at > 0 THEN deleted_at ELSE timestamp END DESC LIMIT 300")
+    @Query("SELECT $SAFE_MESSAGE_COLUMNS FROM messages WHERE is_deleted_by_sender = 1 ORDER BY CASE WHEN deleted_at > 0 THEN deleted_at ELSE timestamp END DESC LIMIT 300")
     fun observeDeletedMessages(): Flow<List<MessageEntity>>
 
-    @Query("SELECT * FROM messages WHERE is_edited = 1 ORDER BY CASE WHEN edited_at > 0 THEN edited_at ELSE timestamp END DESC LIMIT 300")
+    @Query("SELECT $SAFE_MESSAGE_COLUMNS FROM messages WHERE is_edited = 1 ORDER BY CASE WHEN edited_at > 0 THEN edited_at ELSE timestamp END DESC LIMIT 300")
     fun observeEditedMessages(): Flow<List<MessageEntity>>
 
     @Query("SELECT * FROM message_edits ORDER BY edited_at DESC")

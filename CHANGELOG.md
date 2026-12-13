@@ -11,6 +11,7 @@
 - Picking a very large photo, like a 200 MP camera shot, no longer crashes the send preview.
 - Edits, deletes, reactions, and pins that arrive before their message now wait and apply automatically once the message arrives.
 - If Wupp is closed or killed in the middle of a sync, it now picks up right where it left off without losing messages.
+- Wupp no longer runs out of memory when loading large contact lists, exporting long chats, or opening huge messages.
 
 ## [1.1.4-pre.1] - 2026-12-10
 
