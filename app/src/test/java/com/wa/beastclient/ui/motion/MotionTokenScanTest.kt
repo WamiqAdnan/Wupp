@@ -61,7 +61,6 @@ class MotionTokenScanTest {
         /** Raw timing numbers per file when the tokens were added (Dec 13, 2026). Only goes down. */
         val BASELINE: Map<String, Int> = mapOf(
             "com/wa/beastclient/ui/calling/CallActivity.kt" to 7,
-            "com/wa/beastclient/ui/camera/InAppCamera.kt" to 7,
             "com/wa/beastclient/ui/components/GlassChrome.kt" to 10,
             "com/wa/beastclient/ui/screens/ChatScreen.kt" to 16,
             "com/wa/beastclient/ui/screens/HomeScreen.kt" to 13

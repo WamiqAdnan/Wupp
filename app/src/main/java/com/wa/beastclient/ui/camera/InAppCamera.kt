@@ -42,7 +42,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Image
@@ -163,6 +162,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.wa.beastclient.R
 import com.wa.beastclient.core.i18n.appString
 import com.wa.beastclient.domain.security.AppLockManager
+import com.wa.beastclient.ui.motion.WuppMotion
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -509,7 +509,7 @@ private fun InAppCameraContent(
     val iconRotationTarget = remember(relativeRotation) {
         CameraUiLogic.iconRotationTarget(relativeRotation, lastIconRotation[0]).also { lastIconRotation[0] = it }
     }
-    val iconRotation by animateFloatAsState(iconRotationTarget, tween(260), label = "iconRotation")
+    val iconRotation by animateFloatAsState(iconRotationTarget, WuppMotion.move(WuppMotion.LONG_MS), label = "iconRotation")
 
     // ---- Recent photos strip --------------------------------------------------------------
     var hasMediaAccess by remember { mutableStateOf(RecentMediaStore.hasReadAccess(context, allowVideo)) }
@@ -556,7 +556,7 @@ private fun InAppCameraContent(
         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         scope.launch {
             shutterBlink.snapTo(0.75f)
-            shutterBlink.animateTo(0f, tween(240))
+            shutterBlink.animateTo(0f, WuppMotion.fade(WuppMotion.LONG_MS))
         }
         val started = runCatching {
             controller.takePicture(options, mainExecutor, object : ImageCapture.OnImageSavedCallback {
@@ -731,7 +731,7 @@ private fun InAppCameraContent(
 
         // Frozen last frame while switching cameras, blurred where the system supports it.
         val frame = freezeFrame
-        val freezeAlpha by animateFloatAsState(if (frame != null) 1f else 0f, tween(180), label = "freeze")
+        val freezeAlpha by animateFloatAsState(if (frame != null) 1f else 0f, WuppMotion.fade(WuppMotion.MEDIUM_MS), label = "freeze")
         if (frame != null || freezeAlpha > 0f) {
             frame?.let {
                 Image(
@@ -1038,14 +1038,14 @@ private fun ShutterButton(
     onRecordVideo: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val outer by animateDpAsState(if (isRecording) 96.dp else 78.dp, tween(200), label = "shutterOuter")
+    val outer by animateDpAsState(if (isRecording) 96.dp else 78.dp, WuppMotion.move(WuppMotion.MEDIUM_MS), label = "shutterOuter")
     val innerScale by animateFloatAsState(
         when {
             isRecording -> 0.42f
             pressed -> 0.86f
             else -> 1f
         },
-        tween(160),
+        WuppMotion.move(WuppMotion.MEDIUM_SHORT_MS),
         label = "shutterInner"
     )
     val innerColor = when {
@@ -1384,9 +1384,9 @@ private fun FocusRing(point: Offset?, key: Int) {
     val ring = remember(key) { Animatable(1.4f) }
     val alpha = remember(key) { Animatable(1f) }
     LaunchedEffect(key) {
-        ring.animateTo(1f, tween(220))
+        ring.animateTo(1f, WuppMotion.enter(WuppMotion.MEDIUM_MS))
         delay(900)
-        alpha.animateTo(0f, tween(400))
+        alpha.animateTo(0f, WuppMotion.fade(WuppMotion.LONG_MS))
     }
     val sizeDp = 72.dp
     val half = with(density) { (sizeDp / 2).roundToPx() }
