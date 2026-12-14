@@ -57,8 +57,43 @@ data class ScheduledMessage(
     val status: ScheduledStatus = ScheduledStatus.PENDING,
     val createdAtMs: Long = System.currentTimeMillis(),
     val lastTriggeredAtMs: Long = 0L,
-    val failureReason: String? = null
+    val failureReason: String? = null,
+    /** People @mentioned in [text], comma-separated JIDs (#707). */
+    val mentionsCsv: String = "",
+    /** Mention everyone in the group when it's sent (#707). */
+    val mentionEveryone: Boolean = false
 )
+
+/** `@all` or `@everyone` typed as its own word. */
+private val EVERYONE_MENTION = Regex("(?<![\\w@])@(all|everyone)(?!\\w)", RegexOption.IGNORE_CASE)
+
+internal fun textMentionsEveryone(text: String): Boolean = EVERYONE_MENTION.containsMatchIn(text)
+
+/**
+ * Carries @mentions into a scheduled message (#707): [wireText] is the text with picked names
+ * already turned into `@number`, [pickedMentionsCsv] the JIDs picked in the composer. Mentions the
+ * message already had are kept while their `@number` is still in the text. In a group, `@all` / `@everyone` (or the composer's Everyone
+ * pick) mentions everyone when it's sent.
+ */
+internal fun ScheduledMessage.withMentions(
+    wireText: String,
+    pickedMentionsCsv: String = "",
+    everyoneFromComposer: Boolean = false
+): ScheduledMessage {
+    val isGroup = chatJid.trim().endsWith("@g.us", ignoreCase = true)
+    val merged = (mentionsCsv.split(',') + pickedMentionsCsv.split(','))
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+        .distinct()
+        // An edit that removed someone's @ stops mentioning them.
+        .filter { jid -> wireText.contains("@" + jid.substringBefore("@").substringBefore(":")) }
+        .joinToString(",")
+    return copy(
+        text = wireText,
+        mentionsCsv = if (isGroup) merged else "",
+        mentionEveryone = isGroup && (everyoneFromComposer || textMentionsEveryone(wireText))
+    )
+}
 
 /**
  * Calculates the next trigger timestamp for a recurring scheduled message.

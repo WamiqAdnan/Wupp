@@ -245,12 +245,27 @@ class CallAudioController(
                     CallAudioRoute.EARPIECE -> dev.type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE
                 }
             }
-            if (matching != null) {
-                runCatching { audioManager.setCommunicationDevice(matching) }
-            } else if (route == CallAudioRoute.EARPIECE) {
-                runCatching { audioManager.clearCommunicationDevice() }
+            val switched = matching != null &&
+                runCatching { audioManager.setCommunicationDevice(matching) }.getOrDefault(false)
+            if (!switched) {
+                // #715: some Android 12 phones (seen on Infinix) don't list the speaker or refuse
+                // setCommunicationDevice. Fall back to the older speaker switch so it still works.
                 @Suppress("DEPRECATION")
-                runCatching { audioManager.isSpeakerphoneOn = false }
+                when (route) {
+                    CallAudioRoute.SPEAKER -> {
+                        runCatching { audioManager.clearCommunicationDevice() }
+                        runCatching { audioManager.isSpeakerphoneOn = true }
+                    }
+                    CallAudioRoute.EARPIECE, CallAudioRoute.WIRED_HEADSET -> {
+                        runCatching { audioManager.clearCommunicationDevice() }
+                        runCatching { audioManager.isSpeakerphoneOn = false }
+                    }
+                    CallAudioRoute.BLUETOOTH -> Unit
+                }
+            } else if (route != CallAudioRoute.SPEAKER) {
+                // Leave no stale speaker flag from a fallback above.
+                @Suppress("DEPRECATION")
+                runCatching { if (audioManager.isSpeakerphoneOn) audioManager.isSpeakerphoneOn = false }
             }
         } else {
             @Suppress("DEPRECATION")

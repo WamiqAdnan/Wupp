@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.1.4-pre.4] - 2026-12-14
+
+### 🐛 Fixes
+- The camera button at the top of the chat list opens the camera again.
+- The "+" in reactions now opens the full emoji picker.
+- Long-pressing a message dims around the bubble's real shape.
+- @mentions and @all now work in scheduled messages.
+- Your reply no longer shows above the message it answers.
+- The speaker button works during calls on more Android 12 phones.
+
 ## [1.1.4-pre.3] - 2026-12-13
 
 ### ⚡ Improvements

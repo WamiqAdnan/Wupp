@@ -178,6 +178,8 @@ internal fun resolvePopupScrimAlpha(isDark: Boolean): Float = if (isDark) 0.32f 
 internal fun Modifier.popupFocusScrim(
     color: Color,
     holeCornerRadiusPx: Float,
+    /** The hole's real outline (a message bubble's own shape, tail included). Null: a plain rounded rect. */
+    holeShape: () -> androidx.compose.ui.graphics.Shape? = { null },
     hole: () -> androidx.compose.ui.geometry.Rect?
 ): Modifier = drawBehind {
     val h = hole()
@@ -185,13 +187,22 @@ internal fun Modifier.popupFocusScrim(
         drawRect(color)
         return@drawBehind
     }
+    val outline = holeShape()?.createOutline(h.size, layoutDirection, this)
     val cutout = androidx.compose.ui.graphics.Path().apply {
-        addRoundRect(
-            androidx.compose.ui.geometry.RoundRect(
-                rect = h,
-                cornerRadius = androidx.compose.ui.geometry.CornerRadius(holeCornerRadiusPx)
+        when (outline) {
+            is androidx.compose.ui.graphics.Outline.Rectangle -> addRect(outline.rect.translate(h.topLeft))
+            is androidx.compose.ui.graphics.Outline.Rounded -> {
+                addRoundRect(outline.roundRect)
+                translate(h.topLeft)
+            }
+            is androidx.compose.ui.graphics.Outline.Generic -> addPath(outline.path, h.topLeft)
+            null -> addRoundRect(
+                androidx.compose.ui.geometry.RoundRect(
+                    rect = h,
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(holeCornerRadiusPx)
+                )
             )
-        )
+        }
     }
     clipPath(cutout, clipOp = androidx.compose.ui.graphics.ClipOp.Difference) {
         drawRect(color)

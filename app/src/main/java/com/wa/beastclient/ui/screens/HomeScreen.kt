@@ -1549,7 +1549,7 @@ fun HomeScreen(
                                                 .size(34.dp)
                                                 .clip(CircleShape)
                                                 .background(iosCircleBg)
-                                                .clickable { showPairingDialog = true },
+                                                .clickable(onClick = openCameraToChat),
                                             contentAlignment = Alignment.Center
                                         ) {
                                             Icon(

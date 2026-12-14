@@ -1,156 +1,142 @@
 package com.wa.beastclient.ui.components
 
-import com.wa.beastclient.R
-
-import com.wa.beastclient.core.i18n.appString
-
-import androidx.compose.foundation.background
+import android.view.ContextThemeWrapper
+import android.view.ViewGroup
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.wa.beastclient.domain.stealth.StealthMatrixManager
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.emoji2.emojipicker.EmojiPickerView
+import com.wa.beastclient.R
 import com.wa.beastclient.ui.theme.LocalWaColors
-import com.wa.beastclient.ui.theme.contrastingContentColor
-import com.wa.beastclient.ui.theme.WuppRadius
 import com.wa.beastclient.ui.theme.WuppTextSize
-
-/** True when [grapheme] is a single emoji/symbol cluster rather than plain letters or digits. */
-private fun looksLikeEmoji(grapheme: String): Boolean {
-    if (grapheme.isBlank()) return false
-    var sawEmoji = false
-    var i = 0
-    while (i < grapheme.length) {
-        val cp = grapheme.codePointAt(i)
-        when {
-            cp >= 0x1F000 ||
-                cp in 0x2190..0x2BFF ||
-                cp in 0x2600..0x27BF ||
-                cp == 0x200D ||
-                cp in 0xFE00..0xFE0F ||
-                cp in 0x1FA00..0x1FAFF -> sawEmoji = true
-            Character.isLetterOrDigit(cp) -> return false
-        }
-        i += Character.charCount(cp)
-    }
-    return sawEmoji
-}
+import com.wa.beastclient.core.i18n.appString
 
 /**
- * Small prompt that lets the user react to a message with ANY emoji: type or paste an emoji, or
- * type a word and pick the emoji the keyboard suggests. Only a single emoji grapheme is accepted.
+ * The "+" in the reaction grid: a sheet with the full emoji set (categories, recents and skin
+ * tones from AndroidX's emoji picker, the same one the composer uses), like WhatsApp (#698).
+ * Tapping an emoji reacts with it. With "Add to list" on, it also stays in the reaction grid
+ * for next time (#456).
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ReactionQuickAddDialog(
     onPick: (String) -> Unit,
     onDismiss: () -> Unit,
-    /** #456: keep the emoji in the reaction grid for next time. Null hides the button. */
+    /** #456: keep the emoji in the reaction grid for next time. Null hides the toggle. */
     onAddToList: ((String) -> Unit)? = null
 ) {
     val colors = LocalWaColors.current
-    var input by remember { mutableStateOf("") }
-    val grapheme = remember(input) { StealthMatrixManager.extractFirstGrapheme(input) }
-    val valid = remember(grapheme) { looksLikeEmoji(grapheme) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = colors.elevatedBar,
-        titleContentColor = colors.textPrimary,
-        textContentColor = colors.textPrimary,
-        title = {
-            Text(
-                text = appString(R.string.reaction_quick_add_react_with_any_emoji),
-                fontWeight = FontWeight.Bold,
-                fontSize = WuppTextSize.TitleLarge
-            )
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(
-                    text = appString(R.string.reaction_quick_add_type_or_paste_an_emoji_or),
-                    color = colors.textSecondary,
-                    fontSize = WuppTextSize.BodySmall
-                )
-                OutlinedTextField(
-                    value = input,
-                    onValueChange = { input = it },
-                    singleLine = true,
-                    placeholder = {
-                        Text(
-                            text = "e.g. 🫠",
-                            color = colors.textSecondary,
-                            fontSize = WuppTextSize.Label
-                        )
-                    },
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = colors.accentGreen,
-                        unfocusedBorderColor = colors.divider,
-                        focusedTextColor = colors.textPrimary,
-                        unfocusedTextColor = colors.textPrimary
-                    ),
-                    shape = RoundedCornerShape(WuppRadius.Medium),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                if (grapheme.isNotBlank()) {
-                    Box(
-                        modifier = Modifier
-                            .size(56.dp)
-                            .clip(CircleShape)
-                            .background(
-                                if (valid) colors.accentGreen.copy(alpha = 0.18f)
-                                else colors.pillInactiveBg
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(text = grapheme, fontSize = WuppTextSize.Display)
-                    }
-                }
-            }
-        },
-        dismissButton = {
-            androidx.compose.foundation.layout.Row {
-                TextButton(onClick = onDismiss) {
-                    Text(text = appString(R.string.common_cancel), color = colors.textSecondary)
-                }
-                if (onAddToList != null) {
-                    TextButton(enabled = valid, onClick = { if (valid) onAddToList(grapheme) }) {
-                        Text(
-                            text = appString(R.string.reaction_quick_add_add_to_list),
-                            color = if (valid) colors.accentGreen else colors.textSecondary
-                        )
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            Button(
-                enabled = valid,
-                onClick = { if (valid) onPick(grapheme) },
-                colors = ButtonDefaults.buttonColors(containerColor = colors.accentGreen)
-            ) {
-                Text(text = appString(R.string.reaction_quick_add_react), color = colors.accentGreen.contrastingContentColor(), fontWeight = FontWeight.SemiBold)
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var addToList by rememberSaveable { mutableStateOf(false) }
+    val latestOnPick by rememberUpdatedState(onPick)
+    val latestOnAddToList by rememberUpdatedState(onAddToList)
+    val latestAddToList by rememberUpdatedState(addToList)
+    val pick: (String) -> Unit = remember {
+        { emoji ->
+            if (emoji.isNotBlank()) {
+                if (latestAddToList) latestOnAddToList?.invoke(emoji)
+                latestOnPick(emoji)
             }
         }
-    )
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = colors.elevatedBar
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 20.dp, end = 16.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = appString(R.string.reaction_quick_add_react_with_any_emoji),
+                    color = colors.textPrimary,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = WuppTextSize.Title,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                if (onAddToList != null) {
+                    FilterChip(
+                        selected = addToList,
+                        onClick = { addToList = !addToList },
+                        label = { Text(appString(R.string.reaction_quick_add_add_to_list)) },
+                        leadingIcon = if (addToList) {
+                            { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(18.dp)) }
+                        } else {
+                            null
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            containerColor = colors.pillInactiveBg,
+                            labelColor = colors.textPrimary,
+                            selectedContainerColor = colors.pillActiveBg,
+                            selectedLabelColor = colors.pillActiveText,
+                            selectedLeadingIconColor = colors.pillActiveText
+                        )
+                    )
+                }
+            }
+            key(colors.isDark) {
+                val themeRes = if (colors.isDark) {
+                    R.style.ThemeOverlay_Wupp_EmojiPicker_Dark
+                } else {
+                    R.style.ThemeOverlay_Wupp_EmojiPicker_Light
+                }
+                val sheetBg = colors.elevatedBar.toArgb()
+                AndroidView(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(380.dp),
+                    factory = { ctx ->
+                        EmojiPickerView(ContextThemeWrapper(ctx, themeRes)).apply {
+                            layoutParams = ViewGroup.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.MATCH_PARENT
+                            )
+                            setBackgroundColor(sheetBg)
+                            emojiGridColumns = 8
+                            setOnEmojiPickedListener { item -> pick(item.emoji) }
+                        }
+                    },
+                    update = { picker -> picker.setBackgroundColor(sheetBg) }
+                )
+            }
+        }
+    }
 }

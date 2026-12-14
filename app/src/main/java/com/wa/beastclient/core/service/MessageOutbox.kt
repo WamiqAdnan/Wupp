@@ -280,7 +280,12 @@ object MessageOutbox {
      */
     suspend fun submit(context: Context, message: MessageEntity, send: OutboxSend): MessageEntity {
         val dao = WaUiDatabase.getInstance(context).waDao()
-        val pending = message.copy(deliveryStatus = OutboxStatus.PENDING)
+        // #674: our clock can run behind WhatsApp's. Keep a reply below the message it answers.
+        val latestInChat = runCatching { dao.getLatestMessageForChat(message.chatJid)?.timestamp }.getOrNull()
+        val pending = message.copy(
+            deliveryStatus = OutboxStatus.PENDING,
+            timestamp = orderedOutgoingTimestamp(message.timestamp, latestInChat)
+        )
         dao.enqueueOutgoingMessage(
             message = pending,
             row = OutboxEntity(
@@ -537,3 +542,17 @@ internal fun retryDelayMs(attempts: Int): Long = if (attempts <= 1) 5_000L else 
 
 /** Gap between messages when a backlog goes out, so it isn't one burst. */
 internal fun backlogGapMs(random: Random): Long = 400L + random.nextLong(500L)
+
+/** Clocks this far behind WhatsApp are not followed, so one bad timestamp can't push every reply ahead. */
+internal const val MAX_OUTGOING_CLOCK_CATCH_UP_MS = 15L * 60L * 1000L
+
+/**
+ * The time to save a message we send (#674). Normally the phone's clock, but if the newest message
+ * in the chat is already later (the phone runs a little behind WhatsApp's servers), it goes 1 ms
+ * after it so the reply shows below. A far-off newest time is ignored.
+ */
+internal fun orderedOutgoingTimestamp(nowMs: Long, latestInChatMs: Long?): Long {
+    if (latestInChatMs == null || latestInChatMs < nowMs) return nowMs
+    if (latestInChatMs - nowMs > MAX_OUTGOING_CLOCK_CATCH_UP_MS) return nowMs
+    return latestInChatMs + 1
+}

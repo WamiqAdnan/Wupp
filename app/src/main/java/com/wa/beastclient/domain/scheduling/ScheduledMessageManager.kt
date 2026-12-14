@@ -192,8 +192,11 @@ object ScheduledMessageManager {
                     chatJid = item.chatJid,
                     text = item.text,
                     quoted = null,
-                    ghostMentionEveryone = false,
-                    requireLinkedSession = true
+                    // #707: @all / @everyone in a group, even in messages saved before this.
+                    ghostMentionEveryone = item.mentionEveryone ||
+                        (item.chatJid.endsWith("@g.us") && textMentionsEveryone(item.text)),
+                    requireLinkedSession = true,
+                    explicitMentionsCsv = item.mentionsCsv
                 )
             }.getOrElse { Result.failure(it) }
 
@@ -316,6 +319,8 @@ object ScheduledMessageManager {
                 put("createdAtMs", item.createdAtMs)
                 put("lastTriggeredAtMs", item.lastTriggeredAtMs)
                 item.failureReason?.let { put("failureReason", it) }
+                if (item.mentionsCsv.isNotBlank()) put("mentionsCsv", item.mentionsCsv)
+                if (item.mentionEveryone) put("mentionEveryone", true)
 
                 val daysArr = JSONArray()
                 item.customDaysOfWeek.forEach { daysArr.put(it) }
@@ -352,7 +357,9 @@ object ScheduledMessageManager {
                         status = ScheduledStatus.fromStorageKey(obj.optString("status")),
                         createdAtMs = obj.optLong("createdAtMs"),
                         lastTriggeredAtMs = obj.optLong("lastTriggeredAtMs"),
-                        failureReason = if (obj.has("failureReason")) obj.getString("failureReason") else null
+                        failureReason = if (obj.has("failureReason")) obj.getString("failureReason") else null,
+                        mentionsCsv = obj.optString("mentionsCsv"),
+                        mentionEveryone = obj.optBoolean("mentionEveryone", false)
                     )
                 )
             }

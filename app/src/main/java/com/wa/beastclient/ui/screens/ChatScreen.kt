@@ -367,6 +367,7 @@ import com.wa.beastclient.ui.components.deleteBeforeSelection
 import com.wa.beastclient.ui.components.expressivePressScale
 import com.wa.beastclient.ui.components.resolveMentionsInText
 import com.wa.beastclient.domain.scheduling.ScheduledMessage
+import com.wa.beastclient.domain.scheduling.withMentions
 import com.wa.beastclient.ui.components.QuickScheduleSheet
 import com.wa.beastclient.ui.components.ScheduleMessageDialog
 import com.wa.beastclient.ui.components.ScheduledMessagesSheet
@@ -1603,6 +1604,8 @@ fun ChatScreen(
     var bottomOverlayPx by remember { mutableIntStateOf(0) }
     val bottomOverlayInsetDp = if (bottomOverlayPx > 0) with(overlayDensity) { bottomOverlayPx.toDp() } else 58.dp
     val messageBoundsInRoot = remember(chatJid) { mutableStateMapOf<String, androidx.compose.ui.geometry.Rect>() }
+    // Each bubble's own shape, so the long-press dim hugs the bubble instead of a plain rounded box (#704).
+    val messageShapesById = remember(chatJid) { HashMap<String, androidx.compose.ui.graphics.Shape>() }
     var overlayOriginInRoot by remember { mutableStateOf(Offset.Zero) }
     var overlaySizePx by remember { mutableStateOf(IntSize.Zero) }
 
@@ -2965,7 +2968,8 @@ fun ChatScreen(
                                 val isInSelectionMode = actionMenuTarget != null || selectedMessages.isNotEmpty()
                                 val isMsgSelected = actionMenuTarget?.id == msg.id || selectedMessages.containsKey(msg.id) ||
                                     albumItems.any { selectedMessages.containsKey(it.id) }
-                                val reportBubbleBounds: (androidx.compose.ui.geometry.Rect) -> Unit = { rect ->
+                                val reportBubbleBounds: (androidx.compose.ui.geometry.Rect, androidx.compose.ui.graphics.Shape) -> Unit = { rect, bubbleShape ->
+                                    messageShapesById[msg.id] = bubbleShape
                                     messageBoundsInRoot[msg.id] = rect
                                 }
                                 val handleQuickForward: (() -> Unit)? = when {
@@ -3276,7 +3280,8 @@ fun ChatScreen(
                                 .fillMaxSize()
                                 .popupFocusScrim(
                                     color = Color.Black.copy(alpha = resolvePopupScrimAlpha(colors.isDark)),
-                                    holeCornerRadiusPx = scrimHoleRadiusPx
+                                    holeCornerRadiusPx = scrimHoleRadiusPx,
+                                    holeShape = { target?.let { messageShapesById[it.id] } }
                                 ) {
                                     target?.let { messageBoundsInRoot[it.id] }
                                         ?.translate(-overlayOriginInRoot.x, -overlayOriginInRoot.y)
@@ -5359,13 +5364,26 @@ fun ChatScreen(
                 showScheduleDialog = false
                 editingScheduledMessage = null
             },
-            onSave = { msg ->
+            onSave = { typed ->
+                // #707: keep @mentions picked in the composer, and @all / @everyone in groups.
+                val fromDraft = editingScheduledMessage == null
+                val (wireText, pickedCsv) = buildOutboundMentionPayload(
+                    typed.text,
+                    if (fromDraft) pendingMentions else emptyMap()
+                )
+                val msg = typed.withMentions(
+                    wireText = wireText,
+                    pickedMentionsCsv = pickedCsv,
+                    everyoneFromComposer = fromDraft && ghostMentionEveryone
+                )
                 if (editingScheduledMessage != null) {
                     viewModel.updateScheduledMessage(msg)
                 } else {
                     viewModel.scheduleMessage(msg)
-                    if (draftValue.text.isNotBlank() && draftValue.text == msg.text) {
+                    if (draftValue.text.isNotBlank() && draftValue.text == typed.text) {
                         draftValue = androidx.compose.ui.text.input.TextFieldValue("")
+                        pendingMentions.clear()
+                        ghostMentionEveryone = false
                     }
                 }
                 showScheduleDialog = false
@@ -5382,14 +5400,22 @@ fun ChatScreen(
             onSchedule = { epochMs ->
                 val text = draftValue.text.trim()
                 if (text.isNotEmpty()) {
+                    // #707: send the @mentions picked in the composer, like the Send button does.
+                    val (wireText, pickedCsv) = buildOutboundMentionPayload(text, pendingMentions)
                     viewModel.scheduleMessage(
                         com.wa.beastclient.domain.scheduling.ScheduledMessage(
                             chatJid = chatJid,
                             chatTitle = resolvedTitle,
                             text = text,
                             scheduledEpochMs = epochMs
+                        ).withMentions(
+                            wireText = wireText,
+                            pickedMentionsCsv = pickedCsv,
+                            everyoneFromComposer = ghostMentionEveryone
                         )
                     )
+                    pendingMentions.clear()
+                    ghostMentionEveryone = false
                     draftValue = androidx.compose.ui.text.input.TextFieldValue("")
                     viewModel.saveChatDraft(chatJid, "")
                     Toast.makeText(
@@ -7038,7 +7064,7 @@ internal fun MessageBubbleRow(
     isSelectionMode: Boolean = false,
     isSelected: Boolean = false,
     onToggleSelect: () -> Unit = {},
-    onBubbleBoundsChanged: ((androidx.compose.ui.geometry.Rect) -> Unit)? = null,
+    onBubbleBoundsChanged: ((androidx.compose.ui.geometry.Rect, androidx.compose.ui.graphics.Shape) -> Unit)? = null,
     onQuickForward: (() -> Unit)? = null,
     onClickReaction: (() -> Unit)? = null,
     reactionBadgeText: String = msg.reactionSummary,
@@ -7310,7 +7336,7 @@ internal fun MessageBubbleRow(
             modifier = Modifier
                 .then(if (isChannel) Modifier.fillMaxWidth().widthIn(max = 390.dp) else Modifier.widthIn(max = bubbleMaxW))
                 .onGloballyPositioned { coords ->
-                    onBubbleBoundsChanged?.invoke(coords.boundsInRoot())
+                    onBubbleBoundsChanged?.invoke(coords.boundsInRoot(), shape)
                 }
                 .clip(shape)
                 .background(bubbleColor)
