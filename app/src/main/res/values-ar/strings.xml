@@ -2316,4 +2316,7 @@
     <string name="voice_transcript_unavailable">النص غير متاح</string>
     <string name="voice_transcript_expand">عرض النص كاملًا</string>
     <string name="voice_transcript_collapse">عرض أقل</string>
+    <string name="voice_hold_tip">اضغط مطولًا للتسجيل، وارفع إصبعك للإرسال</string>
+    <string name="voice_hold_slide_to_cancel">اسحب للإلغاء</string>
+    <string name="voice_hold_slide_up_to_lock">اسحب للأعلى للقفل</string>
 </resources>

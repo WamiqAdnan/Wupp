@@ -2301,4 +2301,7 @@
     <string name="voice_transcript_unavailable">Döküm kullanılamıyor</string>
     <string name="voice_transcript_expand">Tüm dökümü göster</string>
     <string name="voice_transcript_collapse">Daha az göster</string>
+    <string name="voice_hold_tip">Kaydetmek için basılı tut, göndermek için bırak</string>
+    <string name="voice_hold_slide_to_cancel">İptal etmek için kaydır</string>
+    <string name="voice_hold_slide_up_to_lock">Kilitlemek için yukarı kaydır</string>
 </resources>

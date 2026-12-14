@@ -303,6 +303,10 @@ internal class OpusOggVoiceRecorder(
     private var releaseByWorker = false
 
     private val rmsBuckets = ArrayList<Int>(512)
+
+    /** The latest 20 ms level (6-100), for the live waveform while recording. */
+    @Volatile
+    private var lastLevel = 0
     private val lock = Any()
     private val pauseLock = ReentrantLock()
     private val pauseCondition = pauseLock.newCondition()
@@ -431,6 +435,9 @@ internal class OpusOggVoiceRecorder(
         runCatching { codec?.release() }
         codec = null
     }
+
+    /** How loud the mic is right now, 0-100. Zero while paused. */
+    fun currentLevel(): Int = if (paused) 0 else lastLevel
 
     fun waveformCsv(): String {
         val snapshot = synchronized(lock) { rmsBuckets.toList() }
@@ -563,6 +570,7 @@ internal class OpusOggVoiceRecorder(
         }
         val rms = if (sampleCount > 0) sqrt(sumSq / sampleCount) else 0.0
         val bar = min(100, max(6, (rms * 240.0).roundToInt()))
+        lastLevel = bar
         synchronized(lock) {
             rmsBuckets.add(bar)
         }

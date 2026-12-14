@@ -406,9 +406,31 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
-import kotlin.math.sin
 import com.wa.beastclient.ui.theme.WuppTextSize
 import com.wa.beastclient.ui.theme.WuppRadius
+import androidx.compose.animation.SizeTransform
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.unit.LayoutDirection
+import com.wa.beastclient.ui.components.VOICE_LEVEL_BARS
+import com.wa.beastclient.ui.components.VOICE_LEVEL_SAMPLE_MS
+import com.wa.beastclient.ui.components.VoiceHoldEnd
+import com.wa.beastclient.ui.components.VoiceHoldHandlers
+import com.wa.beastclient.ui.components.VoiceHoldLockDistance
+import com.wa.beastclient.ui.components.VoiceHoldMicOverlay
+import com.wa.beastclient.ui.components.VoiceHoldState
+import com.wa.beastclient.ui.components.VoiceHoldStrip
+import com.wa.beastclient.ui.components.VoiceHoldTip
+import com.wa.beastclient.ui.components.shouldSendHeldVoice
+import com.wa.beastclient.ui.components.voiceHoldCancelDistancePx
+import com.wa.beastclient.ui.components.voiceHoldGesture
 
 @OptIn(
     ExperimentalMaterial3Api::class,
@@ -1581,16 +1603,26 @@ fun ChatScreen(
         }
     }
 
+    // Hold the mic to record (Part D4.6). A tap only shows the tip, like WhatsApp. TalkBack's
+    // double-tap still starts hands-free recording, since holding and sliding is hard there.
+    val voiceHold = remember(chatJid) { VoiceHoldState() }
+    var micPermStartsHandsFree by remember { mutableStateOf(false) }
     val micPermLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
         if (granted) {
-            runWithOutboundGuard {
-                viewModel.toggleVoiceRecording(chatJid, true, allowUnsavedColdStart = allowUnsavedColdStartFlag)
+            if (micPermStartsHandsFree) {
+                runWithOutboundGuard {
+                    viewModel.toggleVoiceRecording(chatJid, true, allowUnsavedColdStart = allowUnsavedColdStartFlag)
+                }
+            } else {
+                // Permission was asked for by a hold; now hold again to record.
+                voiceHold.tipVisible = true
             }
         } else {
             Toast.makeText(context, appString(R.string.chat_microphone_permission_required_to_record_voice), Toast.LENGTH_SHORT).show()
         }
+        micPermStartsHandsFree = false
     }
 
     LaunchedEffect(inChatQuery, showSearchInChat) {
@@ -4001,8 +4033,101 @@ fun ChatScreen(
                     if (!isRecordingVoice) {
                         recordingElapsedSec = 0
                         voiceViewOnceEnabled = false
+                        voiceHold.settling = false
                     }
                 }
+                // The real mic level for the waveform, newest last (Part D4.6).
+                val voiceLevels = remember(chatJid) { mutableStateListOf<Float>() }
+                LaunchedEffect(isRecordingVoice, isVoiceRecordingPaused) {
+                    if (!isRecordingVoice) {
+                        voiceLevels.clear()
+                    } else if (!isVoiceRecordingPaused) {
+                        while (true) {
+                            voiceLevels.add(viewModel.currentVoiceLevel())
+                            if (voiceLevels.size > VOICE_LEVEL_BARS) voiceLevels.removeAt(0)
+                            delay(VOICE_LEVEL_SAMPLE_MS)
+                        }
+                    }
+                }
+
+                // Hold the mic to record, slide toward the start to cancel, slide up to lock (D4.6, K6-K8).
+                val voiceHoldHaptic = LocalHapticFeedback.current
+                val voiceHoldRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+                val voiceHoldScreenWidthDp = LocalConfiguration.current.screenWidthDp
+                val voiceHoldCancelPx = with(density) { voiceHoldCancelDistancePx(voiceHoldScreenWidthDp.dp.toPx(), this.density) }
+                val voiceHoldLockPx = with(density) { VoiceHoldLockDistance.toPx() }
+                val startHandsFreeVoice: () -> Unit = {
+                    val hasMic = ContextCompat.checkSelfPermission(
+                        context,
+                        Manifest.permission.RECORD_AUDIO
+                    ) == PackageManager.PERMISSION_GRANTED
+                    if (hasMic) {
+                        runWithOutboundGuard {
+                            if (!isRecordingVoice) {
+                                viewModel.toggleVoiceRecording(chatJid, true, allowUnsavedColdStart = allowUnsavedColdStartFlag)
+                            }
+                        }
+                    } else {
+                        micPermStartsHandsFree = true
+                        micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                    }
+                }
+                val sendHeldVoice: () -> Unit = {
+                    scrollToBottomPending = true
+                    viewModel.toggleVoiceRecording(
+                        chatJid = chatJid,
+                        hasRecordPermission = true,
+                        allowUnsavedColdStart = allowUnsavedColdStartFlag,
+                        isViewOnce = false,
+                        quoted = replyTarget
+                    )
+                    replyTarget = null
+                    scope.launch { scrollToNewest() }
+                }
+                val voiceHoldHandlers = rememberUpdatedState(
+                    VoiceHoldHandlers(
+                        onTap = { voiceHold.tipVisible = true },
+                        onHoldStart = start@{
+                            voiceHold.tipVisible = false
+                            val hasMic = ContextCompat.checkSelfPermission(
+                                context,
+                                Manifest.permission.RECORD_AUDIO
+                            ) == PackageManager.PERMISSION_GRANTED
+                            if (!hasMic) {
+                                micPermStartsHandsFree = false
+                                micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                return@start false
+                            }
+                            // A guard that asks first (ghost mode, a brand-new chat) can't run mid-hold:
+                            // ask, then record hands-free once they say yes.
+                            val asksFirst = (stealthConfig.ghostPresence && stealthConfig.ghostOutboundGuardPrompt) ||
+                                coldStartWarningActive
+                            if (asksFirst) {
+                                startHandsFreeVoice()
+                                return@start false
+                            }
+                            val started = viewModel.beginHeldVoiceRecording()
+                            if (started) voiceHoldHaptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            started
+                        },
+                        onHoldEnd = { end, heldMs ->
+                            when (end) {
+                                VoiceHoldEnd.RELEASE -> if (shouldSendHeldVoice(heldMs)) {
+                                    sendHeldVoice()
+                                } else {
+                                    viewModel.cancelVoiceRecording()
+                                    voiceHold.tipVisible = true
+                                }
+                                VoiceHoldEnd.CANCEL -> {
+                                    voiceHoldHaptic.performHapticFeedback(HapticFeedbackType.Reject)
+                                    viewModel.cancelVoiceRecording()
+                                }
+                                VoiceHoldEnd.LOCK -> voiceHoldHaptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                                VoiceHoldEnd.ABORT -> viewModel.cancelVoiceRecording()
+                            }
+                        }
+                    )
+                )
                 LaunchedEffect(isRecordingVoice, isVoiceRecordingPaused) {
                     if (isRecordingVoice && !isVoiceRecordingPaused) {
                         while (true) {
@@ -4015,25 +4140,20 @@ fun ChatScreen(
                 // Chat Composer Area:
                 // - When recording: Full 2-row Voice Note Recorder card (Row 1: timer + tall live scrolling waveform + View Once toggle; Row 2: Red Trash, Pause/Resume pill, Green Send)
                 // - Normal: (+) Attach left + Unified Capsule (Embedded Quote Preview w/ thumbnail + Message left + Emoji/Sticker inside right) + Camera & Mic (or Send) right
+                // While you hold the mic the normal bar stays (the finger is on its mic); the
+                // hands-free card only comes in once you lock. Not clipped, so the big mic and
+                // the lock pill can spill above the bar.
                 AnimatedContent(
-                    targetState = isRecordingVoice,
+                    targetState = isRecordingVoice && !voiceHold.holding && !voiceHold.settling,
                     transitionSpec = {
-                        fadeIn(WuppMotion.fade(WuppMotion.MEDIUM_SHORT_MS)) togetherWith
-                            fadeOut(WuppMotion.fade(WuppMotion.exitMs(WuppMotion.MEDIUM_SHORT_MS)))
+                        (fadeIn(WuppMotion.fade(WuppMotion.MEDIUM_SHORT_MS)) togetherWith
+                            fadeOut(WuppMotion.fade(WuppMotion.exitMs(WuppMotion.MEDIUM_SHORT_MS)))) using
+                            SizeTransform(clip = false)
                     },
                     label = "composer_voice_mode"
                 ) { recording ->
                     if (recording) {
                         val infiniteWave = rememberInfiniteTransition(label = "voice_rec_wave")
-                        val animatedWavePhase by infiniteWave.animateFloat(
-                            initialValue = 0f,
-                            targetValue = 6.2831855f,
-                            animationSpec = infiniteRepeatable(
-                                animation = tween(durationMillis = WuppMotion.RECORDING_WAVE_LOOP_MS, easing = LinearEasing),
-                                repeatMode = RepeatMode.Restart
-                            ),
-                            label = "voice_rec_phase"
-                        )
                         val animatedDotPulse by infiniteWave.animateFloat(
                             initialValue = 0.35f,
                             targetValue = 1f,
@@ -4043,7 +4163,6 @@ fun ChatScreen(
                             ),
                             label = "voice_rec_dot"
                         )
-                        val wavePhase = if (isVoiceRecordingPaused) 0.8f else animatedWavePhase
                         val dotPulse = if (isVoiceRecordingPaused) 0.45f else animatedDotPulse
                         WuppGlassContainer(
                             modifier = Modifier
@@ -4086,27 +4205,26 @@ fun ChatScreen(
                                             .weight(1f)
                                             .height(40.dp)
                                     ) {
-                                        val bars = 34
+                                        // Your real voice level: the newest bar at the end, older
+                                        // ones moving toward the start, flat bars before you speak.
+                                        val bars = VOICE_LEVEL_BARS
                                         val slotW = size.width / bars
                                         val barW = (slotW * 0.54f).coerceIn(2.2.dp.toPx(), 3.2.dp.toPx())
                                         val centerY = size.height / 2f
                                         val maxH = size.height * 0.86f
+                                        val levels = voiceLevels.toList()
+                                        val rtl = layoutDirection == LayoutDirection.Rtl
                                         for (i in 0 until bars) {
-                                            val w1 = sin(wavePhase + i * 0.48f)
-                                            val w2 = sin(wavePhase * 1.7f - i * 0.31f)
-                                            val w3 = sin(wavePhase * 0.7f + i * 0.85f)
-                                            val norm = ((w1 * 0.45f + w2 * 0.35f + w3 * 0.20f) + 1f) / 2f
-                                            val barH = if (isVoiceRecordingPaused) {
-                                                (maxH * (0.16f + norm * 0.28f)).coerceAtLeast(3.dp.toPx())
-                                            } else {
-                                                (maxH * (0.18f + norm * 0.82f)).coerceAtLeast(3.dp.toPx())
-                                            }
-                                            val x = i * slotW + (slotW - barW) / 2f
+                                            val levelIndex = levels.size - bars + i
+                                            val level = if (levelIndex >= 0) levels[levelIndex] else 0f
+                                            val barH = (maxH * (0.08f + level * 0.92f)).coerceAtLeast(3.dp.toPx())
+                                            val slot = if (rtl) bars - 1 - i else i
+                                            val x = slot * slotW + (slotW - barW) / 2f
                                             drawRoundRect(
                                                 color = if (isVoiceRecordingPaused) {
                                                     colors.textSecondary.copy(alpha = 0.42f)
                                                 } else {
-                                                    colors.textSecondary.copy(alpha = 0.45f + norm * 0.50f)
+                                                    colors.textSecondary.copy(alpha = 0.45f + level * 0.50f)
                                                 },
                                                 topLeft = Offset(x, centerY - barH / 2f),
                                                 size = Size(barW, barH),
@@ -4469,10 +4587,12 @@ fun ChatScreen(
                                 }
 
                                 // Far left: (+) by default, the camera when swapped, nothing when (+) is inside the field.
+                                // Hidden while you hold the mic, like WhatsApp; they keep their place.
+                                val voiceHoldChromeAlpha = if (voiceHold.holding) 0f else 1f
                                 when {
                                     isChannel -> attachButton(Modifier.padding(bottom = 1.dp), 38.dp, 28.dp)
-                                    swapCameraAndAttach -> cameraButton(Modifier.padding(bottom = 1.dp))
-                                    !attachInsideField -> attachButton(Modifier.padding(bottom = 1.dp), 38.dp, 28.dp)
+                                    swapCameraAndAttach -> cameraButton(Modifier.padding(bottom = 1.dp).alpha(voiceHoldChromeAlpha))
+                                    !attachInsideField -> attachButton(Modifier.padding(bottom = 1.dp).alpha(voiceHoldChromeAlpha), 38.dp, 28.dp)
                                 }
 
                                 // Middle: Smooth Borderless Pill Input (Embedded Quoted Reply + Message + Folded Sticker Icon)
@@ -4756,6 +4876,18 @@ fun ChatScreen(
                                             }
                                         }
                                     }
+                                    // While you hold the mic: timer and "Slide to cancel" over the field.
+                                    if (voiceHold.holding) {
+                                        VoiceHoldStrip(
+                                            state = voiceHold,
+                                            elapsedSec = recordingElapsedSec,
+                                            isRtl = voiceHoldRtl,
+                                            cancelDistancePx = voiceHoldCancelPx,
+                                            modifier = Modifier
+                                                .matchParentSize()
+                                                .background(pillBg)
+                                        )
+                                    }
                                 }
 
                                 // Far Right: Borderless Camera + Mic when empty, Green Send circle when typing
@@ -4770,7 +4902,8 @@ fun ChatScreen(
                                             (scaleOut(
                                                 animationSpec = fabMotion.fastEffectsSpec(),
                                                 targetScale = 0.78f
-                                            ) + fadeOut(fabMotion.fastEffectsSpec()))
+                                            ) + fadeOut(fabMotion.fastEffectsSpec())) using
+                                            SizeTransform(clip = false)
                                     },
                                     label = "composer_right_actions"
                                 ) { typing ->
@@ -4845,49 +4978,61 @@ fun ChatScreen(
                                         ) {
                                             // Next to the mic: the camera by default, (+) when swapped.
                                             when {
-                                                !swapCameraAndAttach -> cameraButton(Modifier)
-                                                !attachInsideField -> attachButton(Modifier, 38.dp, 28.dp)
+                                                !swapCameraAndAttach -> cameraButton(Modifier.alpha(voiceHoldChromeAlpha))
+                                                !attachInsideField -> attachButton(Modifier.alpha(voiceHoldChromeAlpha), 38.dp, 28.dp)
                                             }
                                             val micInteraction = remember { MutableInteractionSource() }
+                                            val recordVoiceLabel = stringResource(R.string.chat_record_voice_note)
+                                            // Hold to record, let go to send, slide to cancel, slide up to lock.
+                                            // Scheduling, which used to be on a long press here, is in the (+) tray.
                                             Box(
                                                 modifier = Modifier
                                                     .size(38.dp)
-                                                    .expressivePressScale(micInteraction, pressedScale = 0.88f)
-                                                    .clip(CircleShape)
-                                                    .combinedClickable(
-                                                        enabled = canSendOutbound,
-                                                        interactionSource = micInteraction,
-                                                        indication = null,
-                                                        onClick = {
-                                                            val hasMic = ContextCompat.checkSelfPermission(
-                                                                context,
-                                                                Manifest.permission.RECORD_AUDIO
-                                                            ) == PackageManager.PERMISSION_GRANTED
-                                                            if (hasMic) {
-                                                                runWithOutboundGuard {
-                                                                    viewModel.toggleVoiceRecording(
-                                                                        chatJid,
-                                                                        true,
-                                                                        allowUnsavedColdStart = allowUnsavedColdStartFlag
-                                                                    )
-                                                                }
-                                                            } else {
-                                                                micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                                    .semantics {
+                                                        role = Role.Button
+                                                        contentDescription = recordVoiceLabel
+                                                        if (canSendOutbound) {
+                                                            onClick(label = recordVoiceLabel) {
+                                                                startHandsFreeVoice()
+                                                                true
                                                             }
-                                                        },
-                                                        onLongClick = {
-                                                            editingScheduledMessage = null
-                                                            showScheduleDialog = true
                                                         }
+                                                    }
+                                                    .voiceHoldGesture(
+                                                        state = voiceHold,
+                                                        enabled = canSendOutbound,
+                                                        isRtl = voiceHoldRtl,
+                                                        cancelDistancePx = voiceHoldCancelPx,
+                                                        lockDistancePx = voiceHoldLockPx,
+                                                        interactionSource = micInteraction,
+                                                        handlers = { voiceHoldHandlers.value }
                                                     ),
                                                 contentAlignment = Alignment.Center
                                             ) {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.Mic,
-                                                    contentDescription = appString(R.string.chat_record_voice_note),
-                                                    tint = if (canSendOutbound) colors.textPrimary else colors.textSecondary,
-                                                    modifier = Modifier.size(24.dp)
-                                                )
+                                                Box(
+                                                    modifier = Modifier
+                                                        .matchParentSize()
+                                                        .expressivePressScale(micInteraction, pressedScale = 0.88f)
+                                                        .graphicsLayer { alpha = if (voiceHold.holding) 0f else 1f }
+                                                        .clip(CircleShape),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.Mic,
+                                                        contentDescription = null,
+                                                        tint = if (canSendOutbound) colors.textPrimary else colors.textSecondary,
+                                                        modifier = Modifier.size(24.dp)
+                                                    )
+                                                }
+                                                if (voiceHold.holding) {
+                                                    VoiceHoldMicOverlay(
+                                                        state = voiceHold,
+                                                        isRtl = voiceHoldRtl,
+                                                        cancelDistancePx = voiceHoldCancelPx,
+                                                        lockDistancePx = voiceHoldLockPx
+                                                    )
+                                                }
+                                                VoiceHoldTip(voiceHold)
                                             }
                                         }
                                     }

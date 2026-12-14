@@ -3254,6 +3254,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /**
+     * Starts recording for a hold on the mic (Part D4.6). True when it's recording; false when the
+     * mic couldn't start (a toast says why). The mic permission is checked by the caller.
+     */
+    fun beginHeldVoiceRecording(): Boolean {
+        if (_isRecordingVoice.value) return true
+        startVoiceRecording(hasRecordPermission = true)
+        return _isRecordingVoice.value
+    }
+
+    /** How loud the mic is right now, 0 to 1, for the live waveform. Zero when not recording. */
+    fun currentVoiceLevel(): Float {
+        if (!_isRecordingVoice.value || _isVoiceRecordingPaused.value) return 0f
+        activeOpusRecorder?.let { return voiceLevelFromBar(it.currentLevel()) }
+        val amplitude = activeRecorder?.let { rec -> runCatching { rec.maxAmplitude }.getOrDefault(0) } ?: 0
+        return voiceLevelFromAmplitude(amplitude)
+    }
+
     fun pauseOrResumeVoiceRecording() {
         if (!_isRecordingVoice.value) return
         val opusRec = activeOpusRecorder
@@ -4140,6 +4158,17 @@ private fun probeValidRecordedAudioDurationSec(file: File, fallbackElapsedSec: I
     if (durationMs == 0L) return fallbackElapsedSec.coerceIn(1, 300)
     return ((durationMs + 500L) / 1000L).toInt().coerceIn(1, 300)
 }
+
+/**
+ * A recorder level (6-100, from the RMS of a 20 ms frame) as 0-1 for the live waveform. Square
+ * root so normal speech (levels 10-50) fills the bars instead of hugging the bottom.
+ */
+internal fun voiceLevelFromBar(bar: Int): Float =
+    if (bar <= 0) 0f else kotlin.math.sqrt(bar.coerceIn(0, 100) / 100f)
+
+/** [android.media.MediaRecorder.getMaxAmplitude] (0-32767) as 0-1, same curve as [voiceLevelFromBar]. */
+internal fun voiceLevelFromAmplitude(amplitude: Int): Float =
+    if (amplitude <= 0) 0f else kotlin.math.sqrt(amplitude.coerceIn(0, 32767) / 32767f)
 
 internal fun computeRecordedElapsedMs(
     isPaused: Boolean,

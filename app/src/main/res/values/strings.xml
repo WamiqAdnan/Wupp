@@ -2421,4 +2421,7 @@
     <string name="voice_transcript_unavailable">Transcript unavailable</string>
     <string name="voice_transcript_expand">Show full transcript</string>
     <string name="voice_transcript_collapse">Show less</string>
+    <string name="voice_hold_tip">Hold to record, release to send</string>
+    <string name="voice_hold_slide_to_cancel">Slide to cancel</string>
+    <string name="voice_hold_slide_up_to_lock">Slide up to lock</string>
 </resources>

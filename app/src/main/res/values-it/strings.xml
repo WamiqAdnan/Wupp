@@ -2312,4 +2312,7 @@
     <string name="voice_transcript_unavailable">Trascrizione non disponibile</string>
     <string name="voice_transcript_expand">Mostra trascrizione completa</string>
     <string name="voice_transcript_collapse">Mostra meno</string>
+    <string name="voice_hold_tip">Tieni premuto per registrare, rilascia per inviare</string>
+    <string name="voice_hold_slide_to_cancel">Scorri per annullare</string>
+    <string name="voice_hold_slide_up_to_lock">Scorri verso l\'alto per bloccare</string>
 </resources>
