@@ -2319,4 +2319,21 @@
     <string name="voice_hold_tip">اضغط مطولًا للتسجيل، وارفع إصبعك للإرسال</string>
     <string name="voice_hold_slide_to_cancel">اسحب للإلغاء</string>
     <string name="voice_hold_slide_up_to_lock">اسحب للأعلى للقفل</string>
+    <plurals name="home_chats_archived">
+        <item quantity="zero">لم تُؤرشف أي دردشة</item>
+        <item quantity="one">أُرشفت دردشة واحدة</item>
+        <item quantity="two">أُرشفت دردشتان</item>
+        <item quantity="few">أُرشفت %1$d دردشات</item>
+        <item quantity="many">أُرشفت %1$d دردشة</item>
+        <item quantity="other">أُرشفت %1$d دردشة</item>
+    </plurals>
+    <plurals name="home_chats_unarchived">
+        <item quantity="zero">لم تُلغَ أرشفة أي دردشة</item>
+        <item quantity="one">أُلغيت أرشفة دردشة واحدة</item>
+        <item quantity="two">أُلغيت أرشفة دردشتين</item>
+        <item quantity="few">أُلغيت أرشفة %1$d دردشات</item>
+        <item quantity="many">أُلغيت أرشفة %1$d دردشة</item>
+        <item quantity="other">أُلغيت أرشفة %1$d دردشة</item>
+    </plurals>
+    <string name="home_archive_undo">تراجع</string>
 </resources>

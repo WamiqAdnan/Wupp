@@ -2315,4 +2315,15 @@
     <string name="voice_hold_tip">Maintenez pour enregistrer, relâchez pour envoyer</string>
     <string name="voice_hold_slide_to_cancel">Glissez pour annuler</string>
     <string name="voice_hold_slide_up_to_lock">Glissez vers le haut pour verrouiller</string>
+    <plurals name="home_chats_archived">
+        <item quantity="one">%1$d discussion archivée</item>
+        <item quantity="many">%1$d discussions archivées</item>
+        <item quantity="other">%1$d discussions archivées</item>
+    </plurals>
+    <plurals name="home_chats_unarchived">
+        <item quantity="one">%1$d discussion désarchivée</item>
+        <item quantity="many">%1$d discussions désarchivées</item>
+        <item quantity="other">%1$d discussions désarchivées</item>
+    </plurals>
+    <string name="home_archive_undo">Annuler</string>
 </resources>

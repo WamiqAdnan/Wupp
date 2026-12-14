@@ -2304,4 +2304,13 @@
     <string name="voice_hold_tip">Kaydetmek için basılı tut, göndermek için bırak</string>
     <string name="voice_hold_slide_to_cancel">İptal etmek için kaydır</string>
     <string name="voice_hold_slide_up_to_lock">Kilitlemek için yukarı kaydır</string>
+    <plurals name="home_chats_archived">
+        <item quantity="one">%1$d sohbet arşivlendi</item>
+        <item quantity="other">%1$d sohbet arşivlendi</item>
+    </plurals>
+    <plurals name="home_chats_unarchived">
+        <item quantity="one">%1$d sohbet arşivden çıkarıldı</item>
+        <item quantity="other">%1$d sohbet arşivden çıkarıldı</item>
+    </plurals>
+    <string name="home_archive_undo">Geri al</string>
 </resources>

@@ -19,6 +19,8 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
@@ -210,6 +212,10 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -229,6 +235,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.SideEffect
 import androidx.compose.animation.core.VisibilityThreshold
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -718,6 +725,29 @@ fun HomeScreen(
     var overlaySizePx by remember { mutableStateOf(IntSize.Zero) }
     val haptics = LocalHapticFeedback.current
     val homeScope = rememberCoroutineScope()
+    // "1 chat archived · Undo" at the bottom after archiving or unarchiving, like WhatsApp (Part C3 H5).
+    val archiveSnackbar = remember { SnackbarHostState() }
+    val archiveWithUndo: (List<String>, Boolean) -> Unit = { jids, archive ->
+        if (jids.isNotEmpty()) {
+            viewModel.archiveChats(jids, archive)
+            val message = context.resources.getQuantityString(
+                if (archive) R.plurals.home_chats_archived else R.plurals.home_chats_unarchived,
+                jids.size,
+                jids.size
+            )
+            val undoLabel = appString(R.string.home_archive_undo)
+            homeScope.launch {
+                // A newer archive replaces the bar instead of queueing behind it.
+                archiveSnackbar.currentSnackbarData?.dismiss()
+                val result = archiveSnackbar.showSnackbar(
+                    message = message,
+                    actionLabel = undoLabel,
+                    duration = SnackbarDuration.Short
+                )
+                if (result == SnackbarResult.ActionPerformed) viewModel.archiveChats(jids, !archive)
+            }
+        }
+    }
     var showHomeCallingSetupDialog by remember { mutableStateOf(false) }
     var pendingHomeCall by remember { mutableStateOf<PendingHomeCallRequest?>(null) }
 
@@ -1193,7 +1223,7 @@ fun HomeScreen(
                             }
                             IconButton(
                                 onClick = {
-                                    viewModel.archiveChats(targetJids, !allArchived)
+                                    archiveWithUndo(targetJids.toList(), !allArchived)
                                     chatSelectionState = ChatSelectionState()
                                 },
                                 modifier = Modifier.size(40.dp)
@@ -1857,6 +1887,7 @@ fun HomeScreen(
                 }
             }
         },
+        snackbarHost = { SnackbarHost(archiveSnackbar) },
         bottomBar = {
             if (!archivedScreenOpen && !settingsScreenOpen) WuppGlassNavBar(
                 currentTab = chromeTab,
@@ -2289,7 +2320,7 @@ fun HomeScreen(
                     onTogglePin = { viewModel.togglePinChat(it) },
                     onToggleMute = { viewModel.muteChats(listOf(it.jid), !it.isMuted) },
                     onToggleUnread = { viewModel.setChatsUnreadLocal(listOf(it.jid), it.unreadCount == 0) },
-                    onToggleArchive = { viewModel.archiveChats(listOf(it.jid), !it.isArchived) },
+                    onToggleArchive = { archiveWithUndo(listOf(it.jid), !it.isArchived) },
                     onToggleFavorite = { viewModel.toggleFavoriteChat(it) },
                     onQuickControls = { quickControlsChatTarget = it },
                     onOpenInfo = {
@@ -3186,7 +3217,7 @@ fun HomeScreen(
                 onTogglePin = { viewModel.togglePinChat(activePeek) },
                 onToggleMute = { viewModel.muteChats(listOf(activePeek.jid), !activePeek.isMuted) },
                 onToggleFavorite = { viewModel.toggleFavoriteChat(activePeek) },
-                onToggleArchive = { viewModel.archiveChats(listOf(activePeek.jid), !activePeek.isArchived) },
+                onToggleArchive = { archiveWithUndo(listOf(activePeek.jid), !activePeek.isArchived) },
                 onSelectChat = {
                     chatSelectionState = ChatSelectionState(singleTarget = activePeek)
                 },
@@ -4895,6 +4926,18 @@ internal fun ChatListRow(
     val draftText = live.draft
     val hasUnreadMention = live.hasUnreadMention
     val typing = live.typing
+    // The unread badge pops in when a chat gets its first unread message and bumps when the count
+    // goes up while the row is on screen (Part C3 H2). Rows scrolling into view don't pop.
+    val badgeScale = remember(chat.jid) { Animatable(1f) }
+    var lastUnreadSeen by remember(chat.jid) { mutableIntStateOf(chat.unreadCount) }
+    LaunchedEffect(chat.jid, chat.unreadCount) {
+        val previous = lastUnreadSeen
+        lastUnreadSeen = chat.unreadCount
+        if (!reducedMotion && chat.unreadCount > previous) {
+            badgeScale.snapTo(unreadBadgePopStartScale(previous))
+            badgeScale.animateTo(1f, WuppMotion.springPop())
+        }
+    }
     val colors = LocalWaColors.current
     val mono = LocalWaMonoFamily.current
     val homeAccent = homeAppearance.accentStyle.resolve(colors.isDark)
@@ -5255,6 +5298,10 @@ internal fun ChatListRow(
                                 // for longer counts, with plain (not mono) numbers.
                                 Box(
                                     modifier = Modifier
+                                        .graphicsLayer {
+                                            scaleX = badgeScale.value
+                                            scaleY = badgeScale.value
+                                        }
                                         .animateContentSize()
                                         .defaultMinSize(minWidth = 21.dp, minHeight = 21.dp)
                                         .clip(CircleShape)
@@ -5262,18 +5309,40 @@ internal fun ChatListRow(
                                         .padding(horizontal = 5.dp),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Text(
-                                        text = if (chat.unreadCount > 999) "999+" else chat.unreadCount.toString(),
-                                        color = homeAccent.contrastingContentColor(),
-                                        fontSize = WuppTextSize.Label,
-                                        lineHeight = 12.sp,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
+                                    // The number rolls: up when it grows, down when it drops.
+                                    AnimatedContent(
+                                        targetState = chat.unreadCount,
+                                        transitionSpec = {
+                                            if (reducedMotion) {
+                                                EnterTransition.None togetherWith ExitTransition.None
+                                            } else {
+                                                val up = targetState > initialState
+                                                (slideInVertically(WuppMotion.enter(WuppMotion.SHORT_MS)) { h -> if (up) h else -h } +
+                                                    fadeIn(WuppMotion.fade(WuppMotion.SHORT_MS))) togetherWith
+                                                    (slideOutVertically(WuppMotion.exit(WuppMotion.SHORT_MS)) { h -> if (up) -h else h } +
+                                                        fadeOut(WuppMotion.fade(WuppMotion.exitMs(WuppMotion.SHORT_MS))))
+                                            }
+                                        },
+                                        contentAlignment = Alignment.Center,
+                                        label = "unread_count_roll"
+                                    ) { count ->
+                                        Text(
+                                            text = if (count > 999) "999+" else count.toString(),
+                                            color = homeAccent.contrastingContentColor(),
+                                            fontSize = WuppTextSize.Label,
+                                            lineHeight = 12.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
                                 }
                             }
                             HomeBadgeStyle.SOFT_TINT -> {
                                 Box(
                                     modifier = Modifier
+                                        .graphicsLayer {
+                                            scaleX = badgeScale.value
+                                            scaleY = badgeScale.value
+                                        }
                                         .animateContentSize()
                                         .clip(RoundedCornerShape(WuppRadius.Medium))
                                         .background(homeAccent.copy(alpha = 0.18f))
@@ -5292,6 +5361,10 @@ internal fun ChatListRow(
                             HomeBadgeStyle.MINIMAL_DOT -> {
                                 Box(
                                     modifier = Modifier
+                                        .graphicsLayer {
+                                            scaleX = badgeScale.value
+                                            scaleY = badgeScale.value
+                                        }
                                         .size(9.dp)
                                         .clip(CircleShape)
                                         .background(homeAccent)
@@ -10931,6 +11004,12 @@ fun formatFullDateTime(
     val pattern = if (use24Hour) "MMM d · HH:mm" else "MMM d · h:mm a"
     return com.wa.beastclient.core.i18n.DateFormatCache.format(pattern, epochMs)
 }
+
+/**
+ * Where the unread badge's pop starts from (Part C3 H2): small when the chat had nothing unread,
+ * so the badge grows in; nearly full size for a bump when the count just goes up.
+ */
+internal fun unreadBadgePopStartScale(previousUnread: Int): Float = if (previousUnread <= 0) 0.4f else 0.8f
 
 internal enum class TopBarStatusTone {
     LIVE,

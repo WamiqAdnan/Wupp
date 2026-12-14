@@ -2315,4 +2315,15 @@
     <string name="voice_hold_tip">Tieni premuto per registrare, rilascia per inviare</string>
     <string name="voice_hold_slide_to_cancel">Scorri per annullare</string>
     <string name="voice_hold_slide_up_to_lock">Scorri verso l\'alto per bloccare</string>
+    <plurals name="home_chats_archived">
+        <item quantity="one">%1$d chat archiviata</item>
+        <item quantity="many">%1$d chat archiviate</item>
+        <item quantity="other">%1$d chat archiviate</item>
+    </plurals>
+    <plurals name="home_chats_unarchived">
+        <item quantity="one">%1$d chat rimossa dall\'archivio</item>
+        <item quantity="many">%1$d chat rimosse dall\'archivio</item>
+        <item quantity="other">%1$d chat rimosse dall\'archivio</item>
+    </plurals>
+    <string name="home_archive_undo">Annulla</string>
 </resources>

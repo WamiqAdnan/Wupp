@@ -2311,4 +2311,15 @@
     <string name="voice_hold_tip">Mantén pulsado para grabar, suelta para enviar</string>
     <string name="voice_hold_slide_to_cancel">Desliza para cancelar</string>
     <string name="voice_hold_slide_up_to_lock">Desliza hacia arriba para bloquear</string>
+    <plurals name="home_chats_archived">
+        <item quantity="one">%1$d chat archivado</item>
+        <item quantity="many">%1$d chats archivados</item>
+        <item quantity="other">%1$d chats archivados</item>
+    </plurals>
+    <plurals name="home_chats_unarchived">
+        <item quantity="one">%1$d chat desarchivado</item>
+        <item quantity="many">%1$d chats desarchivados</item>
+        <item quantity="other">%1$d chats desarchivados</item>
+    </plurals>
+    <string name="home_archive_undo">Deshacer</string>
 </resources>

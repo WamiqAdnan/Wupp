@@ -2424,4 +2424,13 @@
     <string name="voice_hold_tip">Hold to record, release to send</string>
     <string name="voice_hold_slide_to_cancel">Slide to cancel</string>
     <string name="voice_hold_slide_up_to_lock">Slide up to lock</string>
+    <plurals name="home_chats_archived">
+        <item quantity="one">%1$d chat archived</item>
+        <item quantity="other">%1$d chats archived</item>
+    </plurals>
+    <plurals name="home_chats_unarchived">
+        <item quantity="one">%1$d chat unarchived</item>
+        <item quantity="other">%1$d chats unarchived</item>
+    </plurals>
+    <string name="home_archive_undo">Undo</string>
 </resources>
