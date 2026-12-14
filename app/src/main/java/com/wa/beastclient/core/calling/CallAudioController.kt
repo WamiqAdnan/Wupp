@@ -37,6 +37,9 @@ class CallAudioController(
     private var commDeviceListener: Any? = null
     private var ringtone: Ringtone? = null
     private var proximityWakeLock: PowerManager.WakeLock? = null
+    /** #715: keeps the CPU and Wi-Fi awake while a call is on, so audio doesn't cut with the screen off. */
+    private var callCpuLock: PowerManager.WakeLock? = null
+    private var callWifiLock: android.net.wifi.WifiManager.WifiLock? = null
 
     @Volatile
     var telecomRoutingActive: Boolean = false
@@ -135,6 +138,7 @@ class CallAudioController(
             requestVoiceAudioFocus()
             runCatching { audioManager.isMicrophoneMute = false }
             runCatching { audioManager.mode = AudioManager.MODE_IN_COMMUNICATION }
+            acquireCallLocks()
             registerPlaybackWatcher()
             if (!telecomRoutingActive) {
                 registerCommDeviceWatcher()
@@ -177,10 +181,14 @@ class CallAudioController(
             inCallAudioActive = false
             currentIsVideo = false
             releaseProximityLock()
+            releaseCallLocks()
             unregisterPlaybackWatcher()
             unregisterCommDeviceWatcher()
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 runCatching { audioManager.clearCommunicationDevice() }
+                // The Android 12 speaker fallback may have set this; never leave it on after a call.
+                @Suppress("DEPRECATION")
+                runCatching { if (audioManager.isSpeakerphoneOn) audioManager.isSpeakerphoneOn = false }
             } else {
                 @Suppress("DEPRECATION")
                 runCatching {
@@ -294,6 +302,45 @@ class CallAudioController(
             }
         }
         onRoutesChanged(available, route)
+    }
+
+    /**
+     * #715: with the screen off (phone at the ear), Wi-Fi drops into power save and hands over
+     * packets in bursts, which the call hears as cuts. Calling apps hold a Wi-Fi lock and a CPU
+     * wake lock for the length of the call. Both are released in [stopAll]; the timeout is only a
+     * backstop if a call ends without it.
+     */
+    private fun acquireCallLocks() {
+        if (callCpuLock?.isHeld != true) {
+            callCpuLock = runCatching {
+                powerManager?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Wupp:CallCpu")?.apply {
+                    setReferenceCounted(false)
+                    acquire(CALL_LOCK_TIMEOUT_MS)
+                }
+            }.getOrNull()
+        }
+        if (callWifiLock?.isHeld != true) {
+            callWifiLock = runCatching {
+                val wifi = appContext.getSystemService(Context.WIFI_SERVICE) as? android.net.wifi.WifiManager
+                @Suppress("DEPRECATION")
+                val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    android.net.wifi.WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+                } else {
+                    android.net.wifi.WifiManager.WIFI_MODE_FULL_HIGH_PERF
+                }
+                wifi?.createWifiLock(mode, "Wupp:CallWifi")?.apply {
+                    setReferenceCounted(false)
+                    acquire()
+                }
+            }.getOrNull()
+        }
+    }
+
+    private fun releaseCallLocks() {
+        callCpuLock?.let { lock -> runCatching { if (lock.isHeld) lock.release() } }
+        callCpuLock = null
+        callWifiLock?.let { lock -> runCatching { if (lock.isHeld) lock.release() } }
+        callWifiLock = null
     }
 
     private fun updateProximityLock() {
@@ -413,3 +460,6 @@ class CallAudioController(
         runCatching { activeVibrator()?.cancel() }
     }
 }
+
+/** Backstop for the call CPU lock if a call somehow never ends cleanly (#715). */
+internal const val CALL_LOCK_TIMEOUT_MS = 4L * 60L * 60L * 1000L

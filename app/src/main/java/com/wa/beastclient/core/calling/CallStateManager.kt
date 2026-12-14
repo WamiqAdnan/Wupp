@@ -901,9 +901,22 @@ object CallStateManager {
         videoPipeline?.switchCamera()
     }
 
+    private var routeFallbackJob: Job? = null
+
     fun setAudioRoute(route: CallAudioRoute) {
+        routeFallbackJob?.cancel()
         if (telecomCoordinator?.requestAudioRoute(route) != true) {
             audioController?.setAudioRoute(route)
+            return
+        }
+        // #715: some phones' call system (seen on Android 12) quietly ignores the switch, so the
+        // speaker button does nothing. If the route hasn't changed shortly after, switch it here.
+        routeFallbackJob = mainScope.launch {
+            kotlinx.coroutines.delay(TELECOM_ROUTE_FALLBACK_MS)
+            val state = _uiState.value
+            if (state.audioRoute != route && state.phase in ROUTE_FALLBACK_PHASES) {
+                audioController?.setAudioRoute(route)
+            }
         }
     }
 
@@ -1392,3 +1405,8 @@ internal fun isCallEndedBeforeConnect(message: String?): Boolean {
 
 /** Saved call log text is fixed English; CallLogKit translates it when shown (#407). */
 internal const val CALL_LOG_BLOCKED_BY_ANTI_CALL = "Blocked by anti-call"
+
+/** How long the phone's call system gets to switch the speaker before Wupp does it (#715). */
+internal const val TELECOM_ROUTE_FALLBACK_MS = 1_200L
+
+private val ROUTE_FALLBACK_PHASES = setOf(CallPhase.DIALING, CallPhase.CONNECTING, CallPhase.ACTIVE)

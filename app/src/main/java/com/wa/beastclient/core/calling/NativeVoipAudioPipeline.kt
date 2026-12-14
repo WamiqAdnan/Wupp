@@ -173,6 +173,29 @@ class NativeVoipAudioPipeline(
 
         /** Longest the mic waits for the call audio mode before opening anyway. */
         internal const val MIC_WAIT_FOR_CALL_MODE_MS = 1_500L
+
+        /**
+         * #715: silence queued in the speaker before the first voice, so a late packet or a busy
+         * moment on a slow phone plays a little of this cushion instead of cutting out. 80 ms.
+         */
+        internal const val PLAYOUT_CUSHION_SAMPLES = SAMPLE_RATE * 80 / 1000
+
+        /** Room in the speaker buffer: the cushion plus jitter, 240 ms. */
+        internal const val PLAYOUT_BUFFER_SAMPLES = SAMPLE_RATE * 240 / 1000
+
+        /** Speaker buffer size in bytes: never below what the phone asks for. */
+        internal fun playoutBufferBytes(minBufBytes: Int): Int =
+            minBufBytes.coerceAtLeast(PLAYOUT_BUFFER_SAMPLES * 2)
+
+        /** The cushion is rebuilt after the speaker ran dry, but not more than this often. */
+        internal const val CUSHION_REFILL_MIN_GAP_MS = 1_000L
+
+        internal fun shouldRefillCushion(
+            underrunsNow: Int,
+            underrunsSeen: Int,
+            nowMs: Long,
+            lastRefillMs: Long
+        ): Boolean = underrunsNow > underrunsSeen && nowMs - lastRefillMs >= CUSHION_REFILL_MIN_GAP_MS
     }
 
     private val running = AtomicBoolean(false)
@@ -293,8 +316,14 @@ class NativeVoipAudioPipeline(
         return null
     }
 
+    /** Highest audio priority an app may ask for, like WebRTC's audio threads; plain audio if refused. */
+    private fun raiseAudioThreadPriority() {
+        runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO) }
+            .onFailure { runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO) } }
+    }
+
     private fun runCaptureLoop() {
-        Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
+        raiseAudioThreadPriority()
         // Open the mic only after the call audio mode is in place (it's set on the audio
         // thread now), so the phone's echo cancelling applies. Bounded: a stuck audio
         // service must not keep the mic closed for the whole call.
@@ -366,13 +395,13 @@ class NativeVoipAudioPipeline(
     }
 
     private fun runPlayoutLoop() {
-        Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
+        raiseAudioThreadPriority()
         val minBufBytes = AudioTrack.getMinBufferSize(
             SAMPLE_RATE,
             AudioFormat.CHANNEL_OUT_MONO,
             AudioFormat.ENCODING_PCM_16BIT
         ).coerceAtLeast(FRAME_SAMPLES * 2)
-        val trackBufBytes = minBufBytes.coerceAtLeast(FRAME_SAMPLES * 2 * 2)
+        val trackBufBytes = playoutBufferBytes(minBufBytes)
 
         var track: AudioTrack? = null
         try {
@@ -382,11 +411,24 @@ class NativeVoipAudioPipeline(
                 return
             }
 
+            val cushion = ShortArray(PLAYOUT_CUSHION_SAMPLES)
+            // Queue the cushion before playing, so playback always runs a little behind arrival.
+            track.write(cushion, 0, cushion.size, AudioTrack.WRITE_NON_BLOCKING)
             track.play()
+            var underrunsSeen = runCatching { track.underrunCount }.getOrDefault(0)
+            var lastRefillMs = 0L
             val frame = ShortArray(FRAME_SAMPLES)
             while (running.get()) {
                 val n = Whatsbridge.pullVoipAudioPlayout(callId, frame)
                 if (n < 0) break
+                // The speaker ran dry (a late packet or a stall): put the cushion back.
+                val underrunsNow = runCatching { track.underrunCount }.getOrDefault(underrunsSeen)
+                val nowMs = android.os.SystemClock.elapsedRealtime()
+                if (shouldRefillCushion(underrunsNow, underrunsSeen, nowMs, lastRefillMs)) {
+                    track.write(cushion, 0, cushion.size, AudioTrack.WRITE_NON_BLOCKING)
+                    lastRefillMs = nowMs
+                }
+                underrunsSeen = underrunsNow
                 if (n > 0) {
                     recordingWriter?.appendRemoteFrame(frame, n)
                     soundboard.mixIntoLocalPlayout(frame, n)

@@ -82,6 +82,9 @@ impl AudioSource for NativeAudioSource {
     }
 }
 
+/// Most 20 ms playout slices left waiting for the app before the oldest are dropped (#715).
+const PLAYOUT_BACKLOG_MAX_FRAMES: usize = 8;
+
 struct NativeAudioSink {
     tx: Sender<Vec<i16>>,
 }
@@ -909,8 +912,9 @@ impl VoipRegistry {
             return -1;
         }
 
-        // Drain stale queue backlog beyond 4 frames (~80 ms) to prevent multi-second speech drift
-        while call.audio_playout_rx.len() > 4 {
+        // Drain stale backlog so speech never drifts seconds behind. The engine hands over 20 ms
+        // slices; keep up to 8 (160 ms) so a slow phone that stalls briefly loses nothing (#715).
+        while call.audio_playout_rx.len() > PLAYOUT_BACKLOG_MAX_FRAMES {
             let _ = call.audio_playout_rx.try_recv();
         }
 

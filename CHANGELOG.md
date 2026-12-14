@@ -8,7 +8,8 @@
 - Long-pressing a message dims around the bubble's real shape.
 - @mentions and @all now work in scheduled messages.
 - Your reply no longer shows above the message it answers.
-- The speaker button works during calls on more Android 12 phones.
+- The speaker button works during calls on more phones.
+- Fewer voice cuts in calls, especially with the screen off on Wi-Fi.
 
 ## [1.1.4-pre.3] - 2026-12-13
 
