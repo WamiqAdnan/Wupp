@@ -87,7 +87,12 @@ import com.wa.beastclient.ui.theme.LocalWuppUse24Hour
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import me.saket.telephoto.ExperimentalTelephotoApi
+import me.saket.telephoto.flick.FlickToDismiss
+import me.saket.telephoto.flick.FlickToDismissState
+import me.saket.telephoto.flick.rememberFlickToDismissState
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -111,6 +116,21 @@ internal const val MEDIA_ZOOM_OPEN_MS = 280
 
 /** And shrinks back a little faster on close. */
 internal const val MEDIA_ZOOM_CLOSE_MS = 220
+
+/**
+ * How far a photo has to be pulled up or down, as a share of the screen height, before letting
+ * go closes it (Part C3 M2). A quick flick closes it from less.
+ */
+internal const val MEDIA_FLICK_DISMISS_RATIO = 0.15f
+
+/**
+ * How dark the black behind a photo stays while it's swiped away: clear by the time the photo
+ * has moved half the screen, so the chat shows through behind it.
+ */
+internal fun mediaFlickBackdropAlpha(offsetFraction: Float): Float = (1f - offsetFraction * 2f).coerceIn(0f, 1f)
+
+/** The top bar and the reply bar get out of the way as soon as a swipe starts. */
+internal fun mediaFlickChromeAlpha(offsetFraction: Float): Float = (1f - offsetFraction * 6f).coerceIn(0f, 1f)
 
 /**
  * How dark the black behind the photo is at zoom [progress] (0 = in the bubble, 1 = full screen).
@@ -146,6 +166,7 @@ internal fun resolveLightboxStartIndex(pages: List<ChatMessage>, targetId: Strin
 internal fun resolveLightboxPageKey(pages: List<ChatMessage>, index: Int): String =
     pages.getOrNull(index)?.id ?: "page_$index"
 
+@kotlin.OptIn(ExperimentalTelephotoApi::class)
 @Composable
 fun FullScreenMediaViewer(
     msg: ChatMessage,
@@ -200,6 +221,22 @@ fun FullScreenMediaViewer(
             }
         }
     }
+    // Swipe the photo up or down to close it, like WhatsApp (Part C3 M2). Off while zoomed in,
+    // so a zoomed photo pans instead. Let go past the line (or flick) and it flies off; the
+    // viewer closes once it's mostly gone.
+    val flickState = rememberFlickToDismissState(
+        dismissThresholdRatio = MEDIA_FLICK_DISMISS_RATIO,
+        rotateOnDrag = false
+    )
+    val zoomedPageIds = remember(msg.id) { mutableStateMapOf<String, Boolean>() }
+    val flickGesture = flickState.gestureState
+    if (flickGesture is FlickToDismissState.GestureState.Dismissing) {
+        LaunchedEffect(Unit) {
+            closing = true
+            delay(flickGesture.animationDuration / 2)
+            onDismiss()
+        }
+    }
     var syncedInitialForGallery by remember(msg.id) { mutableStateOf(false) }
     LaunchedEffect(msg.id, pages) {
         if (!syncedInitialForGallery && gallery.any { it.id == msg.id }) {
@@ -231,7 +268,9 @@ fun FullScreenMediaViewer(
     }
     // Not composed while invisible, so hidden buttons can't catch taps meant for the photo.
     val chromeComposed = chromeToggleAlpha > 0.01f && chromeOpenEnough
-    val chromeAlpha: () -> Float = { chromeToggleAlpha * mediaChromeOpenGate(openProgress.value) }
+    val chromeAlpha: () -> Float = {
+        chromeToggleAlpha * mediaChromeOpenGate(openProgress.value) * mediaFlickChromeAlpha(flickState.offsetFraction)
+    }
 
     val use24Hour = LocalWuppUse24Hour.current
     val formattedTime = remember(current.timestamp, use24Hour) {
@@ -272,32 +311,42 @@ fun FullScreenMediaViewer(
             modifier = Modifier
                 .fillMaxSize()
                 // Black fades in as the photo grows, so the chat shows around it at first.
-                .drawBehind { drawRect(Color.Black.copy(alpha = mediaZoomBackdropAlpha(openProgress.value))) }
+                .drawBehind {
+                    val alpha = mediaZoomBackdropAlpha(openProgress.value) * mediaFlickBackdropAlpha(flickState.offsetFraction)
+                    drawRect(Color.Black.copy(alpha = alpha))
+                }
         ) {
-            HorizontalPager(
-                state = pagerState,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        val origin = originBounds
-                        val p = openProgress.value
-                        if (origin != null && p < 1f) {
-                            val t = mediaZoomTransform(origin, size.width, size.height, p)
-                            scaleX = t.scale
-                            scaleY = t.scale
-                            translationX = t.translationX
-                            translationY = t.translationY
-                        }
-                    },
-                key = { index -> resolveLightboxPageKey(pages, index) }
-            ) { pageIndex ->
-                val pageMsg = pages.getOrElse(pageIndex) { msg }
-                MediaLightboxPage(
-                    msg = pageMsg,
-                    isActivePage = pagerState.settledPage == pageIndex,
-                    showChrome = showChrome,
-                    onToggleChrome = { showChrome = !showChrome }
-                )
+            FlickToDismiss(
+                state = flickState,
+                enabled = !closing && zoomedPageIds[currentId] != true,
+                modifier = Modifier.fillMaxSize()
+            ) {
+                HorizontalPager(
+                    state = pagerState,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            val origin = originBounds
+                            val p = openProgress.value
+                            if (origin != null && p < 1f) {
+                                val t = mediaZoomTransform(origin, size.width, size.height, p)
+                                scaleX = t.scale
+                                scaleY = t.scale
+                                translationX = t.translationX
+                                translationY = t.translationY
+                            }
+                        },
+                    key = { index -> resolveLightboxPageKey(pages, index) }
+                ) { pageIndex ->
+                    val pageMsg = pages.getOrElse(pageIndex) { msg }
+                    MediaLightboxPage(
+                        msg = pageMsg,
+                        isActivePage = pagerState.settledPage == pageIndex,
+                        showChrome = showChrome,
+                        onToggleChrome = { showChrome = !showChrome },
+                        onZoomedChange = { zoomed -> zoomedPageIds[pageMsg.id] = zoomed }
+                    )
+                }
             }
 
             // Top bar overlay with AMOLED dark-glass circular action orbs
@@ -640,7 +689,8 @@ private fun MediaLightboxPage(
     msg: ChatMessage,
     isActivePage: Boolean,
     showChrome: Boolean,
-    onToggleChrome: () -> Unit
+    onToggleChrome: () -> Unit,
+    onZoomedChange: (Boolean) -> Unit = {}
 ) {
     val mediaFile = remember(msg.id, msg.localMediaPath) {
         msg.localMediaPath?.takeIf { it.isNotBlank() }?.let { path ->
@@ -674,7 +724,8 @@ private fun MediaLightboxPage(
                 file = mediaFile,
                 contentDescription = msg.body,
                 isActivePage = isActivePage,
-                onToggleChrome = onToggleChrome
+                onToggleChrome = onToggleChrome,
+                onZoomedChange = onZoomedChange
             )
         }
 
@@ -719,7 +770,8 @@ private fun MediaLightboxPage(
                     contentDescription = msg.body,
                     isActivePage = isActivePage,
                     onToggleChrome = onToggleChrome,
-                    placeholder = preview
+                    placeholder = preview,
+                    onZoomedChange = onZoomedChange
                 )
                 else -> LightboxMessagePlaceholder(msg = msg, onToggleChrome = onToggleChrome)
             }
@@ -735,12 +787,19 @@ private fun ZoomableLightboxPhoto(
     contentDescription: String,
     isActivePage: Boolean,
     onToggleChrome: () -> Unit,
-    placeholder: androidx.compose.ui.graphics.ImageBitmap? = null
+    placeholder: androidx.compose.ui.graphics.ImageBitmap? = null,
+    onZoomedChange: (Boolean) -> Unit = {}
 ) {
     val zoomState = rememberZoomableState(zoomSpec = ZoomSpec(maxZoomFactor = 2f))
     val imageState = rememberZoomableImageState(zoomState)
     LaunchedEffect(isActivePage) {
         if (!isActivePage) zoomState.resetZoom(snap())
+    }
+    // Tells the viewer when this photo is zoomed in, so swipe-to-close steps aside for panning.
+    val latestOnZoomedChange = androidx.compose.runtime.rememberUpdatedState(onZoomedChange)
+    LaunchedEffect(zoomState) {
+        androidx.compose.runtime.snapshotFlow { (zoomState.zoomFraction ?: 0f) > 0.01f }
+            .collect { zoomed -> latestOnZoomedChange.value(zoomed) }
     }
     Box(modifier = Modifier.fillMaxSize()) {
         // Same size and spot as the full photo (both fit the screen), so the swap is invisible.
