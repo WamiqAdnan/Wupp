@@ -1,6 +1,16 @@
 # Changelog
 
-## [1.1.4-pre.4] - 2026-12-14
+## [1.1.4-pre.4] - 2026-12-15
+
+### ✨ New
+- Hold the mic to record a voice message. Slide to cancel, or slide up to keep recording hands-free.
+- The voice recorder shows your real voice level.
+- Swipe a photo or video up or down to close it.
+- Archiving a chat shows an Undo button.
+- Unread badges pop in when new messages arrive.
+
+### ⚡ Improvements
+- Schedule a message from the + menu, since holding the mic now records.
 
 ### 🐛 Fixes
 - The camera button at the top of the chat list opens the camera again.
