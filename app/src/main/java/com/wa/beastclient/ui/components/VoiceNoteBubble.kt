@@ -4,7 +4,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.wa.beastclient.core.i18n.appString
 
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -72,6 +71,7 @@ import androidx.compose.ui.unit.sp
 import com.wa.beastclient.R
 import com.wa.beastclient.data.db.ChatMessage
 import com.wa.beastclient.data.media.VoiceNotePlaybackManager
+import com.wa.beastclient.ui.motion.WuppMotion
 import com.wa.beastclient.ui.screens.ContactAvatar
 import com.wa.beastclient.ui.theme.LocalWaColors
 import com.wa.beastclient.ui.theme.LocalWaMonoFamily
@@ -350,7 +350,7 @@ fun VoiceNoteBubble(
     val avatarSlot: @Composable () -> Unit = {
         val morph by animateFloatAsState(
             targetValue = if (showSpeedPill) 1f else 0f,
-            animationSpec = tween(durationMillis = 180),
+            animationSpec = WuppMotion.fade(WuppMotion.MEDIUM_SHORT_MS),
             label = "voiceAvatarToSpeed"
         )
         Box(modifier = Modifier.size(VOICE_AVATAR_SIZE), contentAlignment = Alignment.Center) {
