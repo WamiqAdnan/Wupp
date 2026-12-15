@@ -162,6 +162,8 @@ pub async fn handle_sdk_event(runtime: Arc<BridgeRuntime>, event: Arc<Event>, cl
             ).await;
         }
         Event::Connected(conn) => {
+            // A new connection starts with no online status of ours on the server.
+            runtime.own_presence_sent.store(0, Ordering::Release);
             runtime.set_handshake_stage("AUTHENTICATED");
             runtime.connected.store(true, Ordering::SeqCst);
             {
@@ -241,10 +243,11 @@ pub async fn handle_sdk_event(runtime: Arc<BridgeRuntime>, event: Arc<Event>, cl
             }
 
             if runtime.ghost_presence.load(Ordering::Relaxed) {
-                let _ = client.presence().set(PresenceStatus::Unavailable).await;
+                crate::client::send_own_presence(&runtime, &client, true).await;
             }
         }
         Event::Disconnected(disc) => {
+            runtime.own_presence_sent.store(0, Ordering::Release);
             let prev_stage = runtime.handshake_stage();
             runtime.set_handshake_stage(if prev_stage == "PAIR_SUCCESS_AWAITING_515" {
                 "POST_PAIR_RECONNECTING"
@@ -876,7 +879,9 @@ pub async fn handle_sdk_event(runtime: Arc<BridgeRuntime>, event: Arc<Event>, cl
         }
         Event::SelfPushNameUpdated(update) => {
             if runtime.ghost_presence.load(Ordering::Relaxed) {
-                let _ = client.presence().set(PresenceStatus::Unavailable).await;
+                // Setting the name announces you online, so "offline" has to go out again.
+                runtime.own_presence_sent.store(1, Ordering::Release);
+                crate::client::send_own_presence(&runtime, &client, true).await;
             }
             // The app keeps its own profile in its database (Part A3.11); update the saved name
             // so the profile screen shows it without asking WhatsApp again.

@@ -671,12 +671,29 @@ pub async fn set_ghost_presence(runtime: &BridgeRuntime, enabled: bool) {
         return;
     }
     if let Some(client) = runtime.client_arc() {
-        let status = if enabled {
-            PresenceStatus::Unavailable
-        } else {
-            PresenceStatus::Available
-        };
-        let _ = client.presence().set(status).await;
+        send_own_presence(runtime, &client, enabled).await;
+    }
+}
+
+/// Sends your own online (`available`) or offline (`unavailable`) status, unless the same one was
+/// already sent on this connection (Part A5: about 2 per foreground cycle). A quick app switch or
+/// the app and the bridge both reacting to a connect no longer send it twice.
+pub(crate) async fn send_own_presence(
+    runtime: &BridgeRuntime,
+    client: &whatsapp_rust::Client,
+    unavailable: bool,
+) {
+    let code = if unavailable { 2 } else { 1 };
+    if runtime.own_presence_sent.load(Ordering::Acquire) == code {
+        return;
+    }
+    let status = if unavailable {
+        PresenceStatus::Unavailable
+    } else {
+        PresenceStatus::Available
+    };
+    if client.presence().set(status).await.is_ok() {
+        runtime.own_presence_sent.store(code, Ordering::Release);
     }
 }
 

@@ -1,6 +1,6 @@
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
-use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -50,6 +50,9 @@ pub struct BridgeRuntime {
     pub rate_limit_until_unix: AtomicI64,
 
     pub ghost_presence: AtomicBool,
+    /// Own online status already sent on this connection (Part A5): 0 none yet, 1 available,
+    /// 2 unavailable. Lets a repeat of the same status be skipped.
+    pub own_presence_sent: AtomicU8,
     pub allow_photo: AtomicBool,
     pub allow_audio: AtomicBool,
     pub allow_video: AtomicBool,
@@ -119,6 +122,7 @@ impl BridgeRuntime {
             terminal_stop: AtomicBool::new(false),
             rate_limit_until_unix: AtomicI64::new(0),
             ghost_presence: AtomicBool::new(false),
+            own_presence_sent: AtomicU8::new(0),
             allow_photo: AtomicBool::new(true),
             allow_audio: AtomicBool::new(true),
             allow_video: AtomicBool::new(false),
