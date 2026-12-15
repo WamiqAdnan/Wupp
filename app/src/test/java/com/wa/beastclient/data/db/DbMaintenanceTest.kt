@@ -46,7 +46,7 @@ class DbMaintenanceTest {
         val dbFile = File(rootDir, "wa_maint.db")
         return Room.databaseBuilder(app, WaUiDatabase::class.java, dbFile.absolutePath)
             .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
-            .addCallback(WaUiDatabase.ConnectionSetupCallback)
+            .addCallback(WaUiDatabase.Companion.ConnectionSetupCallback)
             .allowMainThreadQueries()
             .build()
             .also { db = it }
