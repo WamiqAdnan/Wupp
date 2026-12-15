@@ -29,6 +29,12 @@ use crate::voip_net::ResilientRelayDialer;
 /// WhatsApp Web `Bot` (default) or the isolated Native Android Companion `Bot` via upstream
 /// `MobileCompanionSession` (only when `filesDir/android_companion_mode.json` has `"enabled": true`),
 /// and spawns the event/socket loop.
+/// The engine's default HTTP client, with media uploads counted for the bubble's progress ring
+/// (Part A6.5). Everything else goes through unchanged.
+fn tracked_ureq() -> crate::upload_progress::TrackedHttp {
+    crate::upload_progress::TrackedHttp::new(Arc::new(whatsapp_rust::http::UreqHttpClient::new()))
+}
+
 pub async fn init_client(runtime: Arc<BridgeRuntime>, files_dir: String) -> Result<(), String> {
     if runtime.client_arc().is_some() {
         if runtime.runner_alive.load(Ordering::Acquire) {
@@ -88,6 +94,7 @@ pub async fn init_client(runtime: Arc<BridgeRuntime>, files_dir: String) -> Resu
                 .map_err(|e| format!("failed to build Android companion bot: {e}"))?
         } else {
             base_builder
+                .with_http_client(tracked_ureq())
                 .on_event(move |event, client| {
                     let rt_clone = Arc::clone(&rt_events);
                     async move {
@@ -117,6 +124,7 @@ pub async fn init_client(runtime: Arc<BridgeRuntime>, files_dir: String) -> Resu
         device_os_ver.tertiary = Some(0);
         Bot::builder()
             .with_backend(backend)
+            .with_http_client(tracked_ureq())
             .with_presence_policy(PresencePolicy::Manual)
             .with_device_props(
                 DevicePropsOverride::new()
@@ -427,6 +435,7 @@ pub async fn logout_session_at_dir(runtime: &BridgeRuntime, session_dir: String)
         device_os_ver.tertiary = Some(0);
         Bot::builder()
             .with_backend(backend)
+            .with_http_client(tracked_ureq())
             .with_presence_policy(PresencePolicy::Manual)
             .with_device_props(
                 DevicePropsOverride::new()

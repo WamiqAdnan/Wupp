@@ -2509,7 +2509,7 @@ pub async fn send_media_message(
                 .map_err(|e| format!("read task failed for {file_path}: {e}"))?
                 .map_err(|e| format!("failed to read upload file {file_path}: {e}"))?;
             let (copy, uploaded_now) =
-                upload_once(runtime, &client, data, media_type, is_view_once_out).await?;
+                upload_once(runtime, &client, data, media_type, is_view_once_out, message_id).await?;
             // A copy shared with another send isn't this message's alone to keep for its retry;
             // the retry finds it again the same way.
             own_upload = uploaded_now;
@@ -3075,7 +3075,7 @@ pub async fn pre_upload_media(
         .await
         .map_err(|e| format!("read task failed for {file_path}: {e}"))?
         .map_err(|e| format!("failed to read upload file {file_path}: {e}"))?;
-    let (copy, _) = upload_once(runtime, &client, data, media_type, is_view_once).await?;
+    let (copy, _) = upload_once(runtime, &client, data, media_type, is_view_once, message_id).await?;
     store_pre_upload(
         message_id,
         PreUpload {
@@ -3099,12 +3099,33 @@ async fn upload_once(
     data: Vec<u8>,
     media_type: MediaType,
     is_view_once: bool,
+    message_id: &str,
+) -> Result<(ServerCopy, bool), String> {
+    // Part A6.5: the message's bubble shows how far the upload is, and its X stops it.
+    crate::upload_progress::cancellable(
+        message_id,
+        upload_once_inner(runtime, client, data, media_type, is_view_once, message_id),
+    )
+    .await
+}
+
+async fn upload_once_inner(
+    runtime: &BridgeRuntime,
+    client: &whatsapp_rust::client::Client,
+    data: Vec<u8>,
+    media_type: MediaType,
+    is_view_once: bool,
+    message_id: &str,
 ) -> Result<(ServerCopy, bool), String> {
     if is_view_once {
-        let upload = client
-            .upload(data, media_type, UploadOptions::default())
-            .await
-            .map_err(|e| format!("media upload failed: {e}"))?;
+        let key = format!("once:{message_id}");
+        let _watch = crate::upload_progress::watch(&key, message_id);
+        let upload = crate::upload_progress::tracked(
+            &key,
+            client.upload(data, media_type, UploadOptions::default()),
+        )
+        .await
+        .map_err(|e| format!("media upload failed: {e}"))?;
         return Ok((ServerCopy::from(upload), true));
     }
     let (data, sha) = tokio::task::spawn_blocking(move || {
@@ -3115,6 +3136,8 @@ async fn upload_once(
     .await
     .map_err(|e| format!("hash task failed: {e}"))?;
     let key = shared_upload_key(&sha, media_type);
+    // Before waiting its turn: a message waiting for the same bytes shows the upload under way.
+    let _watch = crate::upload_progress::watch(&key, message_id);
     let turn = shared_upload_turn(&key);
     let _turn = turn.lock().await;
 
@@ -3129,10 +3152,12 @@ async fn upload_once(
         }
     }
     let copy = ServerCopy::from(
-        client
-            .upload(data, media_type, UploadOptions::default())
-            .await
-            .map_err(|e| format!("media upload failed: {e}"))?,
+        crate::upload_progress::tracked(
+            &key,
+            client.upload(data, media_type, UploadOptions::default()),
+        )
+        .await
+        .map_err(|e| format!("media upload failed: {e}"))?,
     );
     remember_shared_upload(&key, copy.clone(), now_secs());
     Ok((copy, true))

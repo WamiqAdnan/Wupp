@@ -3,6 +3,8 @@
 ## [Unreleased]
 
 ### ⚡ Improvements
+- Photos and videos you send now show a ring that fills as they upload, with an X to stop it and an arrow to send it again.
+- HD photos now go out at up to 4096 px on the long side, like WhatsApp HD.
 - Sending the same photo, video or file to several chats now uploads it once, and so does forwarding it, even when its original copy has run out.
 - Voice messages now always download on their own, like WhatsApp, and new accounts download only photos on mobile data.
 - Updated the WhatsApp engine: messages stuck on "Waiting for this message" recover more often, the connection is steadier, and group sends fail less.

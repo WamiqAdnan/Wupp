@@ -394,6 +394,19 @@ object MessageOutbox {
     }
     @Volatile internal var preUploadDropper: (String) -> Unit = { Whatsbridge.dropPreUpload(it) }
 
+    /** Test hooks: stopping a message's upload in the bridge, and allowing it again. */
+    @Volatile internal var uploadCanceller: (String) -> Unit = { Whatsbridge.cancelUpload(it) }
+    @Volatile internal var uploadCancelClearer: (String) -> Unit = { Whatsbridge.clearUploadCancel(it) }
+
+    /** Part A6.5: messages whose upload the user called off, until they tap retry. */
+    private val cancelledUploads: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+    /** Why a message the user called off isn't sent; shown nowhere, kept for the logs. */
+    internal const val CANCELLED_REASON = "cancelled"
+
+    /** True while [messageId]'s upload is called off and waits for retry. */
+    fun isUploadCancelled(messageId: String): Boolean = messageId in cancelledUploads
+
     /**
      * Part A4.3: uploads started when a photo or video is queued, by message id. They run while
      * the message waits for its turn in its chat, so its turn is only the final send.
@@ -613,9 +626,12 @@ object MessageOutbox {
                 payloadJson = send.toJson(),
                 createdAt = System.currentTimeMillis()
             )
-            val pending = message.copy(deliveryStatus = OutboxStatus.PENDING)
+            // Part A6.5: the user tapped X while the file was being prepared. It is kept, marked
+            // not sent, so retry can send it; nothing is uploaded.
+            val calledOff = message.id in cancelledUploads
+            val pending = message.copy(deliveryStatus = if (calledOff) OutboxStatus.FAILED else OutboxStatus.PENDING)
             // Before the row exists, so its lane can't start a second upload of the same file.
-            startPreUpload(message.id, send)
+            if (!calledOff) startPreUpload(message.id, send)
             // If this throws, the bubble is still "preparing", so the sender's release() removes it.
             val kept = try {
                 dao.enqueueReservedOutgoingMessage(pending, row)
@@ -626,9 +642,17 @@ object MessageOutbox {
             preparing.remove(message.id)
             rememberPreparing(context, message.id, add = false)
             if (!kept) {
+                cancelledUploads.remove(message.id)
                 cleanUp(row)
                 startLane(context.applicationContext, send.chatJid)
                 return pending
+            }
+            if (calledOff) {
+                dao.updateOutboxAttempt(message.id, MAX_ATTEMPTS, CANCELLED_REASON)
+                dao.markUnsent(message.id, OutboxStatus.FAILED)
+                // Messages written after it no longer wait for it.
+                startLane(context.applicationContext, send.chatJid)
+                return dao.getMessage(pending.id) ?: pending
             }
             if (waitForTurn) sendChatNow(context, send.chatJid) else startLane(context.applicationContext, send.chatJid)
             return dao.getMessage(pending.id) ?: pending
@@ -675,10 +699,41 @@ object MessageOutbox {
         scope.launch { flush(appCtx) }
     }
 
+    /**
+     * Part A6.5, the X on a photo, video or file still on its way up. Like WhatsApp, the upload
+     * stops and the message stays in the chat marked not sent, with retry. False when there is
+     * nothing to stop: it isn't media, or it already went out.
+     */
+    suspend fun cancelUpload(context: Context, messageId: String): Boolean {
+        if (messageId.isBlank()) return false
+        val dao = WaUiDatabase.getInstance(context).waDao()
+        val row = dao.getOutboxRow(messageId)
+        if (row == null) {
+            // Still being prepared: [submit] keeps it marked not sent and doesn't send it.
+            if (!isPreparing(messageId)) return false
+            cancelledUploads.add(messageId)
+            dao.markUnsent(messageId, OutboxStatus.FAILED)
+            return true
+        }
+        if (row.kind != OutboxSend.KIND_MEDIA || row.sentAt != 0L) return false
+        cancelledUploads.add(messageId)
+        // Stops an upload under way, early or in its send, and one that starts later.
+        runCatching { uploadCanceller(messageId) }
+        UploadProgress.clear(messageId)
+        retryAt.remove(messageId)
+        dao.updateOutboxAttempt(messageId, MAX_ATTEMPTS, CANCELLED_REASON)
+        dao.markUnsent(messageId, OutboxStatus.FAILED)
+        // Marked not sent, it no longer holds back the chat's later messages.
+        startLane(context.applicationContext, row.chatJid)
+        return true
+    }
+
     /** Puts a failed message back in the queue and tries it now. */
     suspend fun retry(context: Context, messageId: String) {
         val dao = WaUiDatabase.getInstance(context).waDao()
         val row = dao.getOutboxRow(messageId) ?: return
+        // Part A6.5: a message whose upload was called off may upload again.
+        if (cancelledUploads.remove(messageId)) runCatching { uploadCancelClearer(messageId) }
         retryAt.remove(messageId)
         awaitingAck.remove(messageId)?.cancel()
         dao.updateOutboxAttempt(messageId, attempts = 0, lastError = "")
@@ -826,6 +881,24 @@ object MessageOutbox {
         val error = inFlight.withPermit {
             awaitPacing(row.createdAt)
             runCatching { sender(context, dao, row.messageId, send) }.exceptionOrNull()
+        }
+        UploadProgress.clear(row.messageId)
+        if (error != null && error !is kotlinx.coroutines.CancellationException &&
+            (row.messageId in cancelledUploads || error.message == Whatsbridge.UPLOAD_CANCELLED)
+        ) {
+            // Part A6.5: the user stopped its upload. Not sent, and not tried again by itself.
+            cancelledUploads.add(row.messageId)
+            retryAt.remove(row.messageId)
+            dao.updateOutboxAttempt(row.messageId, MAX_ATTEMPTS, CANCELLED_REASON)
+            dao.markUnsent(row.messageId, OutboxStatus.FAILED)
+            return LaneStep.NEXT
+        }
+        if (error == null && cancelledUploads.remove(row.messageId)) {
+            // Its upload had finished when X was tapped, and it went out: it is sent, like
+            // WhatsApp, where the X is gone once the upload is done.
+            runCatching { uploadCancelClearer(row.messageId) }
+            dao.updateOutboxAttempt(row.messageId, 0, "")
+            dao.markUnsent(row.messageId, OutboxStatus.PENDING)
         }
         if (error == null) {
             if (!waitForServerAck) {
@@ -1013,6 +1086,9 @@ object MessageOutbox {
         preparing.clear()
         preUploads.values.forEach { it.job.cancel() }
         preUploads.clear()
+        cancelledUploads.clear()
+        uploadCanceller = {}
+        uploadCancelClearer = {}
     }
 
     /** Starts [chatJid]'s lane again in [delayMs], in place of any timer the chat already had. */
@@ -1125,6 +1201,8 @@ object MessageOutbox {
 
     private fun cleanUp(row: OutboxEntity) {
         retryAt.remove(row.messageId)
+        UploadProgress.clear(row.messageId)
+        if (cancelledUploads.remove(row.messageId)) runCatching { uploadCancelClearer(row.messageId) }
         awaitingAck.remove(row.messageId)?.cancel()
         if (row.kind != OutboxSend.KIND_MEDIA) return
         dropPreUpload(row.messageId)

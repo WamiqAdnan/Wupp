@@ -289,6 +289,7 @@ import com.wa.beastclient.core.service.CHAT_STATE_TYPING_IDLE_MS
 import com.wa.beastclient.core.service.ChatStateActivity
 import com.wa.beastclient.core.service.ChatStatePacer
 import com.wa.beastclient.core.service.OutboxStatus
+import com.wa.beastclient.ui.components.UploadStateOverlay
 import com.wa.beastclient.core.service.READ_RECEIPT_MIN_VISIBLE_FRACTION
 import com.wa.beastclient.core.service.READ_RECEIPT_MIN_VISIBLE_MS
 import com.wa.beastclient.core.service.ReadReceiptBatcher
@@ -3128,7 +3129,11 @@ fun ChatScreen(
                                         onDownloadAlbumItem = { item, user -> viewModel.requestMediaDownload(item, userInitiated = user) },
                                         onOpenAlbum = { albumPageIds = albumItems.map { it.id } },
                                         onLongPressAlbum = { toggleAlbumSelection(albumItems) },
-                                        onRequestTranscribe = { requestTranscribeVoiceNote(msg) }
+                                        onRequestTranscribe = { requestTranscribeVoiceNote(msg) },
+                                        onCancelUpload = { viewModel.cancelUpload(msg.id) },
+                                        onRetryUpload = { viewModel.retryUnsentMessage(msg.id) },
+                                        onCancelAlbumItemUpload = { item -> viewModel.cancelUpload(item.id) },
+                                        onRetryAlbumItemUpload = { item -> viewModel.retryUnsentMessage(item.id) }
                                     )
                                 } else {
                                     SwipeToReplyBox(onReply = { startReplyTo(msg) }) {
@@ -3191,7 +3196,11 @@ fun ChatScreen(
                                             onDownloadAlbumItem = { item, user -> viewModel.requestMediaDownload(item, userInitiated = user) },
                                             onOpenAlbum = { albumPageIds = albumItems.map { it.id } },
                                             onLongPressAlbum = { toggleAlbumSelection(albumItems) },
-                                            onRequestTranscribe = { requestTranscribeVoiceNote(msg) }
+                                            onRequestTranscribe = { requestTranscribeVoiceNote(msg) },
+                                            onCancelUpload = { viewModel.cancelUpload(msg.id) },
+                                            onRetryUpload = { viewModel.retryUnsentMessage(msg.id) },
+                                            onCancelAlbumItemUpload = { item -> viewModel.cancelUpload(item.id) },
+                                            onRetryAlbumItemUpload = { item -> viewModel.retryUnsentMessage(item.id) }
                                         )
                                     }
                                 }
@@ -7329,7 +7338,13 @@ internal fun MessageBubbleRow(
     onDownloadAlbumItem: (ChatMessage, Boolean) -> Unit = { _, _ -> },
     onOpenAlbum: () -> Unit = {},
     onLongPressAlbum: () -> Unit = onLongPress,
-    onRequestTranscribe: (() -> Unit)? = null
+    onRequestTranscribe: (() -> Unit)? = null,
+    /** Part A6.5: the X on a photo or video being sent. */
+    onCancelUpload: () -> Unit = {},
+    /** Part A6.5: the upload arrow on a photo or video that wasn't sent. */
+    onRetryUpload: () -> Unit = {},
+    onCancelAlbumItemUpload: (ChatMessage) -> Unit = {},
+    onRetryAlbumItemUpload: (ChatMessage) -> Unit = {}
 ) {
     val colors = LocalWaColors.current
     val mono = LocalWaMonoFamily.current
@@ -8163,7 +8178,9 @@ internal fun MessageBubbleRow(
                                 onOpenAlbum = onOpenAlbum,
                                 onToggleSelect = onToggleSelect,
                                 onLongPress = onLongPressAlbum,
-                                showTime = albumCaption.isBlank()
+                                showTime = albumCaption.isBlank(),
+                                onCancelItemUpload = onCancelAlbumItemUpload,
+                                onRetryItemUpload = onRetryAlbumItemUpload
                             )
                             // The caption goes under the whole album, with the time, like WhatsApp (#622).
                             if (albumCaption.isNotBlank()) {
@@ -8195,6 +8212,9 @@ internal fun MessageBubbleRow(
                             )
                         val isPureVideo = msg.msgType == "VIDEO" ||
                             (msg.mimeType.startsWith("video/", ignoreCase = true) && msg.msgType != "GIF")
+                        // Part A6.5: your own photo or video on its way up, or not sent.
+                        val showUploadState = msg.isFromMe && !isSelectionMode &&
+                            (msg.deliveryStatus == OutboxStatus.PENDING || msg.deliveryStatus == OutboxStatus.FAILED)
                         // Cached previews show at once and at their real size when a bubble scrolls
                         // back in; before, every bubble re-decoded its photo (or re-extracted a video
                         // frame) each time it appeared, and jumped in size when that finished.
@@ -8384,7 +8404,7 @@ internal fun MessageBubbleRow(
                                             )
                                     )
                                 }
-                                if (isVideo) {
+                                if (isVideo && !showUploadState) {
                                     Box(
                                         modifier = Modifier
                                             .align(Alignment.Center)
@@ -8457,7 +8477,7 @@ internal fun MessageBubbleRow(
                                             sizeLabel.isNotBlank() -> sizeLabel.removePrefix(" · ")
                                             else -> typeLabel
                                         }
-                                        Row(
+                                        if (!showUploadState) Row(
                                             modifier = Modifier
                                                 .padding(horizontal = 12.dp)
                                                 .clip(CircleShape)
@@ -8489,7 +8509,7 @@ internal fun MessageBubbleRow(
                                                 overflow = TextOverflow.Ellipsis
                                             )
                                         }
-                                    } else {
+                                    } else if (!showUploadState) {
                                         Column(
                                             horizontalAlignment = Alignment.CenterHorizontally,
                                             verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -8558,6 +8578,15 @@ internal fun MessageBubbleRow(
                                         compact = true
                                     )
                                 }
+                            }
+                            if (showUploadState) {
+                                UploadStateOverlay(
+                                    messageId = msg.id,
+                                    notSent = msg.deliveryStatus == OutboxStatus.FAILED,
+                                    onCancel = onCancelUpload,
+                                    onRetry = onRetryUpload,
+                                    modifier = Modifier.align(Alignment.Center)
+                                )
                             }
                         }
                         if (msg.body.isNotBlank()) {
@@ -10824,7 +10853,9 @@ private fun MediaAlbumGrid(
     onOpenAlbum: () -> Unit,
     onToggleSelect: () -> Unit,
     onLongPress: () -> Unit,
-    showTime: Boolean = true
+    showTime: Boolean = true,
+    onCancelItemUpload: (ChatMessage) -> Unit = {},
+    onRetryItemUpload: (ChatMessage) -> Unit = {}
 ) {
     val showSeconds = LocalWuppShowSeconds.current
     val use24Hour = LocalWuppUse24Hour.current
@@ -10869,7 +10900,12 @@ private fun MediaAlbumGrid(
                                 }
                             },
                             onLongPress = onLongPress,
-                            onAutoDownload = { onDownloadItem(item, false) }
+                            onAutoDownload = { onDownloadItem(item, false) },
+                            // The "+N" tile stays a door to the album page.
+                            showUploadState = !isPlusTile && !isSelectionMode && item.isFromMe &&
+                                (item.deliveryStatus == OutboxStatus.PENDING || item.deliveryStatus == OutboxStatus.FAILED),
+                            onCancelUpload = { onCancelItemUpload(item) },
+                            onRetryUpload = { onRetryItemUpload(item) }
                         )
                     }
                 }
@@ -10905,7 +10941,11 @@ private fun MediaAlbumTile(
     onClick: () -> Unit,
     onLongPress: () -> Unit,
     onAutoDownload: () -> Unit,
-    modifier: Modifier = Modifier.size(size)
+    modifier: Modifier = Modifier.size(size),
+    /** Part A6.5: shows this photo's upload, with X, while it is being sent. */
+    showUploadState: Boolean = false,
+    onCancelUpload: () -> Unit = {},
+    onRetryUpload: () -> Unit = {}
 ) {
     val colors = LocalWaColors.current
     val isVideo = item.msgType == "VIDEO" || item.mimeType.startsWith("video/", ignoreCase = true)
@@ -10973,7 +11013,15 @@ private fun MediaAlbumTile(
             }
             return@Box
         }
-        if (localFile == null) {
+        if (showUploadState) {
+            UploadStateOverlay(
+                messageId = item.id,
+                notSent = item.deliveryStatus == OutboxStatus.FAILED,
+                onCancel = onCancelUpload,
+                onRetry = onRetryUpload,
+                size = 40.dp
+            )
+        } else if (localFile == null) {
             Box(
                 modifier = Modifier
                     .size(40.dp)

@@ -48,6 +48,28 @@ object Whatsbridge {
         url: String,
         headersJson: String,
         body: ByteArray?
+    ): ByteArray = executeNativeRequest(method, url, headersJson, body, uploadToken = null)
+
+    /**
+     * Part A6.5: [executeNativeHttp] for a media upload. Reports the bytes sent under
+     * [uploadToken] so the bubble shows how far it is, and stops when the bridge says the upload
+     * was called off.
+     */
+    @JvmStatic
+    fun executeNativeUpload(
+        method: String,
+        url: String,
+        headersJson: String,
+        body: ByteArray?,
+        uploadToken: Long
+    ): ByteArray = executeNativeRequest(method, url, headersJson, body, uploadToken)
+
+    private fun executeNativeRequest(
+        method: String,
+        url: String,
+        headersJson: String,
+        body: ByteArray?,
+        uploadToken: Long?
     ): ByteArray {
         val maxBodyBytes = 64 * 1024 * 1024
         return try {
@@ -63,6 +85,10 @@ object Whatsbridge {
             }
             val upperMethod = method.uppercase(java.util.Locale.ROOT)
             val requestBody = when {
+                body != null && uploadToken != null -> ProgressRequestBody(
+                    body,
+                    contentTypeHeader?.toMediaTypeOrNull()
+                ) { sent, total -> isNativeLoaded && nativeUploadProgress(uploadToken, sent, total) }
                 body != null -> body.toRequestBody(contentTypeHeader?.toMediaTypeOrNull())
                 upperMethod in setOf("POST", "PUT", "PATCH") -> ByteArray(0).toRequestBody(null)
                 else -> null
@@ -299,6 +325,24 @@ object Whatsbridge {
         isVoiceNote: Boolean
     ): Boolean = isNativeLoaded &&
         nativePreUploadMedia(messageId, filePath, mimeType, caption, qualityMode, isVoiceNote)
+
+    /**
+     * Part A6.5: stops [messageId]'s upload, now or when it starts, until [clearUploadCancel].
+     * A send that was only waiting for its upload then fails with [UPLOAD_CANCELLED].
+     */
+    @JvmStatic
+    fun cancelUpload(messageId: String) {
+        if (isNativeLoaded) nativeCancelUpload(messageId)
+    }
+
+    /** Part A6.5: [messageId] may upload again (retry). */
+    @JvmStatic
+    fun clearUploadCancel(messageId: String) {
+        if (isNativeLoaded) nativeClearUploadCancel(messageId)
+    }
+
+    /** The error a send ends with when its upload was called off. */
+    const val UPLOAD_CANCELLED = "upload cancelled"
 
     /** Forgets the upload made for [messageId] (its send was dropped). */
     @JvmStatic
@@ -697,6 +741,9 @@ object Whatsbridge {
         isVoiceNote: Boolean
     ): Boolean
     private external fun nativeDropPreUpload(messageId: String)
+    private external fun nativeCancelUpload(messageId: String)
+    private external fun nativeClearUploadCancel(messageId: String)
+    private external fun nativeUploadProgress(token: Long, sent: Long, total: Long): Boolean
     private external fun nativeSendGifMessage(
         chatJid: String,
         filePath: String,

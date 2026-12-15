@@ -1132,6 +1132,9 @@
     <string name="chat_tap_to_retry">انقر لإعادة المحاولة%1$s</string>
     <string name="chat_downloading">جارٍ التنزيل%1$s...</string>
     <string name="chat_play_video">تشغيل الفيديو</string>
+    <string name="chat_cancel_upload">إلغاء الرفع</string>
+    <string name="chat_retry_upload">إعادة محاولة الرفع</string>
+    <string name="chat_upload_percent">جارٍ الرفع، %1$d%%</string>
     <string name="chat_min">%1$s دقيقة</string>
     <string name="chat_sec">%1$s ثانية</string>
     <string name="chat_voice_call">مكالمة صوتية</string>
@@ -1826,7 +1829,7 @@
     <string name="call_audio_route_bluetooth_label">بلوتوث</string>
     <string name="call_audio_route_wired_headset_label">سماعة رأس</string>
     <string name="outbound_quality_mode_standard_label">عادية (سريعة)</string>
-    <string name="outbound_quality_mode_hd_label">عالية (2560px)</string>
+    <string name="outbound_quality_mode_hd_label">عالية (4096px)</string>
     <string name="outbound_quality_mode_original_label">الأصلية (أعلى جودة)</string>
     <string name="outbound_quality_mode_gif_label">GIF</string>
     <string name="wupp_updater_prerelease_available">يتوفر Wupp %1$s (إصدار تجريبي)</string>

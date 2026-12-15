@@ -2613,6 +2613,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** Part A6.5: stops the upload of a photo or video being sent; it stays, marked not sent. */
+    fun cancelUpload(messageId: String) {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            com.wa.beastclient.core.service.MessageOutbox.cancelUpload(appContext, messageId)
+        }
+    }
+
     /** Sends a message marked "not sent" again, under the same id. */
     fun retryUnsentMessage(messageId: String) {
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {

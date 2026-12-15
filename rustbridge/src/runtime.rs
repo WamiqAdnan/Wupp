@@ -209,6 +209,7 @@ impl BridgeRuntime {
         url: &str,
         headers_json: &str,
         body: Option<&[u8]>,
+        upload_token: Option<u64>,
     ) -> Result<(u16, Vec<u8>), (bool, String)> {
         let cls_ref = self
             .http_bridge_class
@@ -233,17 +234,32 @@ impl BridgeRuntime {
                 };
 
                 let cls: &JClass = cls_ref.as_obj().into();
-                let ret_val = env.call_static_method(
-                    cls,
-                    "executeNativeHttp",
-                    "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;[B)[B",
-                    &[
-                        JValue::Object(&j_method),
-                        JValue::Object(&j_url),
-                        JValue::Object(&j_headers),
-                        JValue::Object(&j_body),
-                    ],
-                )?;
+                // Part A6.5: an upload goes through the variant that reports its progress.
+                let ret_val = match upload_token {
+                    Some(token) => env.call_static_method(
+                        cls,
+                        "executeNativeUpload",
+                        "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;[BJ)[B",
+                        &[
+                            JValue::Object(&j_method),
+                            JValue::Object(&j_url),
+                            JValue::Object(&j_headers),
+                            JValue::Object(&j_body),
+                            JValue::Long(token as i64),
+                        ],
+                    )?,
+                    None => env.call_static_method(
+                        cls,
+                        "executeNativeHttp",
+                        "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;[B)[B",
+                        &[
+                            JValue::Object(&j_method),
+                            JValue::Object(&j_url),
+                            JValue::Object(&j_headers),
+                            JValue::Object(&j_body),
+                        ],
+                    )?,
+                };
                 let ret_obj = ret_val.l()?;
                 if ret_obj.is_null() {
                     return Err(jni::errors::Error::NullPtr("executeNativeHttp returned null"));
@@ -818,6 +834,8 @@ pub(crate) fn extract_merge_chat_key(event_type: &str, payload: &serde_json::Val
                 None => Some(chat.to_owned()),
             }
         }
+        // Only the latest progress of each upload matters (Part A6.5).
+        "UPLOAD_PROGRESS" => field("uploadKey").map(|k| format!("upload|{k}")),
         _ => field("chatJid")
             .or_else(|| field("jid"))
             .or_else(|| field("altChatJid"))
@@ -933,6 +951,24 @@ mod tests {
         assert!(!is_express_media_download("PTT", true, false));
         assert!(is_express_media_download("STICKER", false, false));
         assert!(!is_express_media_download("STICKER", true, false));
+    }
+
+    #[test]
+    fn upload_progress_keeps_only_the_latest_per_upload() {
+        let a = crate::upload_progress::progress_payload("image:aa", &["M1".into()], 10, 100);
+        let b = crate::upload_progress::progress_payload("image:bb", &["M2".into()], 10, 100);
+        assert_eq!(
+            extract_merge_chat_key("UPLOAD_PROGRESS", &a).as_deref(),
+            Some("upload|image:aa")
+        );
+        assert_ne!(
+            extract_merge_chat_key("UPLOAD_PROGRESS", &a),
+            extract_merge_chat_key("UPLOAD_PROGRESS", &b)
+        );
+        assert_eq!(
+            crate::event_lanes::lane_for_event("UPLOAD_PROGRESS"),
+            crate::event_lanes::EventLane::Merge
+        );
     }
 
     #[test]
