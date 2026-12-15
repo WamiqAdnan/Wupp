@@ -13,7 +13,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.assertHeightIsAtMost
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -33,7 +36,8 @@ import org.robolectric.annotation.GraphicsMode
 
 /**
  * Voice notes with a sender's 64-value waveform (drawn as sent), and one with an old made-up
- * waveform and no file (an even row of dots until the real one is known).
+ * waveform and no file (an even row of dots until the real one is known). Received, sent,
+ * played and a music file, in dark, light and right-to-left, each one slim row tall.
  * Screenshots go to app/build/outputs/roborazzi when run with -Proborazzi.record=true.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -50,28 +54,37 @@ class VoiceNoteWaveformScreenshotTest {
         if (pause) 0 else (20 + word * 80).toInt().coerceIn(0, 100)
     }.joinToString(",")
 
-    private fun voice(id: String, fromMe: Boolean, waveform: String, seconds: Int) = MessageEntity(
+    private fun voice(
+        id: String,
+        fromMe: Boolean,
+        waveform: String,
+        seconds: Int,
+        status: String = "DELIVERED",
+        type: String = "PTT"
+    ) = MessageEntity(
         id = id,
         chatJid = "1@g.us",
         senderJid = "2@s.whatsapp.net",
         isFromMe = fromMe,
         timestamp = 0L,
-        msgType = "PTT",
+        msgType = type,
         durationSec = seconds,
-        waveformCsv = waveform
+        waveformCsv = waveform,
+        deliveryStatus = status
     )
 
-    @Test
-    fun waveforms() {
-        RuntimeEnvironment.setQualifiers("en-w411dp-h600dp-xxhdpi")
-        val rows = listOf(
-            voice("a", false, speech(0), 11),
-            voice("b", false, speech(5), 6),
-            voice("c", true, speech(9), 12),
-            voice("legacy", false, List(40) { 55 + it % 4 }.joinToString(","), 4)
-        )
+    private val rows = listOf(
+        voice("a", false, speech(0), 11),
+        voice("b", false, speech(5), 6, status = "PLAYED"),
+        voice("c", true, speech(9), 12, status = "READ"),
+        voice("d", true, speech(3), 7, status = "PLAYED"),
+        voice("music", false, speech(7), 184, type = "AUDIO"),
+        voice("legacy", false, List(40) { 55 + it % 4 }.joinToString(","), 4)
+    )
+
+    private fun render(mode: WuppThemeMode) {
         composeRule.setContent {
-            WuppTheme(themeMode = WuppThemeMode.AMOLED, assetManager = LocalContext.current.assets) {
+            WuppTheme(themeMode = mode, assetManager = LocalContext.current.assets) {
                 val colors = LocalWaColors.current
                 Column(
                     modifier = Modifier
@@ -85,17 +98,20 @@ class VoiceNoteWaveformScreenshotTest {
                             modifier = Modifier.fillMaxWidth(),
                             contentAlignment = if (msg.isFromMe) Alignment.CenterEnd else Alignment.CenterStart
                         ) {
+                            // Same padding as a real voice bubble in the chat (10 dp sides, 6 dp top and bottom).
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(15.dp))
                                     .background(if (msg.isFromMe) colors.outgoingBubble else colors.incomingBubble)
-                                    .padding(horizontal = 6.dp, vertical = 4.dp)
-                                    .widthIn(max = 300.dp)
+                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                                    .widthIn(max = 280.dp)
                             ) {
                                 VoiceNoteBubble(
                                     msg = msg,
                                     ghostPlayedActive = false,
-                                    onManualSendPlayedReceipt = {}
+                                    onManualSendPlayedReceipt = {},
+                                    avatarJid = msg.senderJid,
+                                    modifier = Modifier.testTag("voice_${msg.id}")
                                 )
                             }
                         }
@@ -104,6 +120,40 @@ class VoiceNoteWaveformScreenshotTest {
             }
         }
         composeRule.waitForIdle()
+    }
+
+    @Test
+    fun waveforms() {
+        RuntimeEnvironment.setQualifiers("en-w411dp-h700dp-xxhdpi")
+        render(WuppThemeMode.AMOLED)
         composeRule.onRoot().captureRoboImage("build/outputs/roborazzi/voice_note_waveforms.png")
+    }
+
+    @Test
+    fun waveformsLight() {
+        RuntimeEnvironment.setQualifiers("en-w411dp-h700dp-xxhdpi")
+        render(WuppThemeMode.LIGHT)
+        composeRule.onRoot().captureRoboImage("build/outputs/roborazzi/voice_note_waveforms_light.png")
+    }
+
+    /** One slim row like WhatsApp's: 46 dp of content plus 1 dp above and below, no taller. */
+    @Test
+    fun voiceBubbleStaysOneSlimRow() {
+        RuntimeEnvironment.setQualifiers("en-w411dp-h700dp-xxhdpi")
+        render(WuppThemeMode.AMOLED)
+        rows.forEach { msg ->
+            composeRule.onNodeWithTag("voice_${msg.id}").assertHeightIsAtMost(48.dp)
+        }
+    }
+
+    /** The right-to-left layout must not lose the waveform or overflow the bubble. */
+    @Test
+    fun waveformsRtl() {
+        RuntimeEnvironment.setQualifiers("ar-w411dp-h700dp-xxhdpi")
+        render(WuppThemeMode.AMOLED)
+        rows.forEach { msg ->
+            composeRule.onNodeWithTag("voice_${msg.id}").assertHeightIsAtMost(48.dp)
+        }
+        composeRule.onRoot().captureRoboImage("build/outputs/roborazzi/voice_note_waveforms_rtl.png")
     }
 }

@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### ⚡ Improvements
+- Voice messages look like WhatsApp's: one slimmer row with the profile picture and a mic that turns blue once played, and the dot now glides smoothly while it plays.
+
 ## [1.1.4-pre.6] - 2026-12-16
 
 ### ⚡ Improvements

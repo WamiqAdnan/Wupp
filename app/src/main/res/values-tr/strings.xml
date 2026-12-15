@@ -612,6 +612,8 @@
     <string name="voice_note_bubble_pause_voice_message">Sesli mesajı duraklat</string>
     <string name="voice_note_bubble_downloading_voice_message">Sesli mesaj indiriliyor</string>
     <string name="voice_note_bubble_playback_speed_tap_to_change">Oynatma hızı. Değiştirmek için dokunun.</string>
+    <string name="voice_note_bubble_played">Oynatıldı</string>
+    <string name="voice_note_bubble_not_played">Henüz oynatılmadı</string>
     <string name="forward_message_send">Gönder (%1$s)</string>
     <string name="forward_message_current_chat">Geçerli sohbet</string>
     <string name="chat_context_selection_menu_info">Bilgi</string>

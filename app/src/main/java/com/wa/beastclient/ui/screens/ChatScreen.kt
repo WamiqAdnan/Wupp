@@ -1095,6 +1095,11 @@ fun ChatScreen(
     val chatsByJid = remember(allChats) {
         allChats.associateBy { ParticipantDisplayResolver.stripDevice(it.jid) }
     }
+    // Your own picture, for the voice notes you send.
+    val ownAvatarJid = remember(bridgeStatus.ownJid) { ParticipantDisplayResolver.stripDevice(bridgeStatus.ownJid) }
+    val ownAvatarPath = remember(ownAvatarJid, chatsByJid) {
+        ownAvatarJid.takeIf { it.isNotBlank() }?.let { chatsByJid[it]?.avatarPath?.takeIf { p -> p.isNotBlank() } }
+    }
     val contactsByJid = remember(allContacts) {
         allContacts.associateBy { ParticipantDisplayResolver.stripDevice(it.jid) }
     }
@@ -3082,6 +3087,8 @@ fun ChatScreen(
                                         isSenderAdmin = isGroupChat && isGroupAnnounceLocked && !msg.isFromMe,
                                         senderDisplay = senderDisplay,
                                         senderAvatarPath = senderAvatarPath,
+                                        ownAvatarJid = ownAvatarJid,
+                                        ownAvatarPath = ownAvatarPath,
                                         quotedDisplay = quotedDisplay,
                                         quotedMentionsCsv = quotedMentionsCsv,
                                         quotedMediaPath = quotedMediaPath,
@@ -3149,6 +3156,8 @@ fun ChatScreen(
                                             showSenderHeader = showSenderForRow,
                                             senderDisplay = senderDisplay,
                                             senderAvatarPath = senderAvatarPath,
+                                            ownAvatarJid = ownAvatarJid,
+                                            ownAvatarPath = ownAvatarPath,
                                             quotedDisplay = quotedDisplay,
                                             quotedMentionsCsv = quotedMentionsCsv,
                                             quotedMediaPath = quotedMediaPath,
@@ -6289,7 +6298,9 @@ fun ChatScreen(
                     onOpenMedia = {},
                     onLongPress = {},
                     hideContactNames = stealthConfig.hidesNamesIn(chatJid),
-                    hideProfilePictures = stealthConfig.hidesDpsIn(chatJid)
+                    hideProfilePictures = stealthConfig.hidesDpsIn(chatJid),
+                    ownAvatarJid = ownAvatarJid,
+                    ownAvatarPath = ownAvatarPath
                 )
             },
             participantMeta = participantMeta,
@@ -7295,6 +7306,9 @@ internal fun MessageBubbleRow(
     isSenderAdmin: Boolean = false,
     senderDisplay: SenderDisplayInfo? = null,
     senderAvatarPath: String? = null,
+    /** Your own picture, shown on the voice notes you send. */
+    ownAvatarJid: String = "",
+    ownAvatarPath: String? = null,
     quotedDisplay: SenderDisplayInfo? = null,
     quotedMentionsCsv: String = "",
     quotedMediaPath: String? = null,
@@ -8122,8 +8136,14 @@ internal fun MessageBubbleRow(
                                 onRequestDownload = onRequestDownload,
                                 isDownloadingMedia = isDownloadingMedia,
                                 mediaDownloadError = mediaDownloadError,
-                                avatarPath = if (msg.isFromMe) null else senderAvatarPath,
-                                onClickAvatar = if (msg.isFromMe) null else onClickSenderAvatar,
+                                avatarJid = when {
+                                    msg.isFromMe -> ownAvatarJid
+                                    isGroup -> msg.senderJid
+                                    else -> msg.chatJid
+                                },
+                                avatarPath = if (msg.isFromMe) ownAvatarPath else senderAvatarPath,
+                                hideAvatar = hideProfilePictures,
+                                onClickAvatar = if (msg.isFromMe || isSelectionMode) null else onClickSenderAvatar,
                                 resolvedSenderLabel = senderDisplay?.primary,
                                 transcriptEnabled = transcriptState.isReady,
                                 isTranscribing = msg.id in transcriptState.activeMessageIds,
