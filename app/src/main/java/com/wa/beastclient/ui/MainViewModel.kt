@@ -108,6 +108,9 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -2823,6 +2826,56 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     )
 
     /**
+     * Part A4.3: video conversions started when the preview opened, by staged file path, so a
+     * video that needs converting is often ready by the time Send is tapped. Local only.
+     */
+    private val earlyVideoPrep = ConcurrentHashMap<String, kotlinx.coroutines.Deferred<OutboundVideoResult>>()
+
+    /** Starts converting the videos in a preview that just opened (or grew). */
+    fun startEarlyMediaPrep(items: List<StagedOutboundMedia>) {
+        for (staged in items) {
+            if (!staged.isVideo) continue
+            earlyVideoPrep.computeIfAbsent(staged.file.absolutePath) {
+                viewModelScope.async(Dispatchers.IO) {
+                    val probe = OutboundVideoPreparer.probe(staged.file, staged.mimeType)
+                    OutboundVideoPreparer.prepare(appContext, staged.file, probe)
+                }
+            }
+        }
+    }
+
+    /**
+     * Calls off early conversions: all of them when the preview is closed without sending, or
+     * those not in [keep] (videos removed from the preview before Send). Their output is deleted.
+     */
+    fun dropEarlyMediaPrep(keep: Set<String> = emptySet()) {
+        for (key in earlyVideoPrep.keys.toList()) {
+            if (key in keep) continue
+            val pending = earlyVideoPrep.remove(key) ?: continue
+            pending.cancel()
+            viewModelScope.launch(NonCancellable + Dispatchers.IO) {
+                // Finished before the cancel: its converted copy isn't needed.
+                val done = runCatching { pending.await() }.getOrNull()
+                if (done is OutboundVideoResult.Ready && done.converted) runCatching { done.file.delete() }
+            }
+        }
+    }
+
+    /** The early conversion of [file], or null when there is none (or it was called off). */
+    private suspend fun takeEarlyVideoPrep(file: File): OutboundVideoResult? {
+        val pending = earlyVideoPrep.remove(file.absolutePath) ?: return null
+        return try {
+            pending.await()
+        } catch (e: CancellationException) {
+            // Called off, not this send: convert here instead.
+            currentCoroutineContext().ensureActive()
+            null
+        } catch (t: Throwable) {
+            OutboundVideoResult.SendAsDocument(file, t.message.orEmpty())
+        }
+    }
+
+    /**
      * Makes sure a video is H.264/AAC MP4 before sending (#285). Returns null when the send must be
      * aborted (view-once video that could not be converted: never downgrade it to a normal file).
      * If conversion fails otherwise, the original goes out as a plain file, with a toast.
@@ -2834,17 +2887,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         isViewOnce: Boolean
     ): OutboundSendPlan? {
         if (!isVideo) return OutboundSendPlan(file, mimeType)
-        val probe = withContext(Dispatchers.IO) { OutboundVideoPreparer.probe(file, mimeType) }
-        if (VideoSendPolicy.decide(probe) == VideoSendAction.TRANSCODE) {
-            showToast(appContext.getString(com.wa.beastclient.R.string.video_optimizing))
-        }
-        val prepared = try {
-            OutboundVideoPreparer.prepare(appContext, file, probe)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (t: Throwable) {
-            OutboundVideoResult.SendAsDocument(file, t.message.orEmpty())
-        }
+        val early = earlyVideoPrep[file.absolutePath]
+        // Part A4.3: converted while the preview was open; often done by now.
+        val prepared = (if (early?.isCompleted == true) takeEarlyVideoPrep(file) else null)
+            ?: run {
+                val probe = withContext(Dispatchers.IO) { OutboundVideoPreparer.probe(file, mimeType) }
+                if (VideoSendPolicy.decide(probe) == VideoSendAction.TRANSCODE) {
+                    showToast(appContext.getString(com.wa.beastclient.R.string.video_optimizing))
+                }
+                takeEarlyVideoPrep(file) ?: try {
+                    OutboundVideoPreparer.prepare(appContext, file, probe)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (t: Throwable) {
+                    OutboundVideoResult.SendAsDocument(file, t.message.orEmpty())
+                }
+            }
         return when (prepared) {
             is OutboundVideoResult.Ready ->
                 OutboundSendPlan(prepared.file, prepared.mimeType, replacedOriginal = if (prepared.converted) file else null)
@@ -2950,7 +3008,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         allowUnsavedColdStart: Boolean,
         quoted: ChatMessage? = null,
         album: OutboundAlbumSlot? = null,
-        reservation: OutboundReservation? = null
+        reservation: OutboundReservation? = null,
+        waitForTurn: Boolean = true
     ): Boolean {
         var ok = false
         WaRealtimeService.sendMediaMessage(
@@ -2969,7 +3028,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             albumParentId = album?.parentId.orEmpty(),
             albumImageCount = album?.imageCount ?: 0,
             albumVideoCount = album?.videoCount ?: 0,
-            reservation = reservation
+            reservation = reservation,
+            waitForTurn = waitForTurn
         ).onSuccess {
             ok = true
         }.onFailure { err ->
@@ -3073,6 +3133,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         allowUnsavedColdStart: Boolean = false,
         quoted: ChatMessage? = null
     ) {
+        // Videos taken out of the preview before Send don't need their early conversion.
+        dropEarlyMediaPrep(keep = items.map { it.first.file.absolutePath }.toSet())
         viewModelScope.launch {
             // Part A4.1: every bubble shows at once, already in its album, before any video is
             // converted. The album is worked out again once the files are ready, under the same
@@ -3127,7 +3189,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             chatJid, staged, plan, caption, qualityMode, isViewOnce, allowUnsavedColdStart,
                             if (index == 0) quoted else null,
                             slots[index],
-                            reservations[index]
+                            reservations[index],
+                            // Part A4.3: the next item is prepared while this one uploads.
+                            waitForTurn = false
                         )
                     ) {
                         deleteReplacedOriginal(plan)

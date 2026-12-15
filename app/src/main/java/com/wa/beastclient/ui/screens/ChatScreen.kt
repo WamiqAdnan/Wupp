@@ -6681,6 +6681,11 @@ fun ChatScreen(
 
     com.wa.beastclient.ui.camera.WuppCameraHost(chatCamera)
 
+    // Part A4.3: a video that needs converting starts while the preview is open.
+    LaunchedEffect(pendingOutboundPreviews) {
+        if (pendingOutboundPreviews.isNotEmpty()) viewModel.startEarlyMediaPrep(pendingOutboundPreviews)
+    }
+
     if (pendingOutboundPreviews.isNotEmpty()) {
         val recipientLabel = chat?.name?.takeIf { it.isNotBlank() } ?: chatJid.substringBefore("@")
         OutboundMediaPreviewDialog(
@@ -6691,6 +6696,7 @@ fun ChatScreen(
             onDismiss = {
                 pendingOutboundPreviews = emptyList()
                 addingToPreview = false
+                viewModel.dropEarlyMediaPrep()
             },
             onAddMore = {
                 addingToPreview = true

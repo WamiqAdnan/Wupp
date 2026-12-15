@@ -2489,8 +2489,12 @@ pub async fn send_media_message(
 
     // A forward points at the copy already on WhatsApp's servers, like WhatsApp does, while that
     // copy has a good while left. Otherwise the file goes up again.
-    let reused = if reuse_media_id.is_empty() || is_view_once_out {
-        None
+    // Part A4.3: uploaded at Send, while the message waited for its turn. Otherwise a forward
+    // points at the copy already on WhatsApp's servers, like WhatsApp does, while that copy has a
+    // good while left. Otherwise the file goes up now.
+    let pre_uploaded = take_pre_upload(message_id, file_path, media_type, now_secs());
+    let reused = if pre_uploaded.is_some() || reuse_media_id.is_empty() || is_view_once_out {
+        pre_uploaded
     } else {
         reusable_server_copy(runtime, reuse_media_id, media_type, now_secs()).await
     };
@@ -2941,6 +2945,107 @@ impl From<UploadResponse> for ServerCopy {
             streaming_sidecar: upload.streaming_sidecar,
         }
     }
+}
+
+/// Part A4.3: a file uploaded at Send, kept until its message's turn so the send itself is quick.
+/// In memory only: after a restart the send uploads again, as before.
+struct PreUpload {
+    file_path: String,
+    media_type: MediaType,
+    copy: ServerCopy,
+    uploaded_at: i64,
+}
+
+/// At most this many uploads wait for their turn; past it the oldest is forgotten (its send just
+/// uploads again).
+const MAX_PRE_UPLOADS: usize = 64;
+
+/// A pre-upload is used only while its server copy has at least this long left.
+const PRE_UPLOAD_MIN_LIFETIME_SECS: i64 = 24 * 60 * 60;
+
+fn pre_uploads() -> &'static std::sync::Mutex<std::collections::HashMap<String, PreUpload>> {
+    static MAP: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, PreUpload>>> =
+        std::sync::OnceLock::new();
+    MAP.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+}
+
+fn store_pre_upload(message_id: &str, upload: PreUpload) {
+    if let Ok(mut map) = pre_uploads().lock() {
+        if map.len() >= MAX_PRE_UPLOADS && !map.contains_key(message_id) {
+            if let Some(oldest) = map
+                .iter()
+                .min_by_key(|(_, p)| p.uploaded_at)
+                .map(|(id, _)| id.clone())
+            {
+                map.remove(&oldest);
+            }
+        }
+        map.insert(message_id.to_string(), upload);
+    }
+}
+
+/// The upload made for [message_id] at Send, when it is for this file, as this kind of message,
+/// and still has a good while left on WhatsApp's servers. Used once either way.
+fn take_pre_upload(message_id: &str, file_path: &str, media_type: MediaType, now: i64) -> Option<ServerCopy> {
+    if message_id.is_empty() {
+        return None;
+    }
+    let pre = pre_uploads().lock().ok()?.remove(message_id)?;
+    if pre.file_path != file_path || pre.media_type != media_type {
+        return None;
+    }
+    let lasts = match direct_path_expiry_secs(&pre.copy.direct_path) {
+        Some(expires) => expires.saturating_sub(now) >= PRE_UPLOAD_MIN_LIFETIME_SECS,
+        None => true,
+    };
+    lasts.then_some(pre.copy)
+}
+
+/// Forgets the upload made for [message_id] (its send was dropped).
+pub fn drop_pre_upload(message_id: &str) {
+    if let Ok(mut map) = pre_uploads().lock() {
+        map.remove(message_id);
+    }
+}
+
+/// Part A4.3: uploads [file_path] for message [message_id] now, before the message's turn in its
+/// chat, so its send only sends the message. Takes the same kind arguments as
+/// [send_media_message], so the upload is made for the same kind of message.
+pub async fn pre_upload_media(
+    runtime: &BridgeRuntime,
+    message_id: &str,
+    file_path: &str,
+    mime_type: &str,
+    caption: &str,
+    quality_mode: &str,
+    is_voice_note: bool,
+) -> Result<(), String> {
+    if message_id.trim().is_empty() {
+        return Err("pre-upload needs the message id".to_string());
+    }
+    let client = runtime
+        .client_arc()
+        .ok_or_else(|| "client not connected".to_string())?;
+    let (media_type, _, _) = resolve_outbound_media_type(mime_type, caption, quality_mode, is_voice_note, false);
+    let path_owned = file_path.to_string();
+    let data = tokio::task::spawn_blocking(move || std::fs::read(&path_owned))
+        .await
+        .map_err(|e| format!("read task failed for {file_path}: {e}"))?
+        .map_err(|e| format!("failed to read upload file {file_path}: {e}"))?;
+    let upload = client
+        .upload(data, media_type, UploadOptions::default())
+        .await
+        .map_err(|e| format!("media upload failed: {e}"))?;
+    store_pre_upload(
+        message_id,
+        PreUpload {
+            file_path: file_path.to_string(),
+            media_type,
+            copy: ServerCopy::from(upload),
+            uploaded_at: now_secs(),
+        },
+    );
+    Ok(())
 }
 
 /// A forward only reuses a server copy with at least this long left, so someone who opens it a
@@ -3558,6 +3663,67 @@ fn resolve_outbound_media_type(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn server_copy(direct_path: &str) -> ServerCopy {
+        ServerCopy {
+            url: format!("https://mmg.whatsapp.net{direct_path}"),
+            direct_path: direct_path.to_string(),
+            media_key: vec![1; 32],
+            file_enc_sha256: vec![2; 32],
+            file_sha256: vec![3; 32],
+            file_length: 10,
+            media_key_timestamp: Some(1),
+            streaming_sidecar: Some(vec![9]),
+        }
+    }
+
+    fn pre(file: &str, media_type: MediaType, direct_path: &str, at: i64) -> PreUpload {
+        PreUpload {
+            file_path: file.to_string(),
+            media_type,
+            copy: server_copy(direct_path),
+            uploaded_at: at,
+        }
+    }
+
+    #[test]
+    fn a_pre_upload_is_used_once_by_its_own_message_and_keeps_the_streaming_data() {
+        store_pre_upload("PRE_OWN", pre("/m/a.mp4", MediaType::Video, "/v/t62/a", 1));
+        assert!(take_pre_upload("", "/m/a.mp4", MediaType::Video, 2).is_none());
+        let copy = take_pre_upload("PRE_OWN", "/m/a.mp4", MediaType::Video, 2).expect("used");
+        assert_eq!(copy.streaming_sidecar, Some(vec![9]));
+        assert_eq!(copy.media_key_timestamp, Some(1));
+        assert!(take_pre_upload("PRE_OWN", "/m/a.mp4", MediaType::Video, 2).is_none());
+    }
+
+    #[test]
+    fn a_pre_upload_for_another_file_or_kind_is_not_used() {
+        store_pre_upload("PRE_FILE", pre("/m/a.jpg", MediaType::Image, "/v/t62/a", 1));
+        assert!(take_pre_upload("PRE_FILE", "/m/b.jpg", MediaType::Image, 2).is_none());
+        // Dropped on the mismatch, so a stale one can't be picked up later.
+        assert!(take_pre_upload("PRE_FILE", "/m/a.jpg", MediaType::Image, 2).is_none());
+
+        store_pre_upload("PRE_KIND", pre("/m/a.mp4", MediaType::Video, "/v/t62/a", 1));
+        assert!(take_pre_upload("PRE_KIND", "/m/a.mp4", MediaType::Document, 2).is_none());
+    }
+
+    #[test]
+    fn a_pre_upload_close_to_expiry_is_not_used() {
+        let now = 0x6800_0000_i64;
+        let soon = format!("/v/t62/a?oe={:X}", now + 3_600);
+        let later = format!("/v/t62/a?oe={:X}", now + 3 * 24 * 3_600);
+        store_pre_upload("PRE_SOON", pre("/m/a.jpg", MediaType::Image, &soon, now));
+        assert!(take_pre_upload("PRE_SOON", "/m/a.jpg", MediaType::Image, now).is_none());
+        store_pre_upload("PRE_LATER", pre("/m/a.jpg", MediaType::Image, &later, now));
+        assert!(take_pre_upload("PRE_LATER", "/m/a.jpg", MediaType::Image, now).is_some());
+    }
+
+    #[test]
+    fn dropping_a_pre_upload_forgets_it() {
+        store_pre_upload("PRE_DROP", pre("/m/a.jpg", MediaType::Image, "/v/t62/a", 1));
+        drop_pre_upload("PRE_DROP");
+        assert!(take_pre_upload("PRE_DROP", "/m/a.jpg", MediaType::Image, 2).is_none());
+    }
 
     #[test]
     fn channel_message_id_refuses_made_up_ids() {
