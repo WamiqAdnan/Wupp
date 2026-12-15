@@ -81,14 +81,9 @@ fun QuickScheduleSheet(
     val locale = remember { Locale.getDefault() }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-    // Start on the next full hour.
+    // Start on the next full hour, or the one after when that's only a few minutes away.
     val start = remember {
-        Calendar.getInstance().apply {
-            add(Calendar.HOUR_OF_DAY, 1)
-            set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-        }
+        Calendar.getInstance().apply { timeInMillis = quickScheduleStartMs(timeInMillis, timeZone) }
     }
     val today = remember {
         Calendar.getInstance().apply {
@@ -329,4 +324,24 @@ private fun Wheel(
             }
         }
     }
+}
+
+/** Below this, the next full hour is too close to pick; the sheet starts an hour later. */
+internal const val QUICK_SCHEDULE_MIN_LEAD_MS = 5L * 60_000L
+
+/**
+ * The time the wheels start on: the next full hour, or the one after it when the next one is
+ * less than [QUICK_SCHEDULE_MIN_LEAD_MS] away (at 17:59 the sheet used to open on 18:00 and show
+ * "pick a future time" instead of Send).
+ */
+internal fun quickScheduleStartMs(nowMs: Long, zone: java.util.TimeZone): Long {
+    val cal = Calendar.getInstance(zone).apply {
+        timeInMillis = nowMs
+        set(Calendar.MINUTE, 0)
+        set(Calendar.SECOND, 0)
+        set(Calendar.MILLISECOND, 0)
+        add(Calendar.HOUR_OF_DAY, 1)
+    }
+    if (cal.timeInMillis - nowMs < QUICK_SCHEDULE_MIN_LEAD_MS) cal.add(Calendar.HOUR_OF_DAY, 1)
+    return cal.timeInMillis
 }
