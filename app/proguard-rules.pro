@@ -17,6 +17,11 @@
     @androidx.room.Delete <methods>;
 }
 
+# Keep WorkManager workers invoked by reflection
+-keep class com.wa.beastclient.data.db.DbMaintenanceWorker {
+    public <init>(android.content.Context, androidx.work.WorkerParameters);
+}
+
 # Keep Kotlinx Serialization
 -keepattributes *Annotation*, InnerClasses
 -dontnote kotlinx.serialization.AnnotationsKt
