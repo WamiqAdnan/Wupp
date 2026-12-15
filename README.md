@@ -14,7 +14,7 @@
 [![Downloads](https://img.shields.io/github/downloads/hanzalaramz/Wupp/total?style=for-the-badge&labelColor=0d1117&color=1f6feb)](https://github.com/hanzalaramz/Wupp/releases)
 [![Telegram](https://img.shields.io/badge/Telegram-Join%20Community-26A5E4?style=for-the-badge&labelColor=0d1117&logo=telegram&logoColor=white)](https://t.me/+Y_63UGK8tgxjMjE0)
 [![Android 8.0+](https://img.shields.io/badge/Android-8.0%2B-3DDC84?style=for-the-badge&labelColor=0d1117)](https://github.com/hanzalaramz/Wupp/releases/latest)
-[![License](https://img.shields.io/github/license/hanzalaramz/Wupp?style=for-the-badge&labelColor=0d1117&color=8957e5)](LICENSE)
+[![License](https://img.shields.io/badge/license-PolyForm%20Strict%201.0.0-8957e5?style=for-the-badge&labelColor=0d1117)](LICENSE)
 
 <br/>
 
