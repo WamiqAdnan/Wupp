@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### ⚡ Improvements
+- Updated the WhatsApp engine: messages stuck on "Waiting for this message" recover more often, the connection is steadier, and group sends fail less.
 - Scrolling to the top of a chat now loads older messages from your phone by itself.
 - Blue ticks now go out only for messages you actually saw on screen, a few at a time, instead of for the whole chat the moment you open it.
 - "Typing…" now shows and clears almost instantly, like WhatsApp, and stays on while you keep typing or recording.

@@ -3888,6 +3888,7 @@ mod tests {
             name: Some(" Fictitious Biz ".into()),
             serial: None,
             issuer: None,
+            verified_level: None,
             certificate: None,
         }));
         assert_eq!(verified_business_name(&info), "Fictitious Biz");
