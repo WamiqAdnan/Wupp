@@ -2340,4 +2340,5 @@
     </plurals>
     <string name="home_archive_undo">تراجع</string>
     <string name="settings_auto_download_voice_messages_always">تُنزَّل الرسائل الصوتية تلقائيًا دائمًا.</string>
+    <string name="home_connecting">جارٍ الاتصال</string>
 </resources>

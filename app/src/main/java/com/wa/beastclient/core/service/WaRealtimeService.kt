@@ -301,6 +301,9 @@ class WaRealtimeService : Service() {
     private var lastDefaultNetwork: Network? = null
     @Volatile
     private var lastNetworkResetMs: Long = 0L
+    /** Follow-up reconnects after a network change (A7.2); one at a time, restarted on each change. */
+    @Volatile
+    private var networkRecoveryJob: Job? = null
     private val pushnameCache = ConcurrentHashMap<String, String>()
     private val requestedAvatarJids = ConcurrentHashMap.newKeySet<String>()
     private val pendingAvatarBatch = ConcurrentHashMap.newKeySet<String>()
@@ -1327,6 +1330,12 @@ class WaRealtimeService : Service() {
                 if (previous == null) return
                 onDefaultNetworkAvailable(switched = previous != network)
             }
+
+            override fun onLost(network: Network) {
+                // The default network is gone with nothing in its place: nothing to dial until the
+                // next one shows up. A late loss of the old network after a switch is ignored.
+                if (network == lastDefaultNetwork) networkRecoveryJob?.cancel()
+            }
         }
         defaultNetworkCallback = cb
         runCatching { cm.registerDefaultNetworkCallback(cb) }
@@ -1341,6 +1350,9 @@ class WaRealtimeService : Service() {
             skipBackgroundReconnect = shouldSkipBackgroundReconnect(),
             sinceLastReactionMs = elapsed - lastNetworkResetMs
         )
+        // Whatever happens now, keep checking for a few minutes that the session comes back on
+        // this network (A7.2). A new network or a session that is already up needs nothing.
+        if (switched || !connected) startNetworkRecovery()
         if (reaction == NetworkReaction.NONE) return
         lastNetworkResetMs = elapsed
         serviceScope.launch {
@@ -1363,7 +1375,34 @@ class WaRealtimeService : Service() {
         }
     }
 
+    /**
+     * After a network change, checks 1, 2, 5, 10 and 30 s later, then every 30 s for a few
+     * minutes, and asks the engine to reconnect on the new network while the session isn't back
+     * (A7.2). Without this, a first attempt that fails on a network still coming up leaves the
+     * engine on its own growing wait, and the app sat on "Connecting" (Wi-Fi to mobile data).
+     * The bridge skips a check while an attempt is still dialing, during a call, or while rate
+     * limited, so this never adds a reconnect on top of one in progress.
+     */
+    private fun startNetworkRecovery() {
+        networkRecoveryJob?.cancel()
+        networkRecoveryJob = serviceScope.launch {
+            var step = 0
+            while (true) {
+                val wait = networkRecoveryDelayMs(step) ?: break
+                delay(wait)
+                step++
+                if (shouldSkipBackgroundReconnect()) break
+                if (_bridgeStatus.value.connectionState in SESSION_UP_STATES) break
+                if (!runCatching { Whatsbridge.isLoggedIn() }.getOrDefault(false)) break
+                val kicked = runCatching { Whatsbridge.reconnectForNetworkRecovery() }.getOrDefault(false)
+                if (kicked) Log.d(TAG, "Network recovery: reconnecting (check $step)")
+            }
+        }
+    }
+
     private fun unregisterNetworkWatcher() {
+        networkRecoveryJob?.cancel()
+        networkRecoveryJob = null
         val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
         networkCallback?.let { runCatching { cm.unregisterNetworkCallback(it) } }
         networkCallback = null
@@ -5680,6 +5719,21 @@ class WaRealtimeService : Service() {
 
         /** Shortest gap between two reactions to network changes, so a flapping network can't loop. */
         internal const val NETWORK_REACTION_GAP_MS = 10_000L
+
+        /** Connection states where the session is up; network recovery stops at these. */
+        internal val SESSION_UP_STATES = setOf("CONNECTED", "SYNCING")
+
+        /** Waits between network-recovery checks: 1, 2, 5, 10, then 30 s (A7.2). */
+        private val NETWORK_RECOVERY_BACKOFF_MS = longArrayOf(1_000L, 2_000L, 5_000L, 10_000L, 30_000L)
+
+        /** Ten checks, about three and a half minutes; after that the engine's own retries carry on. */
+        internal const val NETWORK_RECOVERY_MAX_CHECKS = 10
+
+        /** The wait before network-recovery check [step] (0-based), or null when it's time to stop. */
+        internal fun networkRecoveryDelayMs(step: Int): Long? = when {
+            step < 0 || step >= NETWORK_RECOVERY_MAX_CHECKS -> null
+            else -> NETWORK_RECOVERY_BACKOFF_MS[minOf(step, NETWORK_RECOVERY_BACKOFF_MS.lastIndex)]
+        }
 
         /**
          * What the link needs when the default network becomes available. [switched] is true when

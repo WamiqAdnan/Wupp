@@ -2330,4 +2330,5 @@
     </plurals>
     <string name="home_archive_undo">Annuler</string>
     <string name="settings_auto_download_voice_messages_always">Les messages vocaux sont toujours téléchargés automatiquement.</string>
+    <string name="home_connecting">Connexion</string>
 </resources>

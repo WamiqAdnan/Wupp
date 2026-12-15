@@ -11074,7 +11074,10 @@ internal fun resolveTopBarConnectionBadge(
     return when (connectionState) {
         "CONNECTED" -> TopBarConnectionBadge(label = appString(R.string.home_live), tone = TopBarStatusTone.LIVE)
         "SYNCING" -> TopBarConnectionBadge(label = appString(R.string.home_syncing), tone = TopBarStatusTone.SYNCING)
-        "CONNECTING", "PAIRING" -> TopBarConnectionBadge(label = appString(R.string.home_linking), tone = TopBarStatusTone.SYNCING)
+        // Reconnecting after a network change used to fall through to "Idle" (A7.2).
+        "CONNECTING", "RECONNECTING", "INITIALIZING", "REINITIALIZING" ->
+            TopBarConnectionBadge(label = appString(R.string.home_connecting), tone = TopBarStatusTone.SYNCING)
+        "PAIRING" -> TopBarConnectionBadge(label = appString(R.string.home_linking), tone = TopBarStatusTone.SYNCING)
         else -> TopBarConnectionBadge(label = appString(R.string.home_idle), tone = TopBarStatusTone.IDLE)
     }
 }

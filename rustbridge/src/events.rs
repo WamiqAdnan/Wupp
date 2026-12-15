@@ -247,6 +247,7 @@ pub async fn handle_sdk_event(runtime: Arc<BridgeRuntime>, event: Arc<Event>, cl
             }
         }
         Event::Disconnected(disc) => {
+            runtime.last_disconnect_ms.store(crate::runtime::now_millis(), Ordering::Release);
             runtime.own_presence_sent.store(0, Ordering::Release);
             let prev_stage = runtime.handshake_stage();
             runtime.set_handshake_stage(if prev_stage == "PAIR_SUCCESS_AWAITING_515" {

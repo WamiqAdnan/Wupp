@@ -674,6 +674,70 @@ pub async fn reconnect_after_network_switch(runtime: &BridgeRuntime) -> bool {
     true
 }
 
+/// How long a follow-up waits for an attempt it started before it may start another, if the
+/// connection hasn't dropped since. The engine gives a dial 20 s (`TRANSPORT_CONNECT_TIMEOUT`).
+const NETWORK_RECOVERY_ATTEMPT_GRACE_MS: i64 = 20_000;
+
+/// Whether a follow-up reconnect after a network change may run now (A7.2). Pure, so it can be
+/// tested without a client. It never runs while the session is up, during a call, right after
+/// init, or while the attempt the last follow-up started may still be dialing (no drop since).
+pub(crate) fn may_kick_for_network_recovery(
+    now_ms: i64,
+    last_kick_ms: i64,
+    last_disconnect_ms: i64,
+    last_init_ms: i64,
+    session_up: bool,
+    call_active: bool,
+) -> bool {
+    if session_up || call_active || now_ms.saturating_sub(last_init_ms) < 4_000 {
+        return false;
+    }
+    let attempt_in_flight = last_kick_ms > 0
+        && last_disconnect_ms < last_kick_ms
+        && now_ms.saturating_sub(last_kick_ms) < NETWORK_RECOVERY_ATTEMPT_GRACE_MS;
+    !attempt_in_flight
+}
+
+/// A follow-up after the phone changed network (A7.2): the app calls this 1, 2, 5, 10 and 30 s
+/// after a switch, and every 30 s for a few minutes, until the session is back. Each call skips
+/// the engine's growing wait (up to 15 minutes after many failures) and dials on the network
+/// that is there now. Does nothing while the session is up or an attempt is still dialing, so
+/// it only fills the gaps the engine would otherwise sit out. Returns whether it reconnected.
+pub async fn reconnect_for_network_recovery(runtime: &BridgeRuntime) -> bool {
+    if runtime.terminal_stop.load(Ordering::Acquire)
+        || !runtime.runner_alive.load(Ordering::Acquire)
+        || runtime.is_rate_limited()
+    {
+        return false;
+    }
+    let Some(client) = runtime.client_arc() else {
+        return false;
+    };
+    let now = now_millis();
+    let last_kick = runtime.last_recovery_kick_ms.load(Ordering::Acquire);
+    if !may_kick_for_network_recovery(
+        now,
+        last_kick,
+        runtime.last_disconnect_ms.load(Ordering::Acquire),
+        runtime.last_init_ms.load(Ordering::Acquire),
+        runtime.is_authenticated_now() && client.is_socket_connected(),
+        runtime.voip.has_active_call(),
+    ) {
+        return false;
+    }
+    if runtime
+        .last_recovery_kick_ms
+        .compare_exchange(last_kick, now, Ordering::AcqRel, Ordering::Acquire)
+        .is_err()
+    {
+        return false;
+    }
+    runtime.emit_log("[DIAG] network changed and the session isn't back yet, reconnecting now");
+    client.resume();
+    client.reconnect_immediately().await;
+    true
+}
+
 pub async fn set_ghost_presence(runtime: &BridgeRuntime, enabled: bool) {
     runtime.ghost_presence.store(enabled, Ordering::SeqCst);
     if !runtime.is_authenticated_now() {
@@ -807,5 +871,47 @@ mod network_switch_tests {
     #[test]
     fn waits_after_a_fresh_init() {
         assert!(!may_reconnect_after_network_switch(NOW, 0, NOW - 3_999, true, false));
+    }
+}
+
+#[cfg(test)]
+mod network_recovery_tests {
+    use super::{may_kick_for_network_recovery, NETWORK_RECOVERY_ATTEMPT_GRACE_MS};
+
+    const NOW: i64 = 1_000_000_000;
+    const LONG_AGO: i64 = NOW - 600_000;
+
+    #[test]
+    fn reconnects_when_the_session_is_down() {
+        assert!(may_kick_for_network_recovery(NOW, 0, 0, LONG_AGO, false, false));
+    }
+
+    #[test]
+    fn leaves_a_live_session_alone() {
+        assert!(!may_kick_for_network_recovery(NOW, 0, 0, LONG_AGO, true, false));
+    }
+
+    #[test]
+    fn never_touches_the_connection_during_a_call_or_right_after_init() {
+        assert!(!may_kick_for_network_recovery(NOW, 0, 0, LONG_AGO, false, true));
+        assert!(!may_kick_for_network_recovery(NOW, 0, 0, NOW - 3_999, false, false));
+    }
+
+    #[test]
+    fn does_not_cut_off_an_attempt_that_is_still_dialing() {
+        // Kicked 5 s ago and no drop since: that dial is still running.
+        assert!(!may_kick_for_network_recovery(NOW, NOW - 5_000, NOW - 9_000, LONG_AGO, false, false));
+    }
+
+    #[test]
+    fn retries_once_the_last_attempt_failed() {
+        // Kicked 5 s ago and it already dropped: try again on the network that is there now.
+        assert!(may_kick_for_network_recovery(NOW, NOW - 5_000, NOW - 1_000, LONG_AGO, false, false));
+    }
+
+    #[test]
+    fn retries_after_an_attempt_hangs_past_the_engine_dial_timeout() {
+        let kicked = NOW - NETWORK_RECOVERY_ATTEMPT_GRACE_MS;
+        assert!(may_kick_for_network_recovery(NOW, kicked, kicked - 1, LONG_AGO, false, false));
     }
 }

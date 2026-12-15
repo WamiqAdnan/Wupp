@@ -193,6 +193,15 @@ pub extern "system" fn Java_com_wa_bridge_whatsbridge_Whatsbridge_nativeReconnec
 }
 
 #[unsafe(no_mangle)]
+pub extern "system" fn Java_com_wa_bridge_whatsbridge_Whatsbridge_nativeReconnectForNetworkRecovery<'a>(
+    _env: JNIEnv<'a>,
+    _cls: JClass<'a>,
+) -> jboolean {
+    let Some(rt) = BridgeRuntime::get() else { return JNI_FALSE };
+    if rt.rt.block_on(client::reconnect_for_network_recovery(&rt)) { JNI_TRUE } else { JNI_FALSE }
+}
+
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_com_wa_bridge_whatsbridge_Whatsbridge_nativeIsLoggedIn<'a>(
     _env: JNIEnv<'a>,
     _cls: JClass<'a>,

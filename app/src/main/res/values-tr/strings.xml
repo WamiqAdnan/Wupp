@@ -2317,4 +2317,5 @@
     </plurals>
     <string name="home_archive_undo">Geri al</string>
     <string name="settings_auto_download_voice_messages_always">Sesli mesajlar her zaman otomatik olarak indirilir.</string>
+    <string name="home_connecting">Bağlanıyor</string>
 </resources>

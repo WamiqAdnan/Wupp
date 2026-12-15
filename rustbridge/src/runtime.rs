@@ -44,6 +44,10 @@ pub struct BridgeRuntime {
     pub last_init_ms: AtomicI64,
     /// When the last network-switch reconnect ran (unix ms), for its cooldown.
     pub last_network_switch_ms: AtomicI64,
+    /// Last follow-up reconnect after a network change (A7.2), and the last time the connection
+    /// dropped, so a follow-up never cuts off an attempt that is still dialing.
+    pub last_recovery_kick_ms: AtomicI64,
+    pub last_disconnect_ms: AtomicI64,
     pub connected: AtomicBool,
     pub logged_in: AtomicBool,
     pub terminal_stop: AtomicBool,
@@ -120,6 +124,8 @@ impl BridgeRuntime {
             runner_alive: AtomicBool::new(false),
             last_init_ms: AtomicI64::new(0),
             last_network_switch_ms: AtomicI64::new(0),
+            last_recovery_kick_ms: AtomicI64::new(0),
+            last_disconnect_ms: AtomicI64::new(0),
             connected: AtomicBool::new(false),
             logged_in: AtomicBool::new(false),
             terminal_stop: AtomicBool::new(false),

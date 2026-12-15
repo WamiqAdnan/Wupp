@@ -160,6 +160,10 @@ object Whatsbridge {
     @JvmStatic
     fun reconnectAfterNetworkSwitch(): Boolean = nativeReconnectAfterNetworkSwitch()
 
+    /** Follow-up after a network change: reconnects now if the session isn't back (A7.2). */
+    @JvmStatic
+    fun reconnectForNetworkRecovery(): Boolean = nativeReconnectForNetworkRecovery()
+
     @JvmStatic
     fun isLoggedIn(): Boolean = nativeIsLoggedIn()
 
@@ -671,6 +675,7 @@ object Whatsbridge {
     private external fun nativeLogoutSessionAtDir(sessionDir: String): Boolean
     private external fun nativeResetSocket()
     private external fun nativeReconnectAfterNetworkSwitch(): Boolean
+    private external fun nativeReconnectForNetworkRecovery(): Boolean
     private external fun nativeIsLoggedIn(): Boolean
     private external fun nativeIsConnected(): Boolean
     private external fun nativeGetOwnJID(): String?

@@ -48,8 +48,16 @@ class OfflineModeToggleTest {
             resolveTopBarConnectionBadge("SYNCING", offlineMode = false)
         )
         assertEquals(
-            TopBarConnectionBadge("Linking", TopBarStatusTone.SYNCING),
+            TopBarConnectionBadge("Connecting", TopBarStatusTone.SYNCING),
             resolveTopBarConnectionBadge("CONNECTING", offlineMode = false)
+        )
+        assertEquals(
+            TopBarConnectionBadge("Connecting", TopBarStatusTone.SYNCING),
+            resolveTopBarConnectionBadge("RECONNECTING", offlineMode = false)
+        )
+        assertEquals(
+            TopBarConnectionBadge("Linking", TopBarStatusTone.SYNCING),
+            resolveTopBarConnectionBadge("PAIRING", offlineMode = false)
         )
         assertEquals(
             TopBarConnectionBadge("Idle", TopBarStatusTone.IDLE),

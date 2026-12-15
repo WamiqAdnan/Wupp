@@ -2437,4 +2437,5 @@
     </plurals>
     <string name="home_archive_undo">Undo</string>
     <string name="settings_auto_download_voice_messages_always">Voice messages are always downloaded automatically.</string>
+    <string name="home_connecting">Connecting</string>
 </resources>

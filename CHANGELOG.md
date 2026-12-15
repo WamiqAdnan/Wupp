@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### ⚡ Improvements
+- Switching between Wi-Fi and mobile data now reconnects within seconds instead of getting stuck on "Linking". The top bar says "Connecting" while it does.
 - Photos and videos you send now show a ring that fills as they upload, with an X to stop it and an arrow to send it again.
 - HD photos now go out at up to 4096 px on the long side, like WhatsApp HD.
 - Sending the same photo, video or file to several chats now uploads it once, and so does forwarding it, even when its original copy has run out.
