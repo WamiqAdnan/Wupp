@@ -1749,9 +1749,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    // Typing → paused → typing can follow each other within a second; one at a time, in order,
+    // so the other phone never ends up showing an older state.
+    private val chatPresenceSendLock = kotlinx.coroutines.sync.Mutex()
+
     fun sendChatPresence(chatJid: String, isComposing: Boolean, isAudio: Boolean = false) {
         viewModelScope.launch {
-            WaRealtimeService.sendChatPresence(appContext, chatJid, isComposing, isAudio)
+            chatPresenceSendLock.lock()
+            try {
+                WaRealtimeService.sendChatPresence(appContext, chatJid, isComposing, isAudio)
+            } finally {
+                chatPresenceSendLock.unlock()
+            }
         }
     }
 

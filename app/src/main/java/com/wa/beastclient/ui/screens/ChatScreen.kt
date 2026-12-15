@@ -1313,14 +1313,18 @@ fun ChatScreen(
         }
     }
     // Typing / recording state for the other person (Part A5): "typing" on the first keystroke,
-    // again at most every 10 s while you keep going, "paused" after 5 s idle, on send and on leave.
+    // again every 5 s while you keep going, "paused" 2.5 s after the last key, on send and on leave.
     val chatStatePacer = remember(chatJid) { ChatStatePacer() }
+    // A saved draft shown when the chat opens isn't typing; only a real change to it is.
+    val draftAtOpen = remember(chatJid) { draftValue.text }
+    var typedThisVisit by remember(chatJid) { mutableStateOf(false) }
+    if (!typedThisVisit && draftValue.text != draftAtOpen) typedThisVisit = true
     val canSendChatState = !stealthConfig.offlineMode &&
         !stealthConfig.ghostPresence &&
         (effectivePrivacy?.sendChatPresence ?: !stealthConfig.hideTypingRecording)
     val chatStateActivity = when {
         isRecordingVoice && !isVoiceRecordingPaused -> ChatStateActivity.RECORDING
-        !isRecordingVoice && draftValue.text.isNotEmpty() -> ChatStateActivity.TYPING
+        !isRecordingVoice && typedThisVisit && draftValue.text.isNotEmpty() -> ChatStateActivity.TYPING
         else -> ChatStateActivity.IDLE
     }
     val sendChatState: (ChatStateActivity?) -> Unit = { state ->
@@ -1338,7 +1342,7 @@ fun ChatScreen(
         }
         sendChatState(chatStatePacer.onActivity(chatStateActivity, System.currentTimeMillis()))
         when (chatStateActivity) {
-            // Each keystroke restarts this wait, so "paused" goes out 5 s after the last one.
+            // Each keystroke restarts this wait, so "paused" goes out 2.5 s after the last one.
             ChatStateActivity.TYPING -> {
                 delay(CHAT_STATE_TYPING_IDLE_MS)
                 sendChatState(chatStatePacer.onActivity(ChatStateActivity.IDLE, System.currentTimeMillis()))

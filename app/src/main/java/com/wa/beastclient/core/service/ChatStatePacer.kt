@@ -1,10 +1,13 @@
 package com.wa.beastclient.core.service
 
-/** While you keep typing or recording, the state is sent again at most this often (Part A5). */
-internal const val CHAT_STATE_RESEND_MS = 10_000L
+/**
+ * While you keep typing or recording, the state is sent again this often (Part A5), so the
+ * other phone never drops "typing…" in the middle of a long message.
+ */
+internal const val CHAT_STATE_RESEND_MS = 5_000L
 
-/** "Typing" turns into "paused" after this long without a keystroke. */
-internal const val CHAT_STATE_TYPING_IDLE_MS = 5_000L
+/** "Typing" turns into "paused" this soon after your last keystroke, so it stops right away. */
+internal const val CHAT_STATE_TYPING_IDLE_MS = 2_500L
 
 /** What you're doing in the open chat, as the other person sees it. */
 internal enum class ChatStateActivity { IDLE, TYPING, RECORDING }
@@ -13,7 +16,7 @@ internal enum class ChatStateActivity { IDLE, TYPING, RECORDING }
  * Decides when your typing / recording state goes to WhatsApp (Part A5), like WhatsApp does it:
  * "typing" on the first keystroke, again at most every [CHAT_STATE_RESEND_MS] while you keep
  * going, and "paused" once you stop. Recording works the same way. Nothing is sent twice for the
- * same state inside the window, so a chat sends at most one "typing" per 10 s.
+ * same state inside the window, so a chat sends at most one "typing" per 5 s.
  */
 internal class ChatStatePacer {
     var lastSent: ChatStateActivity = ChatStateActivity.IDLE

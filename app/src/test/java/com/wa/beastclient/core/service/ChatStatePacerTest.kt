@@ -4,7 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-/** Typing and recording states go out like WhatsApp's, at most once per 10 s per state (Part A5). */
+/** Typing and recording states go out like WhatsApp's, at most once per 5 s per state (Part A5). */
 class ChatStatePacerTest {
 
     @Test
@@ -14,22 +14,22 @@ class ChatStatePacerTest {
     }
 
     @Test
-    fun steadyTypingResendsAtMostEveryTenSeconds() {
+    fun steadyTypingResendsAtMostEveryFiveSeconds() {
         val pacer = ChatStatePacer()
         var sent = 0
         // A keystroke every 200 ms for 30 s.
         for (t in 0L..30_000L step 200L) {
             if (pacer.onActivity(ChatStateActivity.TYPING, t) != null) sent++
         }
-        assertEquals(4, sent) // at 0, 10, 20 and 30 s
+        assertEquals(7, sent) // at 0, 5, 10, 15, 20, 25 and 30 s
     }
 
     @Test
     fun stoppingSendsPausedOnce() {
         val pacer = ChatStatePacer()
         pacer.onActivity(ChatStateActivity.TYPING, 0L)
-        assertEquals(ChatStateActivity.IDLE, pacer.onActivity(ChatStateActivity.IDLE, 5_000L))
-        assertNull(pacer.onActivity(ChatStateActivity.IDLE, 6_000L))
+        assertEquals(ChatStateActivity.IDLE, pacer.onActivity(ChatStateActivity.IDLE, 2_500L))
+        assertNull(pacer.onActivity(ChatStateActivity.IDLE, 3_000L))
     }
 
     @Test
@@ -42,8 +42,8 @@ class ChatStatePacerTest {
         val pacer = ChatStatePacer()
         pacer.onActivity(ChatStateActivity.TYPING, 0L)
         assertEquals(ChatStateActivity.RECORDING, pacer.onActivity(ChatStateActivity.RECORDING, 1_000L))
-        assertNull(pacer.onActivity(ChatStateActivity.RECORDING, 9_000L))
-        assertEquals(ChatStateActivity.RECORDING, pacer.onActivity(ChatStateActivity.RECORDING, 11_000L))
+        assertNull(pacer.onActivity(ChatStateActivity.RECORDING, 5_000L))
+        assertEquals(ChatStateActivity.RECORDING, pacer.onActivity(ChatStateActivity.RECORDING, 6_000L))
     }
 
     @Test
@@ -57,7 +57,7 @@ class ChatStatePacerTest {
 
     @Test
     fun timingsMatchThePlan() {
-        assertEquals(10_000L, CHAT_STATE_RESEND_MS)
-        assertEquals(5_000L, CHAT_STATE_TYPING_IDLE_MS)
+        assertEquals(5_000L, CHAT_STATE_RESEND_MS)
+        assertEquals(2_500L, CHAT_STATE_TYPING_IDLE_MS)
     }
 }

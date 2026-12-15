@@ -5,7 +5,7 @@
 ### ⚡ Improvements
 - Scrolling to the top of a chat now loads older messages from your phone by itself.
 - Blue ticks now go out only for messages you actually saw on screen, a few at a time, instead of for the whole chat the moment you open it.
-- "Typing…" now clears as soon as you leave a chat, and long voice recordings keep showing "recording audio".
+- "Typing…" now shows and clears almost instantly, like WhatsApp, and stays on while you keep typing or recording.
 - Your online status is sent once per change instead of twice on quick app switches and reconnects.
 
 ## [1.1.4-pre.5] - 2026-12-15
