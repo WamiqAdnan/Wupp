@@ -14,7 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.test.assertHeightIsAtMost
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
@@ -26,6 +26,7 @@ import com.wa.beastclient.ui.theme.WuppTheme
 import com.wa.beastclient.ui.theme.WuppThemeMode
 import kotlin.math.abs
 import kotlin.math.sin
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -136,14 +137,20 @@ class VoiceNoteWaveformScreenshotTest {
         composeRule.onRoot().captureRoboImage("build/outputs/roborazzi/voice_note_waveforms_light.png")
     }
 
+    private fun assertSlim() {
+        rows.forEach { msg ->
+            val bounds = composeRule.onNodeWithTag("voice_${msg.id}").getBoundsInRoot()
+            val height = bounds.bottom - bounds.top
+            assertTrue("voice ${msg.id} is $height tall", height > 40.dp && height <= 48.5.dp)
+        }
+    }
+
     /** One slim row like WhatsApp's: 46 dp of content plus 1 dp above and below, no taller. */
     @Test
     fun voiceBubbleStaysOneSlimRow() {
         RuntimeEnvironment.setQualifiers("en-w411dp-h700dp-xxhdpi")
         render(WuppThemeMode.AMOLED)
-        rows.forEach { msg ->
-            composeRule.onNodeWithTag("voice_${msg.id}").assertHeightIsAtMost(48.dp)
-        }
+        assertSlim()
     }
 
     /** The right-to-left layout must not lose the waveform or overflow the bubble. */
@@ -151,9 +158,7 @@ class VoiceNoteWaveformScreenshotTest {
     fun waveformsRtl() {
         RuntimeEnvironment.setQualifiers("ar-w411dp-h700dp-xxhdpi")
         render(WuppThemeMode.AMOLED)
-        rows.forEach { msg ->
-            composeRule.onNodeWithTag("voice_${msg.id}").assertHeightIsAtMost(48.dp)
-        }
+        assertSlim()
         composeRule.onRoot().captureRoboImage("build/outputs/roborazzi/voice_note_waveforms_rtl.png")
     }
 }
