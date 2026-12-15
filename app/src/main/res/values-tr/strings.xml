@@ -784,6 +784,9 @@
     <string name="chat_tap_to_retry">Tekrar denemek için dokunun%1$s</string>
     <string name="chat_downloading">İndiriliyor%1$s…</string>
     <string name="chat_play_video">Videoyu oynat</string>
+    <string name="chat_cancel_upload">Yüklemeyi iptal et</string>
+    <string name="chat_retry_upload">Yüklemeyi tekrar dene</string>
+    <string name="chat_upload_percent">Yükleniyor, %%%1$d</string>
     <string name="chat_min">%1$s dk</string>
     <string name="chat_sec">%1$s sn</string>
     <string name="chat_voice_call">Sesli arama</string>
@@ -1474,7 +1477,7 @@
     <string name="call_audio_route_bluetooth_label">Bluetooth</string>
     <string name="call_audio_route_wired_headset_label">Kablolu kulaklık</string>
     <string name="outbound_quality_mode_standard_label">Standart (hızlı)</string>
-    <string name="outbound_quality_mode_hd_label">HD (2560 px)</string>
+    <string name="outbound_quality_mode_hd_label">HD (4096 px)</string>
     <string name="outbound_quality_mode_original_label">Orijinal (en yüksek kalite)</string>
     <string name="outbound_quality_mode_gif_label">GIF</string>
     <string name="wupp_updater_prerelease_available">Wupp %1$s (ön sürüm) mevcut</string>

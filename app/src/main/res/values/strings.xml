@@ -1212,6 +1212,9 @@
     <string name="chat_tap_to_retry">Tap to retry%1$s</string>
     <string name="chat_downloading">Downloading%1$s...</string>
     <string name="chat_play_video">Play video</string>
+    <string name="chat_cancel_upload">Cancel upload</string>
+    <string name="chat_retry_upload">Retry upload</string>
+    <string name="chat_upload_percent">Uploading, %1$d%%</string>
     <string name="chat_min">%1$s min</string>
     <string name="chat_sec">%1$s sec</string>
     <string name="chat_voice_call">Voice call</string>
@@ -1953,7 +1956,7 @@
     <string name="call_audio_route_wired_headset_label">Headset</string>
     <!-- OutboundQualityMode labels -->
     <string name="outbound_quality_mode_standard_label">Standard (Fast)</string>
-    <string name="outbound_quality_mode_hd_label">HD (2560px)</string>
+    <string name="outbound_quality_mode_hd_label">HD (4096px)</string>
     <string name="outbound_quality_mode_original_label">Original (Max Quality)</string>
     <string name="outbound_quality_mode_gif_label">GIF</string>
     <!-- Rewritten plural / nested strings -->

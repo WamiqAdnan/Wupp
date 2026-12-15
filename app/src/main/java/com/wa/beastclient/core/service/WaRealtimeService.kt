@@ -1838,6 +1838,7 @@ class WaRealtimeService : Service() {
             "RECEIPT" -> handleReceipt(json)
             // WhatsApp has (or turned down) a message this phone sent: the clock becomes a tick.
             "SERVER_ACK" -> MessageOutbox.onServerAck(applicationContext, json.optString("id"), json.optString("error"))
+            "UPLOAD_PROGRESS" -> UploadProgress.onBridgeEvent(json)
             "PRESENCE" -> handlePresence(json)
             "CHAT_PRESENCE" -> handleChatPresence(json)
             "CHAT_META_UPDATE" -> handleChatMetaUpdate(json)

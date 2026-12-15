@@ -38,9 +38,13 @@ impl HttpClient for AndroidNativeHttpClient {
         let method = request.method;
         let url = request.url;
         let body = request.body;
+        // Part A6.5: a media upload reports how far it is, and stops when it's called off.
+        let upload_token = crate::upload_progress::current()
+            .filter(|_| method == "POST" && body.as_ref().is_some_and(|b| !b.is_empty()))
+            .map(|ticket| ticket.token());
 
         let res = tokio::task::spawn_blocking(move || {
-            rt.execute_android_http(&method, &url, &headers_json, body.as_deref())
+            rt.execute_android_http(&method, &url, &headers_json, body.as_deref(), upload_token)
         })
         .await
         .map_err(|e| HttpError::adapter(AndroidHttpError(format!("HTTP task join failed: {e}"))))?;

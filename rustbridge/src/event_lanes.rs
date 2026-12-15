@@ -7,7 +7,7 @@
 //! - [`EventLane::Critical`]: messages, receipts, edits, deletes, reactions, call signaling,
 //!   connection/pairing lifecycle.
 //! - [`EventLane::Normal`]: chat/group/contact updates, app-state changes, media status, stickers.
-//! - [`EventLane::Merge`]: typing, presence, online, last seen — coalesced in place to keep only
+//! - [`EventLane::Merge`]: typing, presence, online, last seen, upload progress — coalesced in place to keep only
 //!   the latest state per `(event_type, chat_key)` and drained each tick.
 //! - [`EventLane::Bulk`]: history sync, contact sync, group/newsletter sync, avatar fetches,
 //!   newsletter backfill, bridge logs.
@@ -151,6 +151,7 @@ pub const EVENT_LANE_TABLE: &[(&str, EventLane)] = &[
     // --- Merge: typing, presence, online, last seen (latest per chat key) ---
     ("PRESENCE", EventLane::Merge),
     ("CHAT_PRESENCE", EventLane::Merge),
+    ("UPLOAD_PROGRESS", EventLane::Merge),
     // --- Bulk: history sync, contact/group/newsletter sync, avatars, backfill, logs ---
     ("HISTORY_SYNC_BATCH", EventLane::Bulk),
     ("CONTACTS_SYNC_BATCH", EventLane::Bulk),
@@ -203,7 +204,7 @@ pub fn lane_for_event(event_type: &str) -> EventLane {
         | "MEMBER_LABEL_UPDATE" => EventLane::Normal,
 
         // Merge
-        "PRESENCE" | "CHAT_PRESENCE" => EventLane::Merge,
+        "PRESENCE" | "CHAT_PRESENCE" | "UPLOAD_PROGRESS" => EventLane::Merge,
 
         // Bulk
         "HISTORY_SYNC_BATCH"

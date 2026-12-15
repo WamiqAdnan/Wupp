@@ -1150,6 +1150,9 @@
     <string name="chat_tap_to_retry">Toca para reintentar%1$s</string>
     <string name="chat_downloading">Descargando%1$s…</string>
     <string name="chat_play_video">Reproducir vídeo</string>
+    <string name="chat_cancel_upload">Cancelar subida</string>
+    <string name="chat_retry_upload">Reintentar subida</string>
+    <string name="chat_upload_percent">Subiendo, %1$d%%</string>
     <string name="chat_min">%1$s min</string>
     <string name="chat_sec">%1$s s</string>
     <string name="chat_voice_call">Llamada de voz</string>
@@ -1841,7 +1844,7 @@
     <string name="call_audio_route_bluetooth_label">Bluetooth</string>
     <string name="call_audio_route_wired_headset_label">Auriculares con cable</string>
     <string name="outbound_quality_mode_standard_label">Estándar (rápida)</string>
-    <string name="outbound_quality_mode_hd_label">HD (2560 px)</string>
+    <string name="outbound_quality_mode_hd_label">HD (4096 px)</string>
     <string name="outbound_quality_mode_original_label">Original (máxima calidad)</string>
     <string name="outbound_quality_mode_gif_label">GIF</string>
     <string name="wupp_updater_prerelease_available">Wupp %1$s (versión preliminar) disponible</string>

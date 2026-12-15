@@ -13,6 +13,7 @@ mod mobile_companion;
 mod polls;
 mod runtime;
 mod scheduled;
+mod upload_progress;
 mod sticker_sync;
 mod status_post;
 mod video_rate;

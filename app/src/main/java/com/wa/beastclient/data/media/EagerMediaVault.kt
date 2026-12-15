@@ -532,11 +532,7 @@ object EagerMediaVault {
             )
         }
 
-        val maxDim = when (mode) {
-            OutboundQualityMode.ORIGINAL -> 4096
-            OutboundQualityMode.HD -> 2560
-            else -> 1600
-        }
+        val maxDim = outboundPhotoMaxSide(mode)
         val quality = when (mode) {
             OutboundQualityMode.ORIGINAL -> 95
             OutboundQualityMode.HD -> 92
@@ -594,6 +590,15 @@ object EagerMediaVault {
             sha256 = computeSha256(dest),
             fileSize = dest.length()
         )
+    }
+
+    /**
+     * Longest side of a photo as sent, like WhatsApp (Part A6.5): 1600 px standard, 4096 px HD.
+     * Original keeps up to 4096 px too, at higher quality, when it isn't sent untouched.
+     */
+    internal fun outboundPhotoMaxSide(mode: OutboundQualityMode): Int = when (mode) {
+        OutboundQualityMode.ORIGINAL, OutboundQualityMode.HD -> 4096
+        else -> 1600
     }
 
     private val DOWNLOAD_MIME_BY_EXT = mapOf(

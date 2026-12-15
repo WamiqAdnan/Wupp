@@ -72,7 +72,8 @@ internal fun resolveEventChannelRoute(eventType: String): RealtimeEventRoute = w
     "FAVORITE_STICKERS",
     "MEMBER_LABEL_UPDATE",
     "PRESENCE",
-    "CHAT_PRESENCE" -> RealtimeEventRoute.NORMAL
+    "CHAT_PRESENCE",
+    "UPLOAD_PROGRESS" -> RealtimeEventRoute.NORMAL
 
     else -> RealtimeEventRoute.NORMAL
 }

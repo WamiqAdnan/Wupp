@@ -567,6 +567,43 @@ pub extern "system" fn Java_com_wa_bridge_whatsbridge_Whatsbridge_nativeDropPreU
     messaging::drop_pre_upload(&mid);
 }
 
+/// Part A6.5: the user tapped X on a photo, video or file that is uploading. Stops its upload
+/// now, or when it starts, until [nativeClearUploadCancel].
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_wa_bridge_whatsbridge_Whatsbridge_nativeCancelUpload<'a>(
+    mut env: JNIEnv<'a>,
+    _cls: JClass<'a>,
+    message_id: JString<'a>,
+) {
+    let mid = jstr(&mut env, &message_id);
+    crate::upload_progress::cancel(&mid);
+}
+
+/// Part A6.5: the user tapped retry; the message may upload again.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_wa_bridge_whatsbridge_Whatsbridge_nativeClearUploadCancel<'a>(
+    mut env: JNIEnv<'a>,
+    _cls: JClass<'a>,
+    message_id: JString<'a>,
+) {
+    let mid = jstr(&mut env, &message_id);
+    crate::upload_progress::clear_cancel(&mid);
+}
+
+/// Part A6.5: Android's HTTP stack reporting an upload's bytes. False tells it to stop.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_wa_bridge_whatsbridge_Whatsbridge_nativeUploadProgress<'a>(
+    _env: JNIEnv<'a>,
+    _cls: JClass<'a>,
+    token: jlong,
+    sent: jlong,
+    total: jlong,
+) -> jboolean {
+    let keep_going =
+        crate::upload_progress::report_by_token(token as u64, sent.max(0) as u64, total.max(0) as u64);
+    if keep_going { JNI_TRUE } else { JNI_FALSE }
+}
+
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_com_wa_bridge_whatsbridge_Whatsbridge_nativeSendGifMessage<'a>(
     mut env: JNIEnv<'a>,
