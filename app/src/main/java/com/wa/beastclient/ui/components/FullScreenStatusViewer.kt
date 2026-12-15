@@ -73,6 +73,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -90,6 +91,9 @@ import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import com.wa.beastclient.R
 import com.wa.beastclient.data.db.StatusEntity
+import com.wa.beastclient.domain.appearance.HomeAppearanceManager
+import com.wa.beastclient.ui.motion.GESTURE_FLING_VELOCITY_DP_PER_SEC
+import com.wa.beastclient.ui.motion.settleGesture
 import com.wa.beastclient.ui.screens.ContactAvatar
 import com.wa.beastclient.ui.theme.LocalWuppShowSeconds
 import com.wa.beastclient.ui.theme.LocalWuppUse24Hour
@@ -245,8 +249,14 @@ fun FullScreenStatusViewer(
         pageCount = { nonEmptyGroups.size }
     )
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val appearance by HomeAppearanceManager.config.collectAsStateWithLifecycle()
+    val reducedMotion = remember(appearance.reducedMotion, context) {
+        HomeAppearanceManager.isReducedMotionEffective(context, appearance)
+    }
     val density = LocalDensity.current
     val dismissThresholdPx = remember(density) { with(density) { 120.dp.toPx() } }
+    val flingVelocityPx = remember(density) { with(density) { GESTURE_FLING_VELOCITY_DP_PER_SEC.dp.toPx() } }
     val verticalDragOffset = remember { Animatable(0f) }
 
     val storyIndices = remember(clampedInitialGroup, initialStoryIndex) {
@@ -272,14 +282,18 @@ fun FullScreenStatusViewer(
             modifier = Modifier
                 .fillMaxSize()
                 .background(Color.Black.copy(alpha = backdropAlpha))
-                .pointerInput(dismissThresholdPx) {
+                .pointerInput(dismissThresholdPx, flingVelocityPx, reducedMotion) {
                     val touchSlop = viewConfiguration.touchSlop
+                    val velocityTracker = VelocityTracker()
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
                         val pointerId = down.id
+                        velocityTracker.resetTracking()
+                        velocityTracker.addPosition(down.uptimeMillis, down.position)
                         var totalDx = 0f
                         var totalDy = 0f
                         var isDismissDrag = false
+                        var dragY = 0f
                         while (true) {
                             val event = awaitPointerEvent(PointerEventPass.Initial)
                             val change = event.changes.firstOrNull { it.id == pointerId } ?: break
@@ -289,12 +303,15 @@ fun FullScreenStatusViewer(
                                 }
                                 break
                             }
+                            velocityTracker.addPosition(change.uptimeMillis, change.position)
                             val delta = change.positionChange()
                             totalDx += delta.x
                             totalDy += delta.y
                             if (!isDismissDrag) {
                                 if (totalDy > touchSlop && totalDy > abs(totalDx) * 1.25f) {
                                     isDismissDrag = true
+                                    dragY = verticalDragOffset.value
+                                    scope.launch { verticalDragOffset.stop() }
                                 } else if (abs(totalDx) > touchSlop && abs(totalDx) > abs(totalDy)) {
                                     // Horizontal swipe owns the gesture (pager/tap zones)
                                     break
@@ -302,24 +319,30 @@ fun FullScreenStatusViewer(
                             }
                             if (isDismissDrag) {
                                 change.consume()
-                                val nextY = (verticalDragOffset.value + delta.y).coerceAtLeast(0f)
-                                scope.launch { verticalDragOffset.snapTo(nextY) }
+                                dragY = (dragY + delta.y).coerceAtLeast(0f)
+                                val targetY = dragY
+                                scope.launch { verticalDragOffset.snapTo(targetY) }
                             }
                         }
                         if (isDismissDrag) {
-                            if (verticalDragOffset.value >= dismissThresholdPx) {
+                            val velocityY = velocityTracker.calculateVelocity().y
+                            val shouldDismiss = dragY >= dismissThresholdPx ||
+                                (dragY > 0f && velocityY >= flingVelocityPx)
+                            if (shouldDismiss) {
                                 scope.launch {
-                                    verticalDragOffset.animateTo(
+                                    verticalDragOffset.settleGesture(
                                         targetValue = size.height.toFloat().coerceAtLeast(dismissThresholdPx * 2f),
-                                        animationSpec = spring(stiffness = Spring.StiffnessMedium)
+                                        velocityPxPerSec = velocityY,
+                                        reducedMotion = reducedMotion
                                     )
                                     onDismiss()
                                 }
                             } else {
                                 scope.launch {
-                                    verticalDragOffset.animateTo(
+                                    verticalDragOffset.settleGesture(
                                         targetValue = 0f,
-                                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow)
+                                        velocityPxPerSec = velocityY,
+                                        reducedMotion = reducedMotion
                                     )
                                 }
                             }
@@ -506,23 +529,57 @@ private fun StatusGroupPage(
         if (advanceWhenDone) onAdvanceNext()
     }
 
+    val statusScope = rememberCoroutineScope()
+    val statusDensity = LocalDensity.current
+    val statusSwipeThresholdPx = remember(statusDensity) { with(statusDensity) { 72.dp.toPx() } }
+    val statusFlingVelocityPx = remember(statusDensity) {
+        with(statusDensity) { GESTURE_FLING_VELOCITY_DP_PER_SEC.dp.toPx() }
+    }
+    val statusAppearance by HomeAppearanceManager.config.collectAsStateWithLifecycle()
+    val statusReducedMotion = remember(statusAppearance.reducedMotion, context) {
+        HomeAppearanceManager.isReducedMotionEffective(context, statusAppearance)
+    }
+    val singleGroupDragX = remember(current.id) { Animatable(0f) }
+
     val singleGroupSwipeModifier = if (allowSingleGroupHorizontalSwipe) {
-        Modifier.pointerInput(current.id, storyIndex, statuses.size) {
-            var dragSum = 0f
-            detectHorizontalDragGestures(
-                onDragStart = { dragSum = 0f },
-                onHorizontalDrag = { _, dragAmount -> dragSum += dragAmount },
-                onDragEnd = {
-                    if (dragSum < -72f) {
-                        onAdvanceNext()
-                    } else if (dragSum > 72f) {
-                        onStepPrevious { progress = 0f }
+        Modifier
+            .graphicsLayer { translationX = singleGroupDragX.value }
+            .pointerInput(current.id, storyIndex, statuses.size, statusReducedMotion) {
+                val velocityTracker = VelocityTracker()
+                var dragX = 0f
+                detectHorizontalDragGestures(
+                    onDragStart = {
+                        dragX = singleGroupDragX.value
+                        velocityTracker.resetTracking()
+                        statusScope.launch { singleGroupDragX.stop() }
+                    },
+                    onHorizontalDrag = { change, dragAmount ->
+                        velocityTracker.addPosition(change.uptimeMillis, change.position)
+                        dragX += dragAmount
+                        val target = dragX
+                        statusScope.launch { singleGroupDragX.snapTo(target) }
+                    },
+                    onDragEnd = {
+                        val velocityX = velocityTracker.calculateVelocity().x
+                        if (dragX < -statusSwipeThresholdPx || (dragX < 0f && velocityX <= -statusFlingVelocityPx)) {
+                            statusScope.launch { singleGroupDragX.snapTo(0f) }
+                            onAdvanceNext()
+                        } else if (dragX > statusSwipeThresholdPx || (dragX > 0f && velocityX >= statusFlingVelocityPx)) {
+                            statusScope.launch { singleGroupDragX.snapTo(0f) }
+                            onStepPrevious { progress = 0f }
+                        } else {
+                            statusScope.launch {
+                                singleGroupDragX.settleGesture(0f, velocityX, statusReducedMotion)
+                            }
+                        }
+                    },
+                    onDragCancel = {
+                        statusScope.launch {
+                            singleGroupDragX.settleGesture(0f, 0f, statusReducedMotion)
+                        }
                     }
-                    dragSum = 0f
-                },
-                onDragCancel = { dragSum = 0f }
-            )
-        }
+                )
+            }
     } else {
         Modifier
     }

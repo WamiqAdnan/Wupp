@@ -49,6 +49,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -58,6 +59,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.platform.LocalContext
+import com.wa.beastclient.domain.appearance.HomeAppearanceManager
+import com.wa.beastclient.ui.motion.projectGesturePosition
+import com.wa.beastclient.ui.motion.settleGesture
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -1176,9 +1182,15 @@ fun WuppGlassNavBar(
     val scope = rememberCoroutineScope()
     val isLtr = LocalLayoutDirection.current == LayoutDirection.Ltr
     val density = LocalDensity.current
+    val navContext = LocalContext.current
+    val navAppearance by HomeAppearanceManager.config.collectAsState()
+    val navReducedMotion = remember(navAppearance.reducedMotion, navContext) {
+        HomeAppearanceManager.isReducedMotionEffective(navContext, navAppearance)
+    }
 
     var isScrubbing by remember { mutableStateOf(false) }
     var scrubFraction by remember { mutableFloatStateOf(activePosition.toFloat()) }
+    var pendingScrubVelocity by remember { mutableStateOf<Float?>(null) }
     val leftEdge = remember { Animatable(activePosition.toFloat()) }
     val rightEdge = remember { Animatable((activePosition + 1).toFloat()) }
 
@@ -1205,12 +1217,20 @@ fun WuppGlassNavBar(
         // from a finger that's holding still. The swipe follower settles it when the swipe ends.
         if (!isScrubbing && livePagerPosition?.invoke() != null) {
             scrubFraction = activePosition.toFloat()
+            pendingScrubVelocity = null
             return@LaunchedEffect
         }
         if (!isScrubbing) {
             scrubFraction = activePosition.toFloat()
             val targetLeft = activePosition.toFloat()
             val targetRight = (activePosition + 1).toFloat()
+            val releaseVelocity = pendingScrubVelocity
+            pendingScrubVelocity = null
+            if (releaseVelocity != null) {
+                launch { leftEdge.settleGesture(targetLeft, releaseVelocity, navReducedMotion) }
+                launch { rightEdge.settleGesture(targetRight, releaseVelocity, navReducedMotion) }
+                return@LaunchedEffect
+            }
             val currentLeft = leftEdge.value
 
             if (reducedMotion) {
@@ -1268,7 +1288,7 @@ fun WuppGlassNavBar(
         val latestNavIds by rememberUpdatedState(tabs.map { it.index })
         val latestPagerOrder by rememberUpdatedState(pagerTabOrder)
         val latestActivePosition by rememberUpdatedState(activePosition)
-        LaunchedEffect(livePagerPosition) {
+        LaunchedEffect(livePagerPosition, navReducedMotion) {
             var following = false
             snapshotFlow { livePagerPosition() }.collect { pagerPos ->
                 if (isScrubbing) return@collect
@@ -1277,8 +1297,8 @@ fun WuppGlassNavBar(
                     if (following) {
                         following = false
                         val target = latestActivePosition.toFloat()
-                        launch { leftEdge.animateTo(target, WuppMotion.springGesture()) }
-                        launch { rightEdge.animateTo(target + 1f, WuppMotion.springGesture()) }
+                        launch { leftEdge.settleGesture(target, 0f, navReducedMotion) }
+                        launch { rightEdge.settleGesture(target + 1f, 0f, navReducedMotion) }
                     }
                     return@collect
                 }
@@ -1382,12 +1402,20 @@ fun WuppGlassNavBar(
                     }
                 )
                 .pointerInput(tabs.size, isLtr) {
+                    val velocityTracker = VelocityTracker()
                     detectHorizontalDragGestures(
                         onDragStart = {
                             isScrubbing = true
+                            pendingScrubVelocity = null
+                            velocityTracker.resetTracking()
                             scrubFraction = leftEdge.value
+                            scope.launch {
+                                leftEdge.stop()
+                                rightEdge.stop()
+                            }
                         },
-                        onHorizontalDrag = { _, dragAmount ->
+                        onHorizontalDrag = { change, dragAmount ->
+                            velocityTracker.addPosition(change.uptimeMillis, change.position)
                             val stepWidth = (size.width.toFloat() - 8.dp.toPx()) / tabs.size.toFloat()
                             if (stepWidth > 0f) {
                                 val signedDelta = if (isLtr) dragAmount else -dragAmount
@@ -1400,11 +1428,18 @@ fun WuppGlassNavBar(
                             }
                         },
                         onDragEnd = {
-                            val snapped = scrubFraction.roundToInt().coerceIn(0, tabs.lastIndex)
+                            val stepWidth = ((size.width.toFloat() - 8.dp.toPx()) / tabs.size.toFloat())
+                                .coerceAtLeast(1f)
+                            val signedVelPx = velocityTracker.calculateVelocity().x * (if (isLtr) 1f else -1f)
+                            val tabVelocity = signedVelPx / stepWidth
+                            val projected = projectGesturePosition(scrubFraction, tabVelocity)
+                            val snapped = projected.roundToInt().coerceIn(0, tabs.lastIndex)
+                            pendingScrubVelocity = tabVelocity
                             isScrubbing = false
                             tabs.getOrNull(snapped)?.let { onSelectTab(it.index) }
                         },
                         onDragCancel = {
+                            pendingScrubVelocity = 0f
                             isScrubbing = false
                         }
                     )

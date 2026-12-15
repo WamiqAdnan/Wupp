@@ -22,4 +22,20 @@ class CallSlideTest {
         assertEquals(CallSlideResult.DECLINE, resolveCallSlide(-CALL_SLIDE_TRIGGER))
         assertEquals(CallSlideResult.DECLINE, resolveCallSlide(-1f))
     }
+
+    @Test
+    fun fastFlickCommitsAnswerOrDecline() {
+        assertEquals(
+            CallSlideResult.ANSWER,
+            resolveCallSlide(offsetFraction = 0.30f, forwardVelocityPx = 900f, flingVelocityPx = 800f)
+        )
+        assertEquals(
+            CallSlideResult.DECLINE,
+            resolveCallSlide(offsetFraction = -0.30f, forwardVelocityPx = -900f, flingVelocityPx = 800f)
+        )
+        assertEquals(
+            CallSlideResult.NONE,
+            resolveCallSlide(offsetFraction = 0.10f, forwardVelocityPx = 1200f, flingVelocityPx = 800f)
+        )
+    }
 }

@@ -575,7 +575,6 @@ fun VoiceNoteBubble(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .animateContentSize()
                             .clickable(enabled = hasOverflow || expanded) { expanded = !expanded }
                             .padding(horizontal = 4.dp, vertical = 2.dp),
                         verticalAlignment = Alignment.Bottom

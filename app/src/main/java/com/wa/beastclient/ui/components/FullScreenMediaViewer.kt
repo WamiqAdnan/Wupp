@@ -197,6 +197,21 @@ fun FullScreenMediaViewer(
     val openProgress = remember(msg.id) { androidx.compose.animation.core.Animatable(if (zoomFromBubble) 0f else 1f) }
     LaunchedEffect(msg.id) {
         if (openProgress.value < 1f) {
+            val initialPath = msg.localMediaPath?.takeIf { it.isNotBlank() }
+            val initialIsVideo = msg.mimeType.startsWith("video/", ignoreCase = true) ||
+                msg.msgType.equals("VIDEO", ignoreCase = true)
+            if (initialPath != null) {
+                WuppMotion.awaitDestinationReady(
+                    isAlreadyReady = {
+                        com.wa.beastclient.ui.screens.cachedMediaPreviewBitmap(initialPath, initialIsVideo) != null
+                    },
+                    prepare = {
+                        withContext(Dispatchers.IO) {
+                            com.wa.beastclient.ui.screens.prewarmMediaPreviewBitmap(initialPath, initialIsVideo)
+                        }
+                    }
+                )
+            }
             openProgress.animateTo(1f, androidx.compose.animation.core.tween(MEDIA_ZOOM_OPEN_MS, easing = WuppMotion.ScreenEasing))
         }
     }
@@ -306,6 +321,32 @@ fun FullScreenMediaViewer(
                 window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
             }
             Unit
+        }
+        androidx.activity.compose.PredictiveBackHandler(enabled = !closing) { progress ->
+            val startProgress = openProgress.value
+            try {
+                progress.collect { event ->
+                    openProgress.snapTo(
+                        com.wa.beastclient.ui.motion.interruptibleBackProgress(startProgress, event.progress)
+                    )
+                }
+                closing = true
+                if (zoomFromBubble && currentId == msg.id && originBounds != null) {
+                    openProgress.animateTo(
+                        0f,
+                        androidx.compose.animation.core.tween(MEDIA_ZOOM_CLOSE_MS, easing = WuppMotion.ScreenEasing)
+                    )
+                }
+                onDismiss()
+            } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+                zoomScope.launch {
+                    openProgress.animateTo(
+                        1f,
+                        WuppMotion.orNone(WuppMotion.springGesture(), zoomReducedMotion)
+                    )
+                }
+                throw e
+            }
         }
         Box(
             modifier = Modifier

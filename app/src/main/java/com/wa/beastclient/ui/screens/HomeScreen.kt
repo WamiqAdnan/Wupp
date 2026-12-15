@@ -4503,8 +4503,19 @@ private fun ChatsTabContent(
             }
         } else {
             items(chats, key = { it.jid }) { chat ->
-                // A chat that gets a new message glides to the top instead of jumping there.
-                Column(modifier = Modifier.then(if (reducedMotion) Modifier else Modifier.animateItem(placementSpec = homeRowPlacementSpec()))) {
+                // A chat that gets a new message glides to the top (placement only, no fade-in, Part C2.7).
+                Column(
+                    modifier = Modifier.then(
+                        if (reducedMotion) Modifier
+                        else Modifier.animateItem(
+                            fadeInSpec = null,
+                            placementSpec = com.wa.beastclient.ui.motion.WuppMotion.springLayout(
+                                androidx.compose.ui.unit.IntOffset.VisibilityThreshold
+                            ),
+                            fadeOutSpec = null
+                        )
+                    )
+                ) {
                     ChatListRow(
                         chat = chat,
                         selected = chat.jid == singleSelectedChatJid || chat.jid in selectedChatJids,
@@ -4894,7 +4905,18 @@ private fun ArchivedChatsContent(
                 contentPadding = PaddingValues(bottom = bottomPadding)
             ) {
                 items(chats, key = { "archived_${it.jid}" }) { chat ->
-                    Column(modifier = Modifier.then(if (reducedMotion) Modifier else Modifier.animateItem(placementSpec = homeRowPlacementSpec()))) {
+                    Column(
+                        modifier = Modifier.then(
+                            if (reducedMotion) Modifier
+                            else Modifier.animateItem(
+                                fadeInSpec = null,
+                                placementSpec = com.wa.beastclient.ui.motion.WuppMotion.springLayout(
+                                    androidx.compose.ui.unit.IntOffset.VisibilityThreshold
+                                ),
+                                fadeOutSpec = null
+                            )
+                        )
+                    ) {
                         ChatListRow(
                             chat = chat,
                             selected = chat.jid == singleSelectedChatJid || chat.jid in selectedChatJids,
@@ -4923,10 +4945,6 @@ private fun ArchivedChatsContent(
 }
 
 private const val LAST_SEEN_PILL_MAX_AGE_MS = 24L * 60 * 60 * 1000
-
-/** Rows move to their new spot with a soft, no-bounce glide. */
-private fun homeRowPlacementSpec() =
-    WuppMotion.springLayout(androidx.compose.ui.unit.IntOffset.VisibilityThreshold)
 
 @Composable
 internal fun ChatListRow(
@@ -5324,7 +5342,6 @@ internal fun ChatListRow(
                                             scaleX = badgeScale.value
                                             scaleY = badgeScale.value
                                         }
-                                        .animateContentSize()
                                         .defaultMinSize(minWidth = 21.dp, minHeight = 21.dp)
                                         .clip(CircleShape)
                                         .background(homeAccent)
@@ -5365,7 +5382,6 @@ internal fun ChatListRow(
                                             scaleX = badgeScale.value
                                             scaleY = badgeScale.value
                                         }
-                                        .animateContentSize()
                                         .clip(RoundedCornerShape(WuppRadius.Medium))
                                         .background(homeAccent.copy(alpha = 0.18f))
                                         .padding(horizontal = 7.dp, vertical = 2.dp),

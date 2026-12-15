@@ -98,6 +98,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -111,14 +112,20 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import com.wa.beastclient.domain.appearance.HomeAppearanceManager
+import com.wa.beastclient.ui.motion.projectGesturePosition
+import com.wa.beastclient.ui.motion.settleGesture
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
@@ -587,6 +594,12 @@ private fun CallScreenContent(
             val latestPipHeightPx by rememberUpdatedState(pipHeightPx)
             val latestMarginSidePx by rememberUpdatedState(marginSidePx)
 
+            val pipContext = LocalContext.current
+            val pipAppearance by HomeAppearanceManager.config.collectAsState()
+            val pipReducedMotion = remember(pipAppearance.reducedMotion, pipContext) {
+                HomeAppearanceManager.isReducedMotionEffective(pipContext, pipAppearance)
+            }
+
             LaunchedEffect(rootSizePx, pipCorner, marginTopPx, marginBottomPx) {
                 if (rootSizePx.width <= 0 || rootSizePx.height <= 0 || isDraggingPip) return@LaunchedEffect
                 val (targetX, targetY) = resolvePipCornerOffsetPx(
@@ -605,19 +618,20 @@ private fun CallScreenContent(
                     pipOffsetY.snapTo(targetY)
                     hasInitializedPipPos = true
                 } else {
-                    val snapSpec = WuppMotion.springGesture<Float>()
-                    launch { pipOffsetX.animateTo(targetX, snapSpec) }
-                    launch { pipOffsetY.animateTo(targetY, snapSpec) }
+                    launch { pipOffsetX.settleGesture(targetX, 0f, pipReducedMotion) }
+                    launch { pipOffsetY.settleGesture(targetY, 0f, pipReducedMotion) }
                 }
             }
 
-            val snapPipToNearestCorner = {
+            val snapPipToNearestCorner: (Float, Float) -> Unit = { velocityX, velocityY ->
                 isDraggingPip = false
                 val container = latestRootSize
                 if (container.width > 0 && container.height > 0) {
+                    val projectedX = projectGesturePosition(pipOffsetX.value, velocityX)
+                    val projectedY = projectGesturePosition(pipOffsetY.value, velocityY)
                     val nextCorner = resolveNearestPipCorner(
-                        currentX = pipOffsetX.value,
-                        currentY = pipOffsetY.value,
+                        currentX = projectedX,
+                        currentY = projectedY,
                         containerWidthPx = container.width.toFloat(),
                         containerHeightPx = container.height.toFloat(),
                         cardWidthPx = latestPipWidthPx,
@@ -640,9 +654,8 @@ private fun CallScreenContent(
                         marginBottomPx = latestMarginBottomPx
                     )
                     pipScope.launch {
-                        val snapSpec = WuppMotion.springGesture<Float>()
-                        launch { pipOffsetX.animateTo(targetX, snapSpec) }
-                        launch { pipOffsetY.animateTo(targetY, snapSpec) }
+                        launch { pipOffsetX.settleGesture(targetX, velocityX, pipReducedMotion) }
+                        launch { pipOffsetY.settleGesture(targetY, velocityY, pipReducedMotion) }
                     }
                 }
             }
@@ -650,7 +663,10 @@ private fun CallScreenContent(
             val pipPositionModifier = if (hasInitializedPipPos && rootSizePx.width > 0 && rootSizePx.height > 0) {
                 Modifier
                     .align(Alignment.TopStart)
-                    .offset { IntOffset(pipOffsetX.value.roundToInt(), pipOffsetY.value.roundToInt()) }
+                    .graphicsLayer {
+                        translationX = pipOffsetX.value
+                        translationY = pipOffsetY.value
+                    }
             } else {
                 Modifier
                     .align(Alignment.TopEnd)
@@ -668,24 +684,36 @@ private fun CallScreenContent(
                     color = Color.White.copy(alpha = if (isDraggingPip) 0.52f else 0.28f),
                     shape = RoundedCornerShape(WuppRadius.XLarge)
                 )
-                .pointerInput(state.callId) {
+                .pointerInput(state.callId, pipReducedMotion) {
+                    val velocityTracker = VelocityTracker()
+                    var dragX = 0f
+                    var dragY = 0f
                     detectDragGestures(
                         onDragStart = {
                             isDraggingPip = true
+                            dragX = pipOffsetX.value
+                            dragY = pipOffsetY.value
+                            velocityTracker.resetTracking()
+                            pipScope.launch {
+                                pipOffsetX.stop()
+                                pipOffsetY.stop()
+                            }
                         },
                         onDragEnd = {
-                            snapPipToNearestCorner()
+                            val velocity = velocityTracker.calculateVelocity()
+                            snapPipToNearestCorner(velocity.x, velocity.y)
                         },
                         onDragCancel = {
-                            snapPipToNearestCorner()
+                            snapPipToNearestCorner(0f, 0f)
                         },
                         onDrag = { change, dragAmount ->
                             change.consume()
+                            velocityTracker.addPosition(change.uptimeMillis, change.position)
                             val container = latestRootSize
                             if (container.width > 0 && container.height > 0) {
                                 val (clampedX, clampedY) = clampPipOffsetPx(
-                                    x = pipOffsetX.value + dragAmount.x,
-                                    y = pipOffsetY.value + dragAmount.y,
+                                    x = dragX + dragAmount.x,
+                                    y = dragY + dragAmount.y,
                                     containerWidthPx = container.width.toFloat(),
                                     containerHeightPx = container.height.toFloat(),
                                     cardWidthPx = latestPipWidthPx,
@@ -695,6 +723,8 @@ private fun CallScreenContent(
                                     marginTopPx = latestMarginTopPx,
                                     marginBottomPx = latestMarginBottomPx
                                 )
+                                dragX = clampedX
+                                dragY = clampedY
                                 pipScope.launch {
                                     pipOffsetX.snapTo(clampedX)
                                     pipOffsetY.snapTo(clampedY)

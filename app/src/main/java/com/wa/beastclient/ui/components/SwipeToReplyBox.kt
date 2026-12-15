@@ -5,12 +5,9 @@ import com.wa.beastclient.R
 import com.wa.beastclient.core.i18n.appString
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -18,6 +15,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Reply
 import com.wa.beastclient.ui.icons.Icon
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -25,26 +23,31 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import com.wa.beastclient.domain.appearance.HomeAppearanceManager
+import com.wa.beastclient.ui.motion.GESTURE_FLING_VELOCITY_DP_PER_SEC
+import com.wa.beastclient.ui.motion.applyRubberBandDrag
+import com.wa.beastclient.ui.motion.settleGesture
 import com.wa.beastclient.ui.theme.LocalWaColors
 import kotlinx.coroutines.launch
-import kotlin.math.roundToInt
 
 /**
- * Swipe a message toward the middle of the screen to reply: the row follows the finger with
- * some resistance, a light tick plays when it's far enough, and it glides back without bouncing.
- *
- * Mirrored for right-to-left languages. The drag only updates drawing, not the message itself,
- * so dragging stays smooth on slow phones.
+ * Swipe a message toward the middle of the screen to reply (Part C2.1 / T7):
+ * - Follows the finger 1:1 up to the reply threshold, then adds gentle resistance.
+ * - Plays a haptic tick at the threshold (or on a fast forward flick).
+ * - Settles back with [com.wa.beastclient.ui.motion.WuppMotion.springGesture] carrying the
+ *   finger's release velocity, and can be re-grabbed mid-spring.
+ * - Mirrored for right-to-left languages and uses GPU-only `graphicsLayer` translation.
  */
 @Composable
 fun SwipeToReplyBox(
@@ -54,10 +57,16 @@ fun SwipeToReplyBox(
 ) {
     val colors = LocalWaColors.current
     val haptic = LocalHapticFeedback.current
+    val context = LocalContext.current
+    val appearance by HomeAppearanceManager.config.collectAsState()
+    val reducedMotion = remember(appearance.reducedMotion, context) {
+        HomeAppearanceManager.isReducedMotionEffective(context, appearance)
+    }
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val thresholdPx = with(density) { SWIPE_REPLY_THRESHOLD_DP.dp.toPx() }
     val maxDragPx = with(density) { SWIPE_REPLY_MAX_DP.dp.toPx() }
+    val flingVelocityPx = with(density) { GESTURE_FLING_VELOCITY_DP_PER_SEC.dp.toPx() }
     // Finger moving right is "forward" in left-to-right languages, left in Arabic.
     val forward = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1f else 1f
 
@@ -66,25 +75,46 @@ fun SwipeToReplyBox(
 
     Box(
         modifier = modifier
-            .pointerInput(forward) {
+            .pointerInput(forward, thresholdPx, maxDragPx, reducedMotion) {
+                val velocityTracker = VelocityTracker()
+                var dragOffset = 0f
                 detectHorizontalDragGestures(
-                    onDragStart = { triggered = false },
+                    onDragStart = {
+                        dragOffset = offsetX.value
+                        triggered = dragOffset >= thresholdPx
+                        velocityTracker.resetTracking()
+                        scope.launch { offsetX.stop() }
+                    },
                     onDragEnd = {
-                        if (triggered) onReply()
+                        val forwardVelocity = velocityTracker.calculateVelocity().x * forward
+                        val commit = triggered || shouldCommitSwipeReply(
+                            offsetPx = dragOffset,
+                            thresholdPx = thresholdPx,
+                            forwardVelocityPx = forwardVelocity,
+                            flingVelocityPx = flingVelocityPx
+                        )
+                        if (commit) {
+                            if (!triggered) {
+                                haptic.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
+                            }
+                            onReply()
+                        }
                         triggered = false
-                        scope.launch { offsetX.animateTo(0f, SwipeReplySnapBack) }
+                        scope.launch { offsetX.settleGesture(0f, forwardVelocity, reducedMotion) }
                     },
                     onDragCancel = {
                         triggered = false
-                        scope.launch { offsetX.animateTo(0f, SwipeReplySnapBack) }
+                        scope.launch { offsetX.settleGesture(0f, 0f, reducedMotion) }
                     }
                 ) { change, dragAmount ->
+                    velocityTracker.addPosition(change.uptimeMillis, change.position)
                     val forwardDrag = dragAmount * forward
-                    if (offsetX.value > 0f || forwardDrag > 0f) {
+                    if (dragOffset > 0f || forwardDrag > 0f) {
                         change.consume()
-                        val next = swipeReplyNextOffset(offsetX.value, forwardDrag, maxDragPx)
-                        scope.launch { offsetX.snapTo(next) }
-                        if (!triggered && next >= thresholdPx) {
+                        dragOffset = swipeReplyNextOffset(dragOffset, forwardDrag, thresholdPx, maxDragPx)
+                        val target = dragOffset
+                        scope.launch { offsetX.snapTo(target) }
+                        if (!triggered && target >= thresholdPx) {
                             triggered = true
                             haptic.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
                         }
@@ -116,24 +146,40 @@ fun SwipeToReplyBox(
             )
         }
 
-        Box(modifier = Modifier.offset { IntOffset(offsetX.value.roundToInt(), 0) }) {
+        Box(modifier = Modifier.graphicsLayer { translationX = offsetX.value * forward }) {
             content()
         }
     }
 }
 
-internal const val SWIPE_REPLY_THRESHOLD_DP = 56
-internal const val SWIPE_REPLY_MAX_DP = 78
+internal const val SWIPE_REPLY_THRESHOLD_DP = 64
+internal const val SWIPE_REPLY_MAX_DP = 88
 
-/** The row moves a bit slower than the finger. */
-internal const val SWIPE_REPLY_RESISTANCE = 0.55f
+/** Resistance applied only past the reply threshold so the bubble follows 1:1 up to threshold. */
+internal const val SWIPE_REPLY_OVERSHOOT_RESISTANCE = 0.35f
 
-/** Glide back with no bounce. */
-private val SwipeReplySnapBack = spring<Float>(
-    dampingRatio = Spring.DampingRatioNoBouncy,
-    stiffness = Spring.StiffnessMedium
-)
+/** Minimum fraction of threshold needed for a fast forward flick to still commit a reply. */
+internal const val SWIPE_REPLY_FLING_MIN_FRACTION = 0.45f
 
 /** Next row offset (always >= 0, in the "forward" direction) after the finger moved [forwardDragPx]. */
-internal fun swipeReplyNextOffset(currentPx: Float, forwardDragPx: Float, maxPx: Float): Float =
-    (currentPx + forwardDragPx * SWIPE_REPLY_RESISTANCE).coerceIn(0f, maxPx)
+internal fun swipeReplyNextOffset(
+    currentPx: Float,
+    forwardDragPx: Float,
+    thresholdPx: Float,
+    maxPx: Float
+): Float = applyRubberBandDrag(
+    currentPx = currentPx,
+    deltaPx = forwardDragPx,
+    thresholdPx = thresholdPx,
+    maxPx = maxPx,
+    pastThresholdResistance = SWIPE_REPLY_OVERSHOOT_RESISTANCE
+)
+
+/** True when the release position or forward flick velocity should trigger a reply. */
+internal fun shouldCommitSwipeReply(
+    offsetPx: Float,
+    thresholdPx: Float,
+    forwardVelocityPx: Float,
+    flingVelocityPx: Float
+): Boolean = offsetPx >= thresholdPx ||
+    (offsetPx >= thresholdPx * SWIPE_REPLY_FLING_MIN_FRACTION && forwardVelocityPx >= flingVelocityPx)

@@ -154,4 +154,34 @@ class WuppMotionTest {
         assertEquals(1f, WuppMotion.tabIndicatorScaleX(1f, reducedMotion = false), 0.0001f)
         assertEquals(1f, WuppMotion.tabIndicatorScaleX(0f, reducedMotion = true), 0.0001f)
     }
+
+    @Test
+    fun destinationReadyGateWaitsWhenFastAndCapsWhenSlow() = kotlinx.coroutines.runBlocking {
+        var preparedCount = 0
+        val alreadyReady = WuppMotion.awaitDestinationReady(
+            isAlreadyReady = { true },
+            prepare = { preparedCount++ }
+        )
+        assertTrue(alreadyReady)
+        assertEquals(0, preparedCount)
+
+        var loaded = false
+        val fastReady = WuppMotion.awaitDestinationReady(
+            isAlreadyReady = { loaded },
+            prepare = {
+                kotlinx.coroutines.delay(5)
+                loaded = true
+            },
+            maxWaitMs = 120L
+        )
+        assertTrue(fastReady)
+        assertTrue(loaded)
+
+        val slowTimedOut = WuppMotion.awaitDestinationReady(
+            isAlreadyReady = { false },
+            prepare = { kotlinx.coroutines.delay(500) },
+            maxWaitMs = 20L
+        )
+        assertTrue(!slowTimedOut)
+    }
 }

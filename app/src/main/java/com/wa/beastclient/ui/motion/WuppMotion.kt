@@ -2,6 +2,8 @@ package com.wa.beastclient.ui.motion
 
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.FiniteAnimationSpec
@@ -10,12 +12,18 @@ import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -168,6 +176,114 @@ object WuppMotion {
         if (reducedMotion) 1f
         else TAB_INDICATOR_COLLAPSED_SCALE + (1f - TAB_INDICATOR_COLLAPSED_SCALE) * progress.coerceIn(0f, 1f)
 
+    /**
+     * Max time to wait for a destination (decoded photo preview, local receipts) before starting
+     * its enter animation (Part C2, rule 5). Keeps the first frame ready without ever freezing UI.
+     */
+    const val DESTINATION_READY_TIMEOUT_MS = 120L
+
+    /**
+     * Waits up to [maxWaitMs] for a destination to become ready before starting an enter
+     * animation, so the animation never hides loading. Returns `true` if ready before timeout.
+     */
+    suspend fun awaitDestinationReady(
+        isAlreadyReady: () -> Boolean,
+        prepare: suspend () -> Unit,
+        maxWaitMs: Long = DESTINATION_READY_TIMEOUT_MS
+    ): Boolean {
+        if (isAlreadyReady()) return true
+        return kotlinx.coroutines.withTimeoutOrNull(maxWaitMs) {
+            prepare()
+            true
+        } ?: isAlreadyReady()
+    }
+
+    // ---- Directional enter / exit (Part C2, rules 3, 4, 6) ----
+
+    /**
+     * Something new rising from the composer or bottom edge (reply bar, link preview, mention
+     * picker, attach tray). Expands from the bottom so it grows out of where it belongs.
+     */
+    fun riseFromBottomEnter(
+        durationMs: Int = MEDIUM_MS,
+        reducedMotion: Boolean = false
+    ): EnterTransition = if (reducedMotion) {
+        fadeIn(tween(REDUCED_FADE_MS))
+    } else {
+        fadeIn(enter(durationMs)) + expandVertically(
+            animationSpec = enter(durationMs),
+            expandFrom = Alignment.Bottom
+        )
+    }
+
+    /** Leaves back down into the composer or bottom edge, faster than it entered. */
+    fun sinkToBottomExit(
+        enterMs: Int = MEDIUM_MS,
+        reducedMotion: Boolean = false
+    ): ExitTransition = if (reducedMotion) {
+        fadeOut(tween(exitMs(REDUCED_FADE_MS)))
+    } else {
+        fadeOut(exit(enterMs)) + shrinkVertically(
+            animationSpec = exit(enterMs),
+            shrinkTowards = Alignment.Bottom
+        )
+    }
+
+    /** A banner sliding down from the top edge (forward progress, top toast/banner). */
+    fun dropFromTopEnter(
+        durationMs: Int = MEDIUM_MS,
+        reducedMotion: Boolean = false
+    ): EnterTransition = if (reducedMotion) {
+        fadeIn(tween(REDUCED_FADE_MS))
+    } else {
+        fadeIn(enter(durationMs)) + slideInVertically(enter(durationMs)) { -it / 2 }
+    }
+
+    /** A top banner sliding back up toward the top edge, faster than it entered. */
+    fun liftToTopExit(
+        enterMs: Int = MEDIUM_MS,
+        reducedMotion: Boolean = false
+    ): ExitTransition = if (reducedMotion) {
+        fadeOut(tween(exitMs(REDUCED_FADE_MS)))
+    } else {
+        fadeOut(exit(enterMs)) + slideOutVertically(exit(enterMs)) { -it / 2 }
+    }
+
+    /**
+     * A popover growing out of its anchor (e.g. reaction tray or action menu anchored to a
+     * message bubble). [transformOrigin] points toward the anchor edge.
+     */
+    fun growFromOriginEnter(
+        transformOrigin: TransformOrigin,
+        durationMs: Int = MEDIUM_MS,
+        initialScale: Float = 0.80f,
+        reducedMotion: Boolean = false
+    ): EnterTransition = if (reducedMotion) {
+        fadeIn(tween(REDUCED_FADE_MS))
+    } else {
+        fadeIn(enter(durationMs)) + scaleIn(
+            animationSpec = enter(durationMs),
+            initialScale = initialScale,
+            transformOrigin = transformOrigin
+        )
+    }
+
+    /** A popover shrinking back toward its anchor, faster than it entered. */
+    fun shrinkToOriginExit(
+        transformOrigin: TransformOrigin,
+        enterMs: Int = MEDIUM_MS,
+        targetScale: Float = 0.86f,
+        reducedMotion: Boolean = false
+    ): ExitTransition = if (reducedMotion) {
+        fadeOut(tween(exitMs(REDUCED_FADE_MS)))
+    } else {
+        fadeOut(exit(enterMs)) + scaleOut(
+            animationSpec = exit(enterMs),
+            targetScale = targetScale,
+            transformOrigin = transformOrigin
+        )
+    }
+
     // ---- Screen changes ----
 
     /** The screen underneath moves this fraction of its width. */
@@ -182,7 +298,7 @@ object WuppMotion {
     /** Reduced motion: a short cross-fade instead of sliding. */
     const val REDUCED_FADE_MS = MEDIUM_SHORT_MS
 
-    /** Back-button pop duration: reverse of N1 at screen * exitFactor (Part C3 N2). */
+    /** Back-button pop duration: reverse of N1 at screen * exitFactor (Part C2 rule 3 / C3 N2). */
     val SCREEN_POP_MS: Int = exitMs(SCREEN_MS)
 
     /** Target scale at full predictive-back progress so the exiting screen detaches like a card (Part C3 N3). */
@@ -259,7 +375,7 @@ object WuppMotion {
     /** Opening a screen. */
     fun push(isRtl: Boolean, reducedMotion: Boolean): ContentTransform =
         if (reducedMotion) {
-            fadeIn(tween(REDUCED_FADE_MS)) togetherWith fadeOut(tween(REDUCED_FADE_MS))
+            fadeIn(tween(REDUCED_FADE_MS)) togetherWith fadeOut(tween(exitMs(REDUCED_FADE_MS)))
         } else {
             slideInHorizontally(screenOffsetSpec) { w -> pushEnterOffset(w, isRtl) } togetherWith
                 slideOutHorizontally(screenOffsetSpec) { w -> pushExitOffset(w, isRtl) }

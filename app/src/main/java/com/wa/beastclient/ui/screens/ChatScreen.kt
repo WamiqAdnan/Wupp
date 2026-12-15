@@ -350,9 +350,13 @@ import com.wa.beastclient.ui.components.StickerStudioDialog
 import com.wa.beastclient.ui.components.SwipeToReplyBox
 import com.wa.beastclient.ui.components.VoiceNoteBubble
 import com.wa.beastclient.ui.components.WallpaperPickerDialog
+import androidx.compose.animation.core.VisibilityThreshold
+import androidx.compose.ui.graphics.TransformOrigin
+import com.wa.beastclient.domain.appearance.HomeAppearanceManager
 import com.wa.beastclient.ui.components.TypingDots
 import com.wa.beastclient.ui.components.TailBubbleShape
 import com.wa.beastclient.ui.components.styledBubbleShape
+import com.wa.beastclient.ui.motion.WuppMotion
 import com.wa.beastclient.ui.components.CallMessageCard
 import com.wa.beastclient.ui.components.parseCallLog
 import com.wa.beastclient.ui.components.WuppGlassBottomBar
@@ -389,7 +393,6 @@ import com.wa.beastclient.ui.components.MessageInfoPage
 import com.wa.beastclient.ui.components.SendContactPreviewDialog
 import com.wa.beastclient.ui.components.SharedContactPreview
 import com.wa.beastclient.ui.components.isContactMessage
-import com.wa.beastclient.ui.motion.WuppMotion
 import com.wa.beastclient.ui.theme.LocalWaColors
 import com.wa.beastclient.ui.theme.LocalWuppStickerSizeDp
 import com.wa.beastclient.ui.theme.LocalWaMonoFamily
@@ -451,6 +454,10 @@ fun ChatScreen(
     val showSeconds = LocalWuppShowSeconds.current
     val use24Hour = LocalWuppUse24Hour.current
     val context = LocalContext.current
+    val chatAppearance by HomeAppearanceManager.config.collectAsStateWithLifecycle()
+    val chatReducedMotion = remember(chatAppearance.reducedMotion, context) {
+        HomeAppearanceManager.isReducedMotionEffective(context, chatAppearance)
+    }
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
 
@@ -2799,11 +2806,14 @@ fun ChatScreen(
                         Column(
                             modifier = Modifier
                                 .reportRowHeight(readingKeeper, msg.id, index)
-                                // New messages fade in instead of popping in.
-                                .animateItem(
-                                    fadeInSpec = tween(durationMillis = MESSAGE_FADE_IN_MS),
-                                    placementSpec = null,
-                                    fadeOutSpec = null
+                                // Lists animate placement only: no per-item fade-ins while scrolling (Part C2.7).
+                                .then(
+                                    if (chatReducedMotion) Modifier
+                                    else Modifier.animateItem(
+                                        fadeInSpec = null,
+                                        placementSpec = WuppMotion.springLayout(IntOffset.VisibilityThreshold),
+                                        fadeOutSpec = null
+                                    )
                                 )
                                 .fillMaxWidth()
                                 // Read while drawing, so the highlight fade only redraws the row.
@@ -3390,6 +3400,10 @@ fun ChatScreen(
                             val popupGlassAlpha = resolvePopupGlassAlpha(colors.isDark, liveBlur = hasLiveGlass)
 
                             // 1. Anchored Floating Frosted Emoji Reaction Pill
+                            val reactionOrigin = TransformOrigin(
+                                pivotFractionX = if (isOutgoingTarget) 0.85f else 0.15f,
+                                pivotFractionY = if (pillY < bTop) 1f else 0f
+                            )
                             Column(
                                 horizontalAlignment = if (isOutgoingTarget) Alignment.End else Alignment.Start,
                                 modifier = Modifier
@@ -3400,13 +3414,15 @@ fun ChatScreen(
                                         indication = null
                                     ) {}
                                     .animateEnterExit(
-                                        enter = scaleIn(
-                                            animationSpec = reactionMotion.fastSpatialSpec(),
-                                            initialScale = 0.86f
+                                        enter = WuppMotion.growFromOriginEnter(
+                                            transformOrigin = reactionOrigin,
+                                            durationMs = WuppMotion.MEDIUM_MS,
+                                            reducedMotion = chatReducedMotion
                                         ),
-                                        exit = scaleOut(
-                                            animationSpec = reactionMotion.fastEffectsSpec(),
-                                            targetScale = 0.92f
+                                        exit = WuppMotion.shrinkToOriginExit(
+                                            transformOrigin = reactionOrigin,
+                                            enterMs = WuppMotion.MEDIUM_MS,
+                                            reducedMotion = chatReducedMotion
                                         )
                                     )
                             ) {
@@ -3494,15 +3510,21 @@ fun ChatScreen(
                                     }
                                 }
 
+                                val moreReactionsOrigin = TransformOrigin(
+                                    pivotFractionX = if (isOutgoingTarget) 0.85f else 0.15f,
+                                    pivotFractionY = 0f
+                                )
                                 androidx.compose.animation.AnimatedVisibility(
                                     visible = showMoreReactionEmojis,
-                                    enter = fadeIn(reactionMotion.fastEffectsSpec()) + scaleIn(
-                                        animationSpec = reactionMotion.fastSpatialSpec(),
-                                        initialScale = 0.88f
+                                    enter = WuppMotion.growFromOriginEnter(
+                                        transformOrigin = moreReactionsOrigin,
+                                        durationMs = WuppMotion.MEDIUM_MS,
+                                        reducedMotion = chatReducedMotion
                                     ),
-                                    exit = fadeOut(reactionMotion.fastEffectsSpec()) + scaleOut(
-                                        animationSpec = reactionMotion.fastEffectsSpec(),
-                                        targetScale = 0.92f
+                                    exit = WuppMotion.shrinkToOriginExit(
+                                        transformOrigin = moreReactionsOrigin,
+                                        enterMs = WuppMotion.MEDIUM_MS,
+                                        reducedMotion = chatReducedMotion
                                     )
                                 ) {
                                     // Compact grid, as wide as the reaction bar above it. The last cell opens
@@ -3665,6 +3687,10 @@ fun ChatScreen(
                                 val menuDeleteRed = if (colors.isDark) Color(0xFFD92626) else Color(0xFFD32F2F)
                                 val menuShape = RoundedCornerShape(WuppRadius.Sheet)
 
+                                val menuOrigin = TransformOrigin(
+                                    pivotFractionX = if (isOutgoingTarget) 0.85f else 0.15f,
+                                    pivotFractionY = if (menuY >= bBottom) 0f else 1f
+                                )
                                 Box(
                                     modifier = Modifier
                                         .offset { IntOffset(menuX, menuY) }
@@ -3674,13 +3700,15 @@ fun ChatScreen(
                                             indication = null
                                         ) {}
                                         .animateEnterExit(
-                                            enter = scaleIn(
-                                                animationSpec = reactionMotion.fastSpatialSpec(),
-                                                initialScale = 0.88f
+                                            enter = WuppMotion.growFromOriginEnter(
+                                                transformOrigin = menuOrigin,
+                                                durationMs = WuppMotion.MEDIUM_MS,
+                                                reducedMotion = chatReducedMotion
                                             ),
-                                            exit = scaleOut(
-                                                animationSpec = reactionMotion.fastEffectsSpec(),
-                                                targetScale = 0.92f
+                                            exit = WuppMotion.shrinkToOriginExit(
+                                                transformOrigin = menuOrigin,
+                                                enterMs = WuppMotion.MEDIUM_MS,
+                                                reducedMotion = chatReducedMotion
                                             )
                                         )
                                 ) {
@@ -3824,10 +3852,8 @@ fun ChatScreen(
                 ) {
                     androidx.compose.animation.AnimatedVisibility(
                         visible = forwardProgress != null,
-                        enter = fadeIn(WuppMotion.fade(WuppMotion.MEDIUM_MS)) +
-                            slideInVertically(WuppMotion.enter(WuppMotion.MEDIUM_MS)) { -it / 2 },
-                        exit = fadeOut(WuppMotion.fade(WuppMotion.exitMs(WuppMotion.MEDIUM_MS))) +
-                            slideOutVertically(WuppMotion.exit(WuppMotion.MEDIUM_MS)) { -it / 2 }
+                        enter = WuppMotion.dropFromTopEnter(WuppMotion.MEDIUM_MS, chatReducedMotion),
+                        exit = WuppMotion.liftToTopExit(WuppMotion.MEDIUM_MS, chatReducedMotion)
                     ) {
                         val fp = forwardProgress
                         if (fp != null) {
@@ -3867,11 +3893,17 @@ fun ChatScreen(
                 ) {
                     androidx.compose.animation.AnimatedVisibility(
                         visible = readReceiptBannerTitle != null && actionMenuTarget == null,
-                        // Slides in from the edge it sits on.
-                        enter = fadeIn(WuppMotion.fade(WuppMotion.MEDIUM_MS)) +
-                            slideInVertically(WuppMotion.enter(WuppMotion.MEDIUM_MS)) { if (readPopupOnTop) -it / 2 else it / 2 },
-                        exit = fadeOut(WuppMotion.fade(WuppMotion.exitMs(WuppMotion.MEDIUM_MS))) +
-                            slideOutVertically(WuppMotion.exit(WuppMotion.MEDIUM_MS)) { if (readPopupOnTop) -it / 2 else it / 2 }
+                        // Slides in from the edge it sits on and leaves back toward that edge faster.
+                        enter = if (readPopupOnTop) {
+                            WuppMotion.dropFromTopEnter(WuppMotion.MEDIUM_MS, chatReducedMotion)
+                        } else {
+                            WuppMotion.riseFromBottomEnter(WuppMotion.MEDIUM_MS, chatReducedMotion)
+                        },
+                        exit = if (readPopupOnTop) {
+                            WuppMotion.liftToTopExit(WuppMotion.MEDIUM_MS, chatReducedMotion)
+                        } else {
+                            WuppMotion.sinkToBottomExit(WuppMotion.MEDIUM_MS, chatReducedMotion)
+                        }
                     ) {
                         val toastBg = if (colors.isDark) Color(0xED15181C) else Color(0xF5FFFFFF)
                         val toastBorder = if (colors.isDark) Color.White.copy(alpha = 0.11f) else Color.Black.copy(alpha = 0.08f)
@@ -4373,7 +4405,11 @@ fun ChatScreen(
                         }
                     } else {
                         val hasDraftText = draftValue.text.isNotBlank()
-                        AnimatedVisibility(visible = isGroupThread && activeMentionQuery != null) {
+                        AnimatedVisibility(
+                            visible = isGroupThread && activeMentionQuery != null,
+                            enter = WuppMotion.riseFromBottomEnter(WuppMotion.MEDIUM_MS, chatReducedMotion),
+                            exit = WuppMotion.sinkToBottomExit(WuppMotion.MEDIUM_MS, chatReducedMotion)
+                        ) {
                             val mQuery = activeMentionQuery
                             if (mQuery != null) {
                                 val ownBare = bridgeStatus.ownJid.substringBefore("@").substringBefore(":")
@@ -4611,7 +4647,11 @@ fun ChatScreen(
                                 ) {
                                     Column(modifier = Modifier.fillMaxWidth()) {
                                         // Embedded Quoted Reply Preview inside top of capsule
-                                        androidx.compose.animation.AnimatedVisibility(visible = replyTarget != null) {
+                                        androidx.compose.animation.AnimatedVisibility(
+                                            visible = replyTarget != null,
+                                            enter = WuppMotion.riseFromBottomEnter(WuppMotion.MEDIUM_MS, chatReducedMotion),
+                                            exit = WuppMotion.sinkToBottomExit(WuppMotion.MEDIUM_MS, chatReducedMotion)
+                                        ) {
                                             replyTarget?.let { rep ->
                                                 val repTypeUpper = rep.msgType.uppercase()
                                                 val repHasThumb = !rep.localMediaPath.isNullOrBlank() &&
@@ -4713,7 +4753,11 @@ fun ChatScreen(
                                             }
                                         }
 
-                                        androidx.compose.animation.AnimatedVisibility(visible = activeDraftLinkPreview != null) {
+                                        androidx.compose.animation.AnimatedVisibility(
+                                            visible = activeDraftLinkPreview != null,
+                                            enter = WuppMotion.riseFromBottomEnter(WuppMotion.MEDIUM_MS, chatReducedMotion),
+                                            exit = WuppMotion.sinkToBottomExit(WuppMotion.MEDIUM_MS, chatReducedMotion)
+                                        ) {
                                             activeDraftLinkPreview?.let { lp ->
                                                 LinkPreviewCard(
                                                     url = lp.url,
@@ -5046,8 +5090,8 @@ fun ChatScreen(
                 val trayMotion = MaterialTheme.motionScheme
                 androidx.compose.animation.AnimatedVisibility(
                     visible = showAttachTray && !isRecordingVoice,
-                    enter = fadeIn(trayMotion.fastEffectsSpec()) + expandVertically(trayMotion.fastSpatialSpec()),
-                    exit = fadeOut(trayMotion.fastEffectsSpec()) + shrinkVertically(trayMotion.fastSpatialSpec())
+                    enter = WuppMotion.riseFromBottomEnter(WuppMotion.LONG_MS, chatReducedMotion),
+                    exit = WuppMotion.sinkToBottomExit(WuppMotion.LONG_MS, chatReducedMotion)
                 ) {
                     val sheetBg = if (colors.isDark) Color(0xFF0A0C0E) else colors.appSurface
                     val tileBg = if (colors.isDark) Color(0xFF161A1D) else Color(0xFFF0F3F6)
@@ -6141,7 +6185,9 @@ fun ChatScreen(
 
     // Message info page (DMs & groups)
     groupReceiptsTarget?.let { target ->
-        val receipts by viewModel.observeGroupReceipts(target.id).collectAsStateWithLifecycle(initialValue = emptyList())
+        val rawReceipts by viewModel.observeGroupReceipts(target.id).collectAsStateWithLifecycle(initialValue = null)
+        val receipts = rawReceipts.orEmpty()
+        val receiptsLoaded = rawReceipts != null
         LaunchedEffect(target.id, receipts) {
             val jidsToResolve = buildSet {
                 if (target.senderJid.contains("@")) add(target.senderJid)
@@ -6168,6 +6214,7 @@ fun ChatScreen(
             showSeconds = showSeconds,
             use24Hour = use24Hour,
             onDismiss = { groupReceiptsTarget = null },
+            isDestinationReady = !infoIsGroup || receiptsLoaded,
             wallpaper = { mod ->
                 DoodleBackground(
                     wallpaperUriOverride = effectiveWallpaper.uri,
@@ -9134,9 +9181,6 @@ private fun SystemNoticePill(text: String) {
     }
 }
 
-/** How long a new message takes to fade in. */
-private const val MESSAGE_FADE_IN_MS = WuppMotion.MEDIUM_MS
-
 /** How long a jump waits for the stretch around its target to load (Part A3.5). */
 private const val JUMP_LOAD_TIMEOUT_MS = 4_000L
 
@@ -9441,6 +9485,10 @@ internal object GroupSubtitleCache {
  */
 internal fun cachedMediaPreviewBitmap(path: String, isVideo: Boolean): ImageBitmap? =
     MediaPreviewCache.get(mediaPreviewCacheKey(path, isVideo))?.bitmap
+
+/** Decodes and caches a preview bitmap off the main thread so a media viewer opens ready (Part C2.5). */
+internal fun prewarmMediaPreviewBitmap(path: String, isVideo: Boolean): ImageBitmap? =
+    runCatching { loadMediaPreviewMeta(path, isVideo).bitmap }.getOrNull()
 
 /** Decodes a preview (on the caller's thread, so call it off main) and caches it. */
 private fun loadMediaPreviewMeta(path: String, isVideo: Boolean): MediaPreviewMeta {

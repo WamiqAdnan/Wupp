@@ -78,6 +78,7 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
@@ -103,7 +104,8 @@ internal fun MessageInfoPage(
     contactsByJid: Map<String, ContactEntity> = emptyMap(),
     senderPushByJid: Map<String, String> = emptyMap(),
     ownJid: String = "",
-    ownLid: String = ""
+    ownLid: String = "",
+    isDestinationReady: Boolean = true
 ) {
     Dialog(
         onDismissRequest = onDismiss,
@@ -130,8 +132,15 @@ internal fun MessageInfoPage(
         // 1 = off the trailing edge, 0 = fully shown. The back gesture drags it directly.
         val slide = remember { Animatable(1f) }
         var isPredictiveBack by remember { mutableStateOf(false) }
+        val latestReady by androidx.compose.runtime.rememberUpdatedState(isDestinationReady)
         val scope = rememberCoroutineScope()
         LaunchedEffect(Unit) {
+            WuppMotion.awaitDestinationReady(
+                isAlreadyReady = { latestReady },
+                prepare = {
+                    androidx.compose.runtime.snapshotFlow { latestReady }.first { it }
+                }
+            )
             slide.animateTo(
                 targetValue = 0f,
                 animationSpec = if (reducedMotion) WuppMotion.reducedFadeEnterSpec() else WuppMotion.screenSpec()

@@ -519,11 +519,11 @@ fun MessageMetaCluster(
                 color = secondary
             )
         }
-        // Fades in when a message is deleted while on screen; already-deleted ones show it at once.
+        // Alpha-only fade so message bubbles never animate layout width inside the list (Part C2.8).
         AnimatedVisibility(
             visible = isDeleted,
-            enter = fadeIn(tween(DELETED_MARK_FADE_MS)) + expandHorizontally(tween(DELETED_MARK_FADE_MS)),
-            exit = fadeOut(tween(DELETED_MARK_FADE_MS)) + shrinkHorizontally(tween(DELETED_MARK_FADE_MS))
+            enter = fadeIn(com.wa.beastclient.ui.motion.WuppMotion.fade(com.wa.beastclient.ui.motion.WuppMotion.SHORT_MS)),
+            exit = fadeOut(com.wa.beastclient.ui.motion.WuppMotion.exit(com.wa.beastclient.ui.motion.WuppMotion.SHORT_MS))
         ) {
             val use24Hour = LocalWuppUse24Hour.current
             val showSeconds = LocalWuppShowSeconds.current

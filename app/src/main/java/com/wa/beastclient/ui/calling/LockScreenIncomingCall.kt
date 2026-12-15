@@ -34,6 +34,7 @@ import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -44,9 +45,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -59,15 +63,17 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.wa.beastclient.R
 import com.wa.beastclient.core.calling.CallUiState
+import com.wa.beastclient.domain.appearance.HomeAppearanceManager
 import com.wa.beastclient.ui.components.DoodleBackground
 import com.wa.beastclient.ui.icons.Icon
+import com.wa.beastclient.ui.motion.GESTURE_FLING_VELOCITY_DP_PER_SEC
 import com.wa.beastclient.ui.motion.WuppMotion
+import com.wa.beastclient.ui.motion.settleGesture
 import com.wa.beastclient.ui.screens.ContactAvatar
 import com.wa.beastclient.ui.theme.LocalWaColors
 import com.wa.beastclient.ui.theme.LocalWaMonoFamily
@@ -75,18 +81,28 @@ import com.wa.beastclient.ui.theme.WuppFixedColors
 import com.wa.beastclient.ui.theme.WuppRadius
 import com.wa.beastclient.ui.theme.WuppTextSize
 import kotlin.math.abs
-import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
 /** How far the thumb must travel, as a share of its track, to answer or decline. */
 internal const val CALL_SLIDE_TRIGGER = 0.6f
 
+/** Minimum travel fraction needed for a fast flick to commit answer or decline. */
+internal const val CALL_SLIDE_FLING_MIN_FRACTION = 0.25f
+
 /** What a finished slide does. [offsetFraction] runs from -1 (decline) to 1 (answer), in reading direction. */
 internal enum class CallSlideResult { ANSWER, DECLINE, NONE }
 
-internal fun resolveCallSlide(offsetFraction: Float): CallSlideResult = when {
-    offsetFraction >= CALL_SLIDE_TRIGGER -> CallSlideResult.ANSWER
-    offsetFraction <= -CALL_SLIDE_TRIGGER -> CallSlideResult.DECLINE
+internal fun resolveCallSlide(
+    offsetFraction: Float,
+    forwardVelocityPx: Float = 0f,
+    flingVelocityPx: Float = Float.MAX_VALUE
+): CallSlideResult = when {
+    offsetFraction >= CALL_SLIDE_TRIGGER ||
+        (offsetFraction >= CALL_SLIDE_FLING_MIN_FRACTION && forwardVelocityPx >= flingVelocityPx) ->
+        CallSlideResult.ANSWER
+    offsetFraction <= -CALL_SLIDE_TRIGGER ||
+        (offsetFraction <= -CALL_SLIDE_FLING_MIN_FRACTION && forwardVelocityPx <= -flingVelocityPx) ->
+        CallSlideResult.DECLINE
     else -> CallSlideResult.NONE
 }
 
@@ -328,9 +344,17 @@ private fun CallSlideBar(
             Color.White
         }
         val restingNudge = if (offset.value == 0f && !settled) with(density) { (hintShift * 6.dp.toPx()) } else 0f
+        val context = LocalContext.current
+        val appearance by HomeAppearanceManager.config.collectAsState()
+        val reducedMotion = remember(appearance.reducedMotion, context) {
+            HomeAppearanceManager.isReducedMotionEffective(context, appearance)
+        }
+        val flingVelocityPx = remember(density) {
+            with(density) { GESTURE_FLING_VELOCITY_DP_PER_SEC.dp.toPx() }
+        }
         Box(
             modifier = Modifier
-                .offset { IntOffset(((offset.value + restingNudge) * dir).roundToInt(), 0) }
+                .graphicsLayer { translationX = (offset.value + restingNudge) * dir }
                 .size(thumbSize)
                 .clip(CircleShape)
                 .background(thumbColor)
@@ -341,36 +365,46 @@ private fun CallSlideBar(
                         CustomAccessibilityAction(declineLabel) { latestDecline(); true }
                     )
                 }
-                .pointerInput(travelPx, isRtl) {
+                .pointerInput(travelPx, isRtl, flingVelocityPx, reducedMotion) {
                     var crossed = false
+                    var dragOffset = 0f
+                    val velocityTracker = VelocityTracker()
                     detectHorizontalDragGestures(
-                        onDragStart = { crossed = false },
+                        onDragStart = {
+                            dragOffset = offset.value
+                            crossed = abs(dragOffset / travelPx) >= CALL_SLIDE_TRIGGER
+                            velocityTracker.resetTracking()
+                            scope.launch { offset.stop() }
+                        },
                         onDragEnd = {
-                            when (resolveCallSlide(offset.value / travelPx)) {
+                            val forwardVelocity = velocityTracker.calculateVelocity().x * dir
+                            when (resolveCallSlide(dragOffset / travelPx, forwardVelocity, flingVelocityPx)) {
                                 CallSlideResult.ANSWER -> {
                                     settled = true
-                                    scope.launch { offset.animateTo(travelPx, WuppMotion.springGesture()) }
+                                    scope.launch { offset.settleGesture(travelPx, forwardVelocity, reducedMotion) }
                                     latestAnswer()
                                 }
                                 CallSlideResult.DECLINE -> {
                                     settled = true
-                                    scope.launch { offset.animateTo(-travelPx, WuppMotion.springGesture()) }
+                                    scope.launch { offset.settleGesture(-travelPx, forwardVelocity, reducedMotion) }
                                     latestDecline()
                                 }
                                 CallSlideResult.NONE -> scope.launch {
-                                    offset.animateTo(0f, WuppMotion.springGesture())
+                                    offset.settleGesture(0f, forwardVelocity, reducedMotion)
                                 }
                             }
                         },
                         onDragCancel = {
-                            scope.launch { offset.animateTo(0f, WuppMotion.springGesture()) }
+                            scope.launch { offset.settleGesture(0f, 0f, reducedMotion) }
                         }
                     ) { change, dragAmount ->
                         if (settled) return@detectHorizontalDragGestures
                         change.consume()
-                        val next = (offset.value + dragAmount * dir).coerceIn(-travelPx, travelPx)
-                        scope.launch { offset.snapTo(next) }
-                        val past = abs(next / travelPx) >= CALL_SLIDE_TRIGGER
+                        velocityTracker.addPosition(change.uptimeMillis, change.position)
+                        dragOffset = (dragOffset + dragAmount * dir).coerceIn(-travelPx, travelPx)
+                        val target = dragOffset
+                        scope.launch { offset.snapTo(target) }
+                        val past = abs(target / travelPx) >= CALL_SLIDE_TRIGGER
                         if (past != crossed) {
                             crossed = past
                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -381,8 +415,11 @@ private fun CallSlideBar(
                     // A tap shows that it slides, instead of doing anything by accident.
                     if (settled) return@clickable
                     scope.launch {
-                        offset.animateTo(travelPx * 0.25f, WuppMotion.move(WuppMotion.MEDIUM_SHORT_MS))
-                        offset.animateTo(0f, WuppMotion.springPop())
+                        offset.animateTo(
+                            travelPx * 0.25f,
+                            WuppMotion.orNone(WuppMotion.move(WuppMotion.MEDIUM_SHORT_MS), reducedMotion)
+                        )
+                        offset.settleGesture(0f, 0f, reducedMotion)
                     }
                 },
             contentAlignment = Alignment.Center

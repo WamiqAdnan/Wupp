@@ -5,6 +5,7 @@
 ### ⚡ Improvements
 - Swiping back from a chat, contact info, or message info now gently shrinks the screen with rounded corners as it reveals the page behind it.
 - Switching bottom tabs now fades cleanly with a gentle lift, fills in the active icon, and grows the active pill smoothly.
+- Swipes and drags now follow your finger 1:1 and settle naturally with your flick speed.
 
 ## [1.1.4-pre.4] - 2026-12-15
 

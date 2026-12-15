@@ -1286,7 +1286,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     /**
      * Starts loading a chat's newest messages and group sender names from the local database while
-     * the finger is still on its row, so the chat opens ready on its first frame (Part C3 N1).
+     * the finger is still on its row, so the chat opens ready on its first frame (Part C2.5 / C3 N1).
      * Reuses the same cached pages the chat screen reads. Local only: nothing goes to WhatsApp.
      */
     fun prewarmChat(chatJid: String) {
