@@ -117,6 +117,7 @@ fun Modifier.expressivePressScale(
 fun ExpressiveSegmentedGroup(
     title: String,
     modifier: Modifier = Modifier,
+    footer: String = "",
     content: @Composable ColumnScope.() -> Unit
 ) {
     val colors = LocalWaColors.current
@@ -139,6 +140,14 @@ fun ExpressiveSegmentedGroup(
             verticalArrangement = Arrangement.spacedBy(2.dp),
             content = content
         )
+        if (footer.isNotBlank()) {
+            Text(
+                text = footer,
+                color = colors.textSecondary,
+                fontSize = WuppTextSize.Label,
+                modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp)
+            )
+        }
     }
 }
 

@@ -2322,4 +2322,5 @@
         <item quantity="other">%1$d chats desarchivados</item>
     </plurals>
     <string name="home_archive_undo">Deshacer</string>
+    <string name="settings_auto_download_voice_messages_always">Los mensajes de voz siempre se descargan automáticamente.</string>
 </resources>

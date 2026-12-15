@@ -2326,4 +2326,5 @@
         <item quantity="other">%1$d chat rimosse dall\'archivio</item>
     </plurals>
     <string name="home_archive_undo">Annulla</string>
+    <string name="settings_auto_download_voice_messages_always">I messaggi vocali vengono sempre scaricati automaticamente.</string>
 </resources>

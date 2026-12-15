@@ -2336,4 +2336,5 @@
         <item quantity="other">أُلغيت أرشفة %1$d دردشة</item>
     </plurals>
     <string name="home_archive_undo">تراجع</string>
+    <string name="settings_auto_download_voice_messages_always">تُنزَّل الرسائل الصوتية تلقائيًا دائمًا.</string>
 </resources>

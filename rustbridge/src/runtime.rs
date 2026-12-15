@@ -57,6 +57,9 @@ pub struct BridgeRuntime {
     pub allow_audio: AtomicBool,
     pub allow_video: AtomicBool,
     pub allow_doc: AtomicBool,
+    /// Voice messages download on their own whatever the media settings say, like WhatsApp
+    /// (A6.2). Off only when auto-download is switched off altogether.
+    pub allow_ptt: AtomicBool,
 
     pub auto_dl_sem: Arc<Semaphore>,
     pub express_dl_sem: Arc<Semaphore>,
@@ -127,6 +130,7 @@ impl BridgeRuntime {
             allow_audio: AtomicBool::new(true),
             allow_video: AtomicBool::new(false),
             allow_doc: AtomicBool::new(false),
+            allow_ptt: AtomicBool::new(true),
             auto_dl_sem: Arc::new(Semaphore::new(4)),
             express_dl_sem: Arc::new(Semaphore::new(6)),
             download_inflight: Mutex::new(HashSet::new()),
@@ -341,6 +345,16 @@ impl BridgeRuntime {
     }
 
     pub fn is_auto_download_enabled_for_chat(&self, msg_type: &str, chat_jid: &str) -> bool {
+        if msg_type.eq_ignore_ascii_case("ptt") {
+            // A chat's own rule still wins; otherwise voice messages always come down.
+            if !chat_jid.is_empty() {
+                let guard = self.chat_auto_dl.read().unwrap_or_else(|e| e.into_inner());
+                if let Some(&mask) = guard.get(chat_jid) {
+                    return (mask & 2) != 0;
+                }
+            }
+            return self.allow_ptt.load(Ordering::Relaxed);
+        }
         let bit = if msg_type.eq_ignore_ascii_case("image") || msg_type.eq_ignore_ascii_case("sticker") {
             1u32
         } else if msg_type.eq_ignore_ascii_case("audio") || msg_type.eq_ignore_ascii_case("ptt") {

@@ -934,8 +934,10 @@ pub extern "system" fn Java_com_wa_bridge_whatsbridge_Whatsbridge_nativeSetAutoD
     audio: jboolean,
     video: jboolean,
     doc: jboolean,
+    voice_notes: jboolean,
 ) {
     let Some(rt) = BridgeRuntime::get() else { return };
+    rt.allow_ptt.store(voice_notes != JNI_FALSE, Ordering::Relaxed);
     rt.allow_photo.store(photo != JNI_FALSE, Ordering::Relaxed);
     rt.allow_audio.store(audio != JNI_FALSE, Ordering::Relaxed);
     rt.allow_video.store(video != JNI_FALSE, Ordering::Relaxed);

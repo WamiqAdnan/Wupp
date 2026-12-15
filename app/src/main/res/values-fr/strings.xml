@@ -2326,4 +2326,5 @@
         <item quantity="other">%1$d discussions désarchivées</item>
     </plurals>
     <string name="home_archive_undo">Annuler</string>
+    <string name="settings_auto_download_voice_messages_always">Les messages vocaux sont toujours téléchargés automatiquement.</string>
 </resources>

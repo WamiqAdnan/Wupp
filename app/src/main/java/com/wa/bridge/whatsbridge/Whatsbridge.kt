@@ -419,8 +419,9 @@ object Whatsbridge {
         allowPhoto: Boolean,
         allowAudio: Boolean,
         allowVideo: Boolean,
-        allowDoc: Boolean
-    ) = nativeSetAutoDownloadPolicy(allowPhoto, allowAudio, allowVideo, allowDoc)
+        allowDoc: Boolean,
+        allowVoiceNotes: Boolean = true
+    ) = nativeSetAutoDownloadPolicy(allowPhoto, allowAudio, allowVideo, allowDoc, allowVoiceNotes)
 
     @JvmStatic
     fun setChatAutoDownload(chatJid: String, mask: Int) {
@@ -755,7 +756,8 @@ object Whatsbridge {
         allowPhoto: Boolean,
         allowAudio: Boolean,
         allowVideo: Boolean,
-        allowDoc: Boolean
+        allowDoc: Boolean,
+        allowVoiceNotes: Boolean
     )
     private external fun nativeSetChatAutoDownload(chatJid: String, mask: Int)
     private external fun nativeSetPerChatAutoDownloadJson(jsonStr: String)

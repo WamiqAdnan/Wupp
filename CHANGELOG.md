@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### ⚡ Improvements
+- Voice messages now always download on their own, like WhatsApp, and new accounts download only photos on mobile data.
 - Updated the WhatsApp engine: messages stuck on "Waiting for this message" recover more often, the connection is steadier, and group sends fail less.
 - Photos fade in smoothly over their blurred preview, and bubbles keep their shape while loading even when the sender didn't include the size.
 - Scrolling to the top of a chat now loads older messages from your phone by itself.

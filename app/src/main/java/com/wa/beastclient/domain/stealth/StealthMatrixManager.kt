@@ -424,6 +424,9 @@ object StealthMatrixManager {
     const val MEDIA_DOCUMENT = 8
     const val MEDIA_ALL = MEDIA_PHOTO or MEDIA_AUDIO or MEDIA_VIDEO or MEDIA_DOCUMENT
 
+    /** What a new account downloads on mobile data, like WhatsApp: photos only. */
+    const val NEW_ACCOUNT_MOBILE_AUTO_DL = MEDIA_PHOTO
+
     private const val PREFS_NAME = "wa_stealth_prefs"
     private const val KEY_GHOST_PRESENCE = "ghost_presence"
     private const val KEY_HIDE_READ = "hide_read_receipts"
@@ -636,7 +639,11 @@ object StealthMatrixManager {
         prefs = AccountManager.getScopedPreferences(context, PREFS_NAME)
         val now = System.currentTimeMillis()
         if (!prefs.contains(KEY_PRIMARY_HEARTBEAT_MS)) {
-            prefs.edit().putLong(KEY_PRIMARY_HEARTBEAT_MS, now).apply()
+            // A brand-new account starts on WhatsApp's defaults: photos only on mobile data
+            // (A6.2). Accounts from before keep what they had.
+            val edit = prefs.edit().putLong(KEY_PRIMARY_HEARTBEAT_MS, now)
+            if (!prefs.contains(KEY_AUTO_DL_MOBILE)) edit.putInt(KEY_AUTO_DL_MOBILE, NEW_ACCOUNT_MOBILE_AUTO_DL)
+            edit.apply()
         }
         val loaded = readConfigFromPrefs(prefs, now)
         // Language is app-wide; carry it across accounts (and migrate older installs once).
@@ -1093,9 +1100,15 @@ object StealthMatrixManager {
         cfg: GlobalStealthConfig = _config.value,
         chatJid: String = ""
     ): Boolean {
+        val upperType = msgType.uppercase()
+        // Voice messages always download, like WhatsApp (A6.2): only a chat's own rule or
+        // switching auto-download off altogether stops them.
+        if (upperType == "PTT") {
+            val override = if (chatJid.isNotBlank()) cfg.perChatAutoDownload[chatJid] else null
+            return if (override != null) (override and MEDIA_AUDIO) != 0 else cfg.autoDownloadEnabled
+        }
         val mask = activeAutoDownloadMask(context, cfg, chatJid)
         if (mask == MEDIA_NONE) return false
-        val upperType = msgType.uppercase()
         val bit = when {
             upperType == "PTT" || upperType == "AUDIO" || mimeType.startsWith(
                 "audio/",

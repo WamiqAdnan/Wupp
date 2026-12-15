@@ -6499,7 +6499,10 @@ class WaRealtimeService : Service() {
             val allowVideo = (mask and StealthMatrixManager.MEDIA_VIDEO) != 0
             val allowDoc = (mask and StealthMatrixManager.MEDIA_DOCUMENT) != 0
             runCatching {
-                Whatsbridge.setAutoDownloadPolicy(allowPhoto, allowAudio, allowVideo, allowDoc)
+                Whatsbridge.setAutoDownloadPolicy(
+                    allowPhoto, allowAudio, allowVideo, allowDoc,
+                    allowVoiceNotes = StealthMatrixManager.config.value.autoDownloadEnabled
+                )
                 Whatsbridge.setPerChatAutoDownloadJson(StealthMatrixManager.getPerChatAutoDownloadJson())
             }.onFailure {
                 Log.w(TAG, "syncAutoDownloadPolicy failed: ${it.message}")

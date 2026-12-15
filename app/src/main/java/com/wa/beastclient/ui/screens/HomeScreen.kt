@@ -9614,7 +9614,10 @@ private fun ToolsVaultTab(
 
             if (showStorageAuto) {
                 item(key = "settings_storage_auto") {
-                    ExpressiveSegmentedGroup(title = groupTitle(SettingsCategory.STORAGE, stringResource(R.string.ui_contact_info_media_auto_download))) {
+                    ExpressiveSegmentedGroup(
+                        title = groupTitle(SettingsCategory.STORAGE, stringResource(R.string.ui_contact_info_media_auto_download)),
+                        footer = stringResource(R.string.settings_auto_download_voice_messages_always)
+                    ) {
                         ExpressiveSegmentedSwitchRow(
                             icon = WuppGlyphs.DownloadTray,
                             title = appString(R.string.ui_contact_info_media_auto_download),
