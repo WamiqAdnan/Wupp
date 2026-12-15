@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [1.1.4-pre.6] - 2026-12-16
+
 ### ⚡ Improvements
 - Switching between Wi-Fi and mobile data now reconnects within seconds instead of getting stuck on "Linking". The top bar says "Connecting" while it does.
 - Photos and videos you send now show a ring that fills as they upload, with an X to stop it and an arrow to send it again.
