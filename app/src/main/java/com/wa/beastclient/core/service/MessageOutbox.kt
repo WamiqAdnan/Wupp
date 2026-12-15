@@ -1,24 +1,29 @@
 package com.wa.beastclient.core.service
 
 import android.content.Context
+import android.os.SystemClock
 import android.util.Log
 import com.wa.beastclient.core.logging.AppLogManager
 import com.wa.beastclient.data.db.MessageEntity
 import com.wa.beastclient.data.db.OutboxEntity
 import com.wa.beastclient.data.db.WaDao
 import com.wa.beastclient.data.db.WaUiDatabase
+import com.wa.beastclient.domain.accounts.AccountManager
 import com.wa.beastclient.domain.stealth.StealthMatrixManager
 import com.wa.bridge.whatsbridge.Whatsbridge
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.random.Random
 
 /** Delivery states of a message that hasn't reached WhatsApp yet. */
@@ -275,11 +280,139 @@ object MessageOutbox {
             runCatching { Whatsbridge.isConnected() && Whatsbridge.isLoggedIn() }.getOrDefault(false)
 
     /**
+     * Bubbles shown before their file is ready (Part A4.1): a photo being compressed, a video
+     * being converted. Kept in memory, and in [PREPARING_PREFS] so one left behind by a crash can
+     * be cleaned up on the next start ([sweepAbandonedPlaceholders]).
+     */
+    private val preparing: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    private const val PREPARING_PREFS = "outbox_preparing"
+    internal const val BUBBLE_TARGET_MS = 50L
+    private const val KEY_PREPARING_IDS = "ids"
+
+    /** True while [messageId] is a bubble whose file is still being prepared. */
+    fun isPreparing(messageId: String): Boolean = messageId in preparing
+
+    /**
+     * Part A4.1, bubble first: shows [placeholder] in the chat at once with a clock, before its
+     * file is copied, compressed or converted. Nothing is sent yet. Finish it with [submit]
+     * (`reserved = true`) under the same id, or remove it with [release].
+     */
+    suspend fun reserve(context: Context, placeholder: MessageEntity, startedAtMs: Long = 0L): MessageEntity {
+        val dao = WaUiDatabase.getInstance(context).waDao()
+        val latestInChat = runCatching { dao.getLatestMessageForChat(placeholder.chatJid)?.timestamp }.getOrNull()
+        val pending = placeholder.copy(
+            deliveryStatus = OutboxStatus.PENDING,
+            timestamp = orderedOutgoingTimestamp(placeholder.timestamp, latestInChat)
+        )
+        preparing += pending.id
+        dao.upsertIncomingMessageAndRefreshChat(
+            message = pending,
+            chatNameHint = "",
+            isGroup = pending.chatJid.endsWith("@g.us"),
+            incrementUnread = false
+        )
+        noteBubbleTime(pending.msgType, startedAtMs)
+        // After the bubble is showing; a crash in between leaves one bubble with a clock.
+        rememberPreparing(context, pending.id, add = true)
+        return dao.getMessage(pending.id) ?: pending
+    }
+
+    /**
+     * Part A4.1 asks for the bubble within [BUBBLE_TARGET_MS] of the send starting. Slower ones
+     * go in the session log, so "sending feels slow" reports come with a number.
+     */
+    private fun noteBubbleTime(kind: String, startedAtMs: Long) {
+        if (startedAtMs <= 0L) return
+        val tookMs = SystemClock.elapsedRealtime() - startedAtMs
+        if (tookMs > BUBBLE_TARGET_MS) {
+            AppLogManager.log("INFO", TAG, "$kind bubble took $tookMs ms (target $BUBBLE_TARGET_MS ms)")
+        }
+    }
+
+    /**
+     * Removes a [reserve]d bubble whose file never got ready (the send failed or was dropped).
+     * Does nothing once [submit] has taken it, so it is safe to call on any way out.
+     */
+    suspend fun release(context: Context, messageId: String) {
+        if (!preparing.remove(messageId)) return
+        withContext(NonCancellable) {
+            rememberPreparing(context, messageId, add = false)
+            val dao = WaUiDatabase.getInstance(context).waDao()
+            // The file it shows belongs to the sender, so it isn't deleted here.
+            if (dao.getOutboxRow(messageId) == null) dao.deleteMessagePermanentlyFromDb(messageId)
+        }
+    }
+
+    /**
+     * Removes bubbles left by a crash while their file was being prepared. They can't be sent
+     * (what to send was never saved), so they go, like a send that failed before it started.
+     */
+    suspend fun sweepAbandonedPlaceholders(context: Context) {
+        val prefs = runCatching { AccountManager.getScopedPreferences(context, PREPARING_PREFS) }.getOrNull() ?: return
+        val saved = prefs.getStringSet(KEY_PREPARING_IDS, emptySet()).orEmpty()
+        val abandoned = saved.filterNot { it in preparing }
+        if (abandoned.isEmpty()) return
+        val dao = WaUiDatabase.getInstance(context).waDao()
+        for (id in abandoned) {
+            val msg = dao.getMessage(id)
+            if (msg != null && msg.isFromMe && msg.deliveryStatus == OutboxStatus.PENDING && dao.getOutboxRow(id) == null) {
+                dao.deleteMessagePermanentlyFromDb(id)
+                Log.i(TAG, "removed bubble $id left unsent by a restart")
+            }
+            rememberPreparing(context, id, add = false)
+        }
+    }
+
+    @Synchronized
+    private fun rememberPreparing(context: Context, messageId: String, add: Boolean) {
+        runCatching {
+            val prefs = AccountManager.getScopedPreferences(context, PREPARING_PREFS)
+            val ids = prefs.getStringSet(KEY_PREPARING_IDS, emptySet()).orEmpty().toMutableSet()
+            if (if (add) ids.add(messageId) else ids.remove(messageId)) {
+                // An added id has to be on disk before a crash; a stale one is harmless, since
+                // the sweep only removes a bubble that is still waiting with nothing queued.
+                val edit = prefs.edit().putStringSet(KEY_PREPARING_IDS, ids)
+                if (add) edit.commit() else edit.apply()
+            }
+        }
+    }
+
+    /**
      * Saves [message] (its id must come from [newMessageId]) with a clock and sends it right
      * away when connected. Returns the message as it stands afterwards.
+     *
+     * With [reserved], [message] replaces the bubble [reserve] showed and keeps its place in the
+     * chat. If the user deleted that bubble in the meantime, nothing is saved or sent.
      */
-    suspend fun submit(context: Context, message: MessageEntity, send: OutboxSend): MessageEntity {
+    suspend fun submit(
+        context: Context,
+        message: MessageEntity,
+        send: OutboxSend,
+        reserved: Boolean = false,
+        /** [SystemClock.elapsedRealtime] when the send started, to check [BUBBLE_TARGET_MS]; 0 skips it. */
+        startedAtMs: Long = 0L
+    ): MessageEntity {
         val dao = WaUiDatabase.getInstance(context).waDao()
+        if (reserved) {
+            val row = OutboxEntity(
+                messageId = message.id,
+                chatJid = send.chatJid,
+                kind = send.kind,
+                payloadJson = send.toJson(),
+                createdAt = System.currentTimeMillis()
+            )
+            val pending = message.copy(deliveryStatus = OutboxStatus.PENDING)
+            // If this throws, the bubble is still "preparing", so the sender's release() removes it.
+            val kept = dao.enqueueReservedOutgoingMessage(pending, row)
+            preparing.remove(message.id)
+            rememberPreparing(context, message.id, add = false)
+            if (!kept) {
+                cleanUp(row)
+                return pending
+            }
+            flushDetached(context)
+            return dao.getMessage(pending.id) ?: pending
+        }
         // #674: our clock can run behind WhatsApp's. Keep a reply below the message it answers.
         val latestInChat = runCatching { dao.getLatestMessageForChat(message.chatJid)?.timestamp }.getOrNull()
         val pending = message.copy(
@@ -296,6 +429,7 @@ object MessageOutbox {
                 createdAt = System.currentTimeMillis()
             )
         )
+        noteBubbleTime(pending.msgType, startedAtMs)
         flushDetached(context)
         return dao.getMessage(pending.id) ?: pending
     }
@@ -326,7 +460,7 @@ object MessageOutbox {
 
     /** True when [messageId] hasn't gone out yet (so there is nothing to revoke or edit remotely). */
     suspend fun isQueued(context: Context, messageId: String): Boolean =
-        WaUiDatabase.getInstance(context).waDao().getOutboxRow(messageId) != null
+        isPreparing(messageId) || WaUiDatabase.getInstance(context).waDao().getOutboxRow(messageId) != null
 
     /** Changes the text of a message that hasn't gone out yet. False if it already went out. */
     suspend fun editQueuedText(context: Context, messageId: String, newText: String): Boolean =

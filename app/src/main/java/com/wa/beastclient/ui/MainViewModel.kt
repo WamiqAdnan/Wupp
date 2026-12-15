@@ -20,6 +20,7 @@ import androidx.paging.cachedIn
 import com.wa.beastclient.core.service.BridgeStatus
 import com.wa.beastclient.core.service.GroupMemberSync
 import com.wa.beastclient.data.db.displayJid
+import com.wa.beastclient.core.service.OutboundReservation
 import com.wa.beastclient.core.service.WaRealtimeService
 import com.wa.beastclient.ui.components.OutboundAlbumSlot
 import com.wa.beastclient.core.update.AppReleaseInfo
@@ -86,6 +87,7 @@ import com.wa.beastclient.ui.components.probeVideoMetadata
 import com.wa.beastclient.ui.theme.LocaleHelper
 import com.wa.beastclient.ui.theme.WuppThemeMode
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.flowOf
@@ -2877,6 +2879,67 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         return runCatching { file.copyTo(target) }.getOrDefault(file)
     }
 
+    /**
+     * Part A4.1, bubble first: shows [staged] in [chatJid] with a clock before a video is
+     * converted. Null, after a toast, when it can't be sent there (the same checks as the send).
+     */
+    private suspend fun reserveStagedBubble(
+        chatJid: String,
+        staged: StagedOutboundMedia,
+        caption: String,
+        qualityMode: OutboundQualityMode,
+        isViewOnce: Boolean,
+        allowUnsavedColdStart: Boolean,
+        quoted: ChatMessage? = null,
+        albumParentId: String = ""
+    ): OutboundReservation? = WaRealtimeService.reserveOutboundMedia(
+        context = appContext,
+        chatJid = chatJid,
+        sourceFile = staged.file,
+        mimeType = staged.mimeType,
+        caption = caption,
+        qualityMode = qualityMode,
+        isViewOnce = isViewOnce,
+        durationSec = staged.durationSec,
+        allowUnsavedColdStart = allowUnsavedColdStart,
+        quoted = fullQuote(quoted),
+        albumParentId = albumParentId
+    ).onFailure { err ->
+        showToast(err.message ?: appString(R.string.main_view_model_media_send_failed))
+    }.getOrNull()
+
+    /** Takes away bubbles whose send was dropped before it started. */
+    private suspend fun releaseBubbles(reservations: List<OutboundReservation?>) {
+        withContext(NonCancellable) {
+            reservations.forEach { it?.let { r -> WaRealtimeService.releaseOutboundReservation(appContext, r) } }
+        }
+    }
+
+    /**
+     * Runs [block], taking [reservations] away again if it fails or is cancelled. A bubble the
+     * send already queued stays, so this is safe around the whole send.
+     */
+    private suspend inline fun <T> releasingOnFailure(reservations: List<OutboundReservation?>, block: () -> T): T =
+        try {
+            block()
+        } catch (t: Throwable) {
+            releaseBubbles(reservations)
+            throw t
+        }
+
+    /** [planOutboundSend], taking [reservations] away again if the send is dropped. */
+    private suspend fun planReserved(
+        file: File,
+        mimeType: String,
+        isVideo: Boolean,
+        isViewOnce: Boolean,
+        reservations: List<OutboundReservation?>
+    ): OutboundSendPlan? {
+        val plan = releasingOnFailure(reservations) { planOutboundSend(file, mimeType, isVideo, isViewOnce) }
+        if (plan == null) releaseBubbles(reservations)
+        return plan
+    }
+
     private suspend fun sendPlanned(
         chatJid: String,
         staged: StagedOutboundMedia,
@@ -2886,7 +2949,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         isViewOnce: Boolean,
         allowUnsavedColdStart: Boolean,
         quoted: ChatMessage? = null,
-        album: OutboundAlbumSlot? = null
+        album: OutboundAlbumSlot? = null,
+        reservation: OutboundReservation? = null
     ): Boolean {
         var ok = false
         WaRealtimeService.sendMediaMessage(
@@ -2904,7 +2968,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             forceDocument = plan.forceDocument,
             albumParentId = album?.parentId.orEmpty(),
             albumImageCount = album?.imageCount ?: 0,
-            albumVideoCount = album?.videoCount ?: 0
+            albumVideoCount = album?.videoCount ?: 0,
+            reservation = reservation
         ).onSuccess {
             ok = true
         }.onFailure { err ->
@@ -2927,9 +2992,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         allowUnsavedColdStart: Boolean,
         quoted: ChatMessage? = null
     ) {
-        val plan = planOutboundSend(staged.file, staged.mimeType, staged.isVideo, isViewOnce) ?: return
-        if (sendPlanned(chatJid, staged, plan, caption, qualityMode, isViewOnce, allowUnsavedColdStart, quoted)) {
-            deleteReplacedOriginal(plan)
+        val reservation = reserveStagedBubble(
+            chatJid, staged, caption, qualityMode, isViewOnce, allowUnsavedColdStart, quoted
+        ) ?: return
+        releasingOnFailure(listOf(reservation)) {
+            val plan = planReserved(staged.file, staged.mimeType, staged.isVideo, isViewOnce, listOf(reservation))
+                ?: return
+            if (sendPlanned(
+                    chatJid, staged, plan, caption, qualityMode, isViewOnce, allowUnsavedColdStart, quoted,
+                    reservation = reservation
+                )
+            ) {
+                deleteReplacedOriginal(plan)
+            }
         }
     }
 
@@ -2961,12 +3036,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     ) {
         if (targets.isEmpty()) return
         viewModelScope.launch {
-            val plan = planOutboundSend(staged.file, staged.mimeType, staged.isVideo, isViewOnce) ?: return@launch
-            var anySent = false
-            for (jid in targets) {
-                if (sendPlanned(jid, staged, plan, caption, qualityMode, isViewOnce, allowUnsavedColdStart)) anySent = true
+            // A chat it can't go to says so now and gets no bubble.
+            val reservations = targets.map { jid ->
+                reserveStagedBubble(jid, staged, caption, qualityMode, isViewOnce, allowUnsavedColdStart)
             }
-            if (anySent) deleteReplacedOriginal(plan)
+            if (reservations.all { it == null }) return@launch
+            releasingOnFailure(reservations) {
+                val plan = planReserved(staged.file, staged.mimeType, staged.isVideo, isViewOnce, reservations)
+                    ?: return@launch
+                var anySent = false
+                for ((index, jid) in targets.withIndex()) {
+                    val reservation = reservations[index] ?: continue
+                    if (sendPlanned(
+                            jid, staged, plan, caption, qualityMode, isViewOnce, allowUnsavedColdStart,
+                            reservation = reservation
+                        )
+                    ) {
+                        anySent = true
+                    }
+                }
+                if (anySent) deleteReplacedOriginal(plan)
+            }
         }
     }
 
@@ -2984,37 +3074,75 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         quoted: ChatMessage? = null
     ) {
         viewModelScope.launch {
-            // Videos are converted first, so a video that has to go out as a file isn't counted
-            // in the album.
-            val plans = items.map { (staged, _) -> planOutboundSend(staged.file, staged.mimeType, staged.isVideo, isViewOnce) }
-            val slots = OutboundAlbumSlot.plan(
-                kinds = items.indices.map { i ->
-                    val plan = plans[i]
-                    when {
-                        plan == null || plan.forceDocument -> null
-                        items[i].first.isVideo -> OutboundAlbumSlot.Kind.VIDEO
-                        plan.mimeType.startsWith("image/", ignoreCase = true) &&
-                            !plan.mimeType.equals("image/gif", ignoreCase = true) -> OutboundAlbumSlot.Kind.IMAGE
-                        else -> null
-                    }
-                },
-                // A reply or view once can't be part of an album.
-                enabled = !isViewOnce && quoted == null,
+            // Part A4.1: every bubble shows at once, already in its album, before any video is
+            // converted. The album is worked out again once the files are ready, under the same
+            // id, so a video that has to go out as a file leaves it.
+            val albumEnabled = !isViewOnce && quoted == null
+            val provisionalSlots = OutboundAlbumSlot.plan(
+                kinds = items.map { (staged, _) -> stagedAlbumKind(staged) },
+                enabled = albumEnabled,
                 newId = { com.wa.beastclient.core.service.MessageOutbox.newMessageId() }
             )
+            val reservations = ArrayList<OutboundReservation>(items.size)
             for ((index, item) in items.withIndex()) {
                 val (staged, caption) = item
-                val plan = plans[index] ?: continue
-                if (sendPlanned(
-                        chatJid, staged, plan, caption, qualityMode, isViewOnce, allowUnsavedColdStart,
-                        if (index == 0) quoted else null,
-                        slots[index]
-                    )
-                ) {
-                    deleteReplacedOriginal(plan)
+                val reservation = reserveStagedBubble(
+                    chatJid, staged, caption, qualityMode, isViewOnce, allowUnsavedColdStart,
+                    quoted = if (index == 0) quoted else null,
+                    albumParentId = provisionalSlots[index]?.parentId.orEmpty()
+                )
+                if (reservation == null) {
+                    releaseBubbles(reservations)
+                    return@launch
+                }
+                reservations += reservation
+            }
+            val albumId = provisionalSlots.firstNotNullOfOrNull { it?.parentId }
+            releasingOnFailure(reservations) {
+                // Videos are converted first, so a video that has to go out as a file isn't counted
+                // in the album.
+                val plans = items.mapIndexed { index, (staged, _) ->
+                    planOutboundSend(staged.file, staged.mimeType, staged.isVideo, isViewOnce)
+                        .also { if (it == null) releaseBubbles(listOf(reservations[index])) }
+                }
+                val slots = OutboundAlbumSlot.plan(
+                    kinds = items.indices.map { i ->
+                        val plan = plans[i]
+                        when {
+                            plan == null || plan.forceDocument -> null
+                            items[i].first.isVideo -> OutboundAlbumSlot.Kind.VIDEO
+                            plan.mimeType.startsWith("image/", ignoreCase = true) &&
+                                !plan.mimeType.equals("image/gif", ignoreCase = true) -> OutboundAlbumSlot.Kind.IMAGE
+                            else -> null
+                        }
+                    },
+                    // A reply or view once can't be part of an album.
+                    enabled = albumEnabled,
+                    newId = { albumId ?: com.wa.beastclient.core.service.MessageOutbox.newMessageId() }
+                )
+                for ((index, item) in items.withIndex()) {
+                    val (staged, caption) = item
+                    val plan = plans[index] ?: continue
+                    if (sendPlanned(
+                            chatJid, staged, plan, caption, qualityMode, isViewOnce, allowUnsavedColdStart,
+                            if (index == 0) quoted else null,
+                            slots[index],
+                            reservations[index]
+                        )
+                    ) {
+                        deleteReplacedOriginal(plan)
+                    }
                 }
             }
         }
+    }
+
+    /** How [staged] would join an album before any conversion: the same rule as after it. */
+    private fun stagedAlbumKind(staged: StagedOutboundMedia): OutboundAlbumSlot.Kind? = when {
+        staged.isVideo -> OutboundAlbumSlot.Kind.VIDEO
+        staged.mimeType.startsWith("image/", ignoreCase = true) &&
+            !staged.mimeType.equals("image/gif", ignoreCase = true) -> OutboundAlbumSlot.Kind.IMAGE
+        else -> null
     }
 
     fun sendPickedMedia(
@@ -3085,22 +3213,41 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 showToast(appString(R.string.main_view_model_gif_file_not_found))
                 return@launch
             }
-            // GIF clips that are HEVC or otherwise unsupported go through the same conversion.
-            val plan = planOutboundSend(gifMp4File, "video/mp4", isVideo = true, isViewOnce = false) ?: return@launch
-            WaRealtimeService.sendMediaMessage(
+            // Part A4.1: the bubble shows before a clip is converted.
+            val reservation = WaRealtimeService.reserveOutboundMedia(
                 context = appContext,
                 chatJid = chatJid,
-                quoted = fullQuote(quoted),
-                sourceFile = plan.file,
-                mimeType = plan.mimeType,
-                forceDocument = plan.forceDocument,
+                sourceFile = gifMp4File,
+                mimeType = "video/mp4",
                 caption = caption,
                 qualityMode = OutboundQualityMode.GIF,
-                isVoiceNote = false,
                 durationSec = durationSec,
-                allowUnsavedColdStart = allowUnsavedColdStart
-            ).onFailure { err ->
+                allowUnsavedColdStart = allowUnsavedColdStart,
+                quoted = fullQuote(quoted)
+            ).getOrElse { err ->
                 showToast(err.message ?: appString(R.string.main_view_model_failed_to_send_gif))
+                return@launch
+            }
+            releasingOnFailure(listOf(reservation)) {
+                // GIF clips that are HEVC or otherwise unsupported go through the same conversion.
+                val plan = planReserved(gifMp4File, "video/mp4", isVideo = true, isViewOnce = false, reservations = listOf(reservation))
+                    ?: return@launch
+                WaRealtimeService.sendMediaMessage(
+                    context = appContext,
+                    chatJid = chatJid,
+                    quoted = fullQuote(quoted),
+                    sourceFile = plan.file,
+                    mimeType = plan.mimeType,
+                    forceDocument = plan.forceDocument,
+                    caption = caption,
+                    qualityMode = OutboundQualityMode.GIF,
+                    isVoiceNote = false,
+                    durationSec = durationSec,
+                    allowUnsavedColdStart = allowUnsavedColdStart,
+                    reservation = reservation
+                ).onFailure { err ->
+                    showToast(err.message ?: appString(R.string.main_view_model_failed_to_send_gif))
+                }
             }
         }
     }

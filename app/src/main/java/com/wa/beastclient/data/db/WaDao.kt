@@ -1627,6 +1627,27 @@ interface WaDao {
         upsertOutbox(row)
     }
 
+    /**
+     * Part A4.1: [message] takes the place of the bubble shown while its file was prepared, at the
+     * same time in the chat, and is queued to send. The bubble is overwritten as a whole, since
+     * its type and album can change once the file is ready. False when the user deleted the
+     * bubble in the meantime: then nothing is saved or queued.
+     */
+    @Transaction
+    suspend fun enqueueReservedOutgoingMessage(message: MessageEntity, row: OutboxEntity): Boolean {
+        val placeholder = getMessage(message.id) ?: return false
+        val pending = message.copy(timestamp = placeholder.timestamp)
+        upsertMessage(pending)
+        upsertIncomingMessageAndRefreshChat(
+            message = pending,
+            chatNameHint = "",
+            isGroup = pending.chatJid.endsWith("@g.us"),
+            incrementUnread = false
+        )
+        upsertOutbox(row)
+        return true
+    }
+
     /** WhatsApp has the message: one tick, and nothing left to send. */
     @Transaction
     suspend fun markOutboxSent(messageId: String) {
