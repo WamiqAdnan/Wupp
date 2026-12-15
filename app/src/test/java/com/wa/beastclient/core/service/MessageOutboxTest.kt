@@ -162,10 +162,10 @@ class MessageOutboxTest {
     }
 
     @Test
-    fun turnedDownWhileConnectedGivesUpOnTheThirdTry() {
+    fun turnedDownWhileConnectedGivesUpOnTheFifthTry() {
         assertEquals(SendFailure.Rejected(1, giveUp = false), classifySendFailure(0, stillConnected = true))
-        assertEquals(SendFailure.Rejected(2, giveUp = false), classifySendFailure(1, stillConnected = true))
-        assertEquals(SendFailure.Rejected(3, giveUp = true), classifySendFailure(2, stillConnected = true))
+        assertEquals(SendFailure.Rejected(4, giveUp = false), classifySendFailure(3, stillConnected = true))
+        assertEquals(SendFailure.Rejected(5, giveUp = true), classifySendFailure(4, stillConnected = true))
     }
 
     @Test
@@ -180,8 +180,8 @@ class MessageOutboxTest {
 
     @Test
     fun retriesAndBacklogArePacedNotBurst() {
-        assertEquals(5_000L, retryDelayMs(1))
-        assertEquals(15_000L, retryDelayMs(2))
+        assertEquals(2_000L, retryDelayMs(1))
+        assertEquals(60_000L, retryDelayMs(4))
         val random = Random(1)
         repeat(200) {
             val gap = backlogGapMs(random)

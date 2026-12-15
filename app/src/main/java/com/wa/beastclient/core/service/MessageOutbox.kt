@@ -36,7 +36,7 @@ import kotlin.random.Random
 object OutboxStatus {
     /** Waiting for a connection (clock). */
     const val PENDING = "PENDING"
-    /** WhatsApp turned it down several times while connected; waits for Retry. */
+    /** WhatsApp turned it down five times while connected, or its file is gone; waits for Retry. */
     const val FAILED = "FAILED"
 }
 
@@ -255,8 +255,10 @@ sealed class OutboxSend {
  * second copy.
  *
  * A try that fails because the connection dropped doesn't count. One that WhatsApp turns down
- * while connected counts; after [MAX_ATTEMPTS] the message is marked [OutboxStatus.FAILED] and
- * waits for the user to tap Retry.
+ * while connected counts, and the next try waits a little longer each time (Part A4.4: 2 s, 5 s,
+ * 15 s, 60 s). After [MAX_ATTEMPTS] the message is marked [OutboxStatus.FAILED], shows a red "!",
+ * and waits for the user to tap Retry. A message whose file is gone is marked at once: trying
+ * again can't help.
  *
  * Part A4.2: each chat has its own lane that sends its messages one at a time, in the order they
  * were written, and at most [MAX_IN_FLIGHT] sends run at once across all chats. A big video in one
@@ -264,10 +266,26 @@ sealed class OutboxSend {
  */
 object MessageOutbox {
     private const val TAG = "MessageOutbox"
-    internal const val MAX_ATTEMPTS = 3
+    /** The first try and four retries ([retryDelayMs]). */
+    internal const val MAX_ATTEMPTS = 5
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    @Volatile private var retryJob: Job? = null
+
+    /**
+     * Part A4.4: when each turned-down message may be tried again ([nowMs] time), by message id.
+     * Every trigger (a reconnect, a new message in the chat, the watchdog) honours it, so a
+     * message waits out its pause rather than being tried again early. Only Retry skips it. In
+     * memory: after a restart the message is tried once the app connects, with its count kept.
+     */
+    private val retryAt = ConcurrentHashMap<String, Long>()
+
+    /** One retry timer per chat: only a chat's first waiting message can be turned down. */
+    private val retryTimers = ConcurrentHashMap<String, Job>()
+
+    /** Test hook: the pause before the next try. */
+    @Volatile internal var retryDelay: (Int) -> Long = { retryDelayMs(it) }
+
+    private fun nowMs(): Long = System.nanoTime() / 1_000_000L
 
     /**
      * Part A4.2: at most this many messages go out at once, across all chats. A big video in one
@@ -591,6 +609,7 @@ object MessageOutbox {
     suspend fun retry(context: Context, messageId: String) {
         val dao = WaUiDatabase.getInstance(context).waDao()
         val row = dao.getOutboxRow(messageId) ?: return
+        retryAt.remove(messageId)
         dao.updateOutboxAttempt(messageId, attempts = 0, lastError = "")
         dao.markUnsent(row.messageId, OutboxStatus.PENDING)
         sendChatNow(context, row.chatJid)
@@ -664,6 +683,7 @@ object MessageOutbox {
                 val current = dao.getOutboxRow(row.messageId) ?: run {
                     // Deleted before it went out.
                     dropPreUpload(row.messageId)
+                    retryAt.remove(row.messageId)
                     return@withLock LaneStep.NEXT
                 }
                 val msg = dao.getMessage(current.messageId)
@@ -678,6 +698,13 @@ object MessageOutbox {
                     QueuedRowAction.SEND -> Unit
                 }
                 if (msg != null && isHeldBehindPreparing(chatJid, msg.timestamp)) {
+                    return@withLock LaneStep.STOP
+                }
+                // Turned down a moment ago: it waits out its pause, and the chat's later messages
+                // wait behind it to stay in order. Its timer starts the lane again.
+                val waitMs = (retryAt[current.messageId] ?: 0L) - nowMs()
+                if (waitMs > 0L) {
+                    scheduleRetry(context.applicationContext, chatJid, waitMs)
                     return@withLock LaneStep.STOP
                 }
                 val send = OutboxSend.fromJson(current.kind, current.payloadJson)
@@ -712,7 +739,8 @@ object MessageOutbox {
             return LaneStep.NEXT
         }
         if (error is kotlinx.coroutines.CancellationException) throw error
-        return when (val outcome = classifySendFailure(row.attempts, canSendNow())) {
+        val outcome = classifySendFailure(row.attempts, canSendNow(), permanent = error is MediaFileGone)
+        return when (outcome) {
             is SendFailure.ConnectionLost -> {
                 Log.i(TAG, "connection dropped while sending ${row.messageId}; will resend under the same id")
                 LaneStep.STOP
@@ -722,12 +750,15 @@ object MessageOutbox {
                 dao.updateOutboxAttempt(row.messageId, outcome.attempts, reason)
                 if (outcome.giveUp) {
                     AppLogManager.log("WARN", TAG, "message ${row.messageId} not sent after ${outcome.attempts} tries: $reason")
+                    retryAt.remove(row.messageId)
                     dao.markUnsent(row.messageId, OutboxStatus.FAILED)
                     // Marked not sent, it no longer holds back the chat's next messages.
                     LaneStep.NEXT
                 } else {
                     // Holds back the chat's later messages until it goes, so they stay in order.
-                    scheduleRetry(context.applicationContext, retryDelayMs(outcome.attempts))
+                    val pause = retryDelay(outcome.attempts)
+                    retryAt[row.messageId] = nowMs() + pause
+                    scheduleRetry(context.applicationContext, row.chatJid, pause)
                     LaneStep.STOP
                 }
             }
@@ -749,8 +780,9 @@ object MessageOutbox {
 
     /** Tests: drops a waiting retry and any lane state, so nothing runs into the next test. */
     internal fun resetForTest() {
-        retryJob?.cancel()
-        retryJob = null
+        retryTimers.values.forEach { it.cancel() }
+        retryTimers.clear()
+        retryAt.clear()
         synchronized(lanes) {
             lanes.values.forEach { it.cancel() }
             lanes.clear()
@@ -761,12 +793,16 @@ object MessageOutbox {
         preUploads.clear()
     }
 
-    private fun scheduleRetry(context: Context, delayMs: Long) {
-        if (retryJob?.isActive == true) return
-        retryJob = scope.launch {
+    /** Starts [chatJid]'s lane again in [delayMs], in place of any timer the chat already had. */
+    private fun scheduleRetry(context: Context, chatJid: String, delayMs: Long) {
+        val timer = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
             delay(delayMs)
-            flush(context)
+            retryTimers.remove(chatJid, coroutineContext[Job])
+            // Offline by then: the reconnect starts every lane again.
+            startLane(context, chatJid)
         }
+        retryTimers.put(chatJid, timer)?.cancel()
+        timer.start()
     }
 
     /** The bridge call for one queued message, under its own id. Throws when it didn't go out. */
@@ -809,8 +845,8 @@ object MessageOutbox {
                 send.forwardingScore
             )
             is OutboxSend.Media -> fileLocks.getOrPut(send.filePath) { Mutex() }.withLock {
-                check(File(send.filePath).let { it.exists() && it.length() > 0L }) {
-                    "media file is gone: ${send.filePath}"
+                if (!File(send.filePath).let { it.exists() && it.length() > 0L }) {
+                    throw MediaFileGone(send.filePath)
                 }
                 if (send.width > 0 || send.thumbnailPath.isNotBlank() || send.albumParentId.isNotBlank()) {
                     // Used once, by the send right after it.
@@ -863,6 +899,7 @@ object MessageOutbox {
     }
 
     private fun cleanUp(row: OutboxEntity) {
+        retryAt.remove(row.messageId)
         if (row.kind != OutboxSend.KIND_MEDIA) return
         dropPreUpload(row.messageId)
         val thumb = (OutboxSend.fromJson(row.kind, row.payloadJson) as? OutboxSend.Media)?.thumbnailPath
@@ -881,6 +918,9 @@ internal fun resolveQueuedRowAction(deliveryStatus: String?): QueuedRowAction = 
     else -> QueuedRowAction.SEND
 }
 
+/** The file to send was deleted or emptied: no retry can send it. */
+internal class MediaFileGone(path: String) : IllegalStateException("media file is gone: $path")
+
 internal sealed class SendFailure {
     /** The connection went away mid-send. Doesn't count as a try. */
     data object ConnectionLost : SendFailure()
@@ -888,14 +928,23 @@ internal sealed class SendFailure {
     data class Rejected(val attempts: Int, val giveUp: Boolean) : SendFailure()
 }
 
-internal fun classifySendFailure(previousAttempts: Int, stillConnected: Boolean): SendFailure {
-    if (!stillConnected) return SendFailure.ConnectionLost
+/** [permanent]: trying again can't help (the file is gone), so it is marked not sent at once. */
+internal fun classifySendFailure(previousAttempts: Int, stillConnected: Boolean, permanent: Boolean = false): SendFailure {
+    if (!stillConnected && !permanent) return SendFailure.ConnectionLost
     val attempts = previousAttempts + 1
-    return SendFailure.Rejected(attempts, giveUp = attempts >= MessageOutbox.MAX_ATTEMPTS)
+    return SendFailure.Rejected(attempts, giveUp = permanent || attempts >= MessageOutbox.MAX_ATTEMPTS)
 }
 
-/** Wait before trying a turned-down message again: 5 s, then 15 s. */
-internal fun retryDelayMs(attempts: Int): Long = if (attempts <= 1) 5_000L else 15_000L
+/**
+ * Part A4.4: the pause before trying a turned-down message again, after its [attempts]th try:
+ * 2 s, 5 s, 15 s, then 60 s. After [MessageOutbox.MAX_ATTEMPTS] tries it is marked not sent.
+ */
+internal fun retryDelayMs(attempts: Int): Long = when {
+    attempts <= 1 -> 2_000L
+    attempts == 2 -> 5_000L
+    attempts == 3 -> 15_000L
+    else -> 60_000L
+}
 
 /**
  * How long a send waits before it starts (Part A4.2). Only a backlog waits: a message that was
