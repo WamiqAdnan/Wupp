@@ -12,10 +12,13 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.unit.IntOffset
+import com.wa.beastclient.ui.theme.WuppRadius
 import kotlin.math.roundToInt
 
 /**
@@ -164,6 +167,21 @@ object WuppMotion {
     /** Back-button pop duration: reverse of N1 at screen * exitFactor (Part C3 N2). */
     val SCREEN_POP_MS: Int = exitMs(SCREEN_MS)
 
+    /** Target scale at full predictive-back progress so the exiting screen detaches like a card (Part C3 N3). */
+    const val PREDICTIVE_BACK_MIN_SCALE = 0.90f
+
+    /** Corner radius while a screen is dragged back with predictive back (Part C3 N3). */
+    val PREDICTIVE_BACK_CORNER_RADIUS = WuppRadius.Sheet
+
+    /** Swipe fraction by which rounded corners reach full radius so edges detach immediately. */
+    const val PREDICTIVE_BACK_CORNER_RAMP_END = 0.25f
+
+    /** Distance threshold (~1/3 of screen width) past which releasing a back swipe commits (Part C3 N3). */
+    const val PREDICTIVE_BACK_COMMIT_FRACTION = 1f / 3f
+
+    /** Forward/backward fling velocity (in screen widths per second) that commits or cancels early (Part C3 N3). */
+    const val PREDICTIVE_BACK_COMMIT_VELOCITY_FRACTION = 1.25f
+
     fun <T> screenSpec(): FiniteAnimationSpec<T> = tween(SCREEN_MS, easing = ScreenEasing)
 
     /** Faster screen exit spec for back-button navigation (Part C3 N2). */
@@ -172,6 +190,12 @@ object WuppMotion {
     /** Linear pop-duration spec so the underneath dim clears in sync with N2 pop and predictive back. */
     fun <T> gesturePopSpec(): FiniteAnimationSpec<T> = tween(SCREEN_POP_MS, easing = GestureEasing)
 
+    /** Reduced-motion enter fade spec (Part C2 rule 6). */
+    fun <T> reducedFadeEnterSpec(): FiniteAnimationSpec<T> = tween(REDUCED_FADE_MS)
+
+    /** Reduced-motion exit fade spec (faster exit, Part C2 rule 3 + rule 6). */
+    fun <T> reducedFadeExitSpec(): FiniteAnimationSpec<T> = tween(exitMs(REDUCED_FADE_MS))
+
     /** Target scrim alpha for a base screen underneath a pushed route (0 when visible or reduced motion). */
     fun underneathDimAlpha(state: EnterExitState, reducedMotion: Boolean): Float =
         if (reducedMotion || state == EnterExitState.Visible) 0f else BACKGROUND_DIM_ALPHA
@@ -179,6 +203,26 @@ object WuppMotion {
     /** Leading-edge hairline alpha while a screen is sliding over another (0 once settled). */
     fun edgeDividerAlpha(isTransitioning: Boolean, reducedMotion: Boolean): Float =
         if (isTransitioning && !reducedMotion) EDGE_DIVIDER_ALPHA else 0f
+
+    /** Scale of an exiting screen during predictive back (1.0 at rest down to 0.90 at full drag). */
+    fun predictiveBackScale(progress: Float, reducedMotion: Boolean): Float =
+        if (reducedMotion) 1f
+        else 1f - (1f - PREDICTIVE_BACK_MIN_SCALE) * progress.coerceIn(0f, 1f)
+
+    /** Fraction (0..1) of [PREDICTIVE_BACK_CORNER_RADIUS] applied during predictive back. */
+    fun predictiveBackCornerFraction(progress: Float, reducedMotion: Boolean): Float =
+        if (reducedMotion) 0f
+        else (progress.coerceIn(0f, 1f) / PREDICTIVE_BACK_CORNER_RAMP_END).coerceIn(0f, 1f)
+
+    /**
+     * Whether releasing a predictive-back swipe should commit or spring back (Part C3 N3):
+     * a quick forward fling commits even before 1/3, a backward fling cancels, otherwise ~1/3 wins.
+     */
+    fun shouldCommitPredictiveBack(progress: Float, velocityFractionPerSec: Float): Boolean = when {
+        velocityFractionPerSec >= PREDICTIVE_BACK_COMMIT_VELOCITY_FRACTION -> true
+        velocityFractionPerSec <= -PREDICTIVE_BACK_COMMIT_VELOCITY_FRACTION -> false
+        else -> progress >= PREDICTIVE_BACK_COMMIT_FRACTION
+    }
 
     private val screenOffsetSpec: FiniteAnimationSpec<IntOffset> = tween(SCREEN_MS, easing = ScreenEasing)
 
@@ -213,14 +257,21 @@ object WuppMotion {
 
     private val gestureOffsetSpec: FiniteAnimationSpec<IntOffset> = tween(SCREEN_POP_MS, easing = GestureEasing)
 
-    /** Going back with the back gesture: [pop], but following the finger evenly. */
+    private val gestureFloatSpec: FiniteAnimationSpec<Float> = tween(SCREEN_POP_MS, easing = GestureEasing)
+
+    /** Going back with the back gesture: slides toward end and scales to 0.90 evenly with the finger (Part C3 N3). */
     fun predictivePop(isRtl: Boolean, reducedMotion: Boolean): ContentTransform =
         if (reducedMotion) {
             fadeIn(tween(exitMs(REDUCED_FADE_MS), easing = GestureEasing)) togetherWith
                 fadeOut(tween(exitMs(REDUCED_FADE_MS), easing = GestureEasing))
         } else {
             slideInHorizontally(gestureOffsetSpec) { w -> pushExitOffset(w, isRtl) } togetherWith
-                slideOutHorizontally(gestureOffsetSpec) { w -> pushEnterOffset(w, isRtl) }
+                (slideOutHorizontally(gestureOffsetSpec) { w -> pushEnterOffset(w, isRtl) } +
+                    scaleOut(
+                        animationSpec = gestureFloatSpec,
+                        targetScale = PREDICTIVE_BACK_MIN_SCALE,
+                        transformOrigin = TransformOrigin.Center
+                    ))
         }
 
     /** Going back (back button, or a tap on the back arrow): reverse of [push] at screen * exitFactor (N2). */

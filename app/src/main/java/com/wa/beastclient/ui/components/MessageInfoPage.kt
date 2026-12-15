@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -32,10 +33,14 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -51,6 +56,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.wa.beastclient.R
 import com.wa.beastclient.core.i18n.appString
 import com.wa.beastclient.core.service.WaRealtimeService
@@ -59,6 +65,7 @@ import com.wa.beastclient.data.db.ContactEntity
 import com.wa.beastclient.data.db.GroupReceiptEntity
 import com.wa.beastclient.data.db.ChatMessage
 import com.wa.beastclient.data.db.WaDao
+import com.wa.beastclient.domain.appearance.HomeAppearanceManager
 import com.wa.beastclient.domain.contacts.ParticipantDisplayResolver
 import com.wa.beastclient.ui.ResolvedParticipantUi
 import com.wa.beastclient.ui.icons.Icon
@@ -103,6 +110,11 @@ internal fun MessageInfoPage(
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
         val colors = LocalWaColors.current
+        val context = LocalContext.current
+        val appearance by HomeAppearanceManager.config.collectAsStateWithLifecycle()
+        val reducedMotion = remember(appearance.reducedMotion, context) {
+            HomeAppearanceManager.isReducedMotionEffective(context, appearance)
+        }
         val view = LocalView.current
         SideEffect {
             (view.parent as? DialogWindowProvider)?.window?.let { window ->
@@ -117,21 +129,71 @@ internal fun MessageInfoPage(
 
         // 1 = off the trailing edge, 0 = fully shown. The back gesture drags it directly.
         val slide = remember { Animatable(1f) }
+        var isPredictiveBack by remember { mutableStateOf(false) }
         val scope = rememberCoroutineScope()
-        LaunchedEffect(Unit) { slide.animateTo(0f, WuppMotion.screenSpec()) }
+        LaunchedEffect(Unit) {
+            slide.animateTo(
+                targetValue = 0f,
+                animationSpec = if (reducedMotion) WuppMotion.reducedFadeEnterSpec() else WuppMotion.screenSpec()
+            )
+        }
         val close: () -> Unit = {
             scope.launch {
-                slide.animateTo(1f, WuppMotion.screenPopSpec())
+                isPredictiveBack = false
+                slide.animateTo(
+                    targetValue = 1f,
+                    animationSpec = if (reducedMotion) WuppMotion.reducedFadeExitSpec() else WuppMotion.screenPopSpec()
+                )
                 onDismiss()
             }
         }
         PredictiveBackHandler { progress ->
+            var receivedProgress = false
+            var lastProgress = slide.value
+            var lastTimeNanos = System.nanoTime()
+            var velocityPerSec = 0f
             try {
-                progress.collect { event -> slide.snapTo(event.progress) }
-                slide.animateTo(1f, WuppMotion.screenPopSpec())
+                progress.collect { event ->
+                    if (!receivedProgress) {
+                        receivedProgress = true
+                        isPredictiveBack = true
+                    }
+                    val now = System.nanoTime()
+                    val dtSec = (now - lastTimeNanos) / 1_000_000_000f
+                    if (dtSec > 0.001f) {
+                        velocityPerSec = (event.progress - lastProgress) / dtSec
+                        lastTimeNanos = now
+                        lastProgress = event.progress
+                    }
+                    slide.snapTo(event.progress)
+                }
+                if (reducedMotion) {
+                    slide.animateTo(1f, WuppMotion.reducedFadeExitSpec())
+                } else if (receivedProgress) {
+                    // Carry finger release velocity smoothly into springGesture (Part C3 N3).
+                    slide.animateTo(
+                        targetValue = 1f,
+                        animationSpec = WuppMotion.springGesture(),
+                        initialVelocity = velocityPerSec.coerceAtLeast(0f)
+                    )
+                } else {
+                    slide.animateTo(1f, WuppMotion.screenPopSpec())
+                }
                 onDismiss()
             } catch (e: CancellationException) {
-                scope.launch { slide.animateTo(0f, WuppMotion.springGesture()) }
+                val cancelVelocity = velocityPerSec.coerceAtMost(0f)
+                scope.launch {
+                    if (reducedMotion) {
+                        slide.animateTo(0f, WuppMotion.reducedFadeEnterSpec())
+                    } else {
+                        slide.animateTo(
+                            targetValue = 0f,
+                            animationSpec = WuppMotion.springGesture(),
+                            initialVelocity = cancelVelocity
+                        )
+                    }
+                    isPredictiveBack = false
+                }
                 throw e
             }
         }
@@ -142,7 +204,32 @@ internal fun MessageInfoPage(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .graphicsLayer { translationX = slide.value * widthPx * if (isRtl) -1f else 1f }
+                    .graphicsLayer {
+                        val p = slide.value
+                        if (reducedMotion) {
+                            alpha = (1f - p).coerceIn(0f, 1f)
+                            translationX = 0f
+                            scaleX = 1f
+                            scaleY = 1f
+                            shape = RectangleShape
+                            clip = false
+                        } else {
+                            alpha = 1f
+                            translationX = p * widthPx * if (isRtl) -1f else 1f
+                            val backProgress = if (isPredictiveBack) p else 0f
+                            val scale = WuppMotion.predictiveBackScale(backProgress, reducedMotion)
+                            scaleX = scale
+                            scaleY = scale
+                            val cornerFraction = WuppMotion.predictiveBackCornerFraction(backProgress, reducedMotion)
+                            if (cornerFraction > 0.001f) {
+                                shape = RoundedCornerShape(WuppMotion.PREDICTIVE_BACK_CORNER_RADIUS * cornerFraction)
+                                clip = true
+                            } else {
+                                shape = RectangleShape
+                                clip = false
+                            }
+                        }
+                    }
                     .background(colors.appSurface)
             ) {
                 MessageInfoContent(

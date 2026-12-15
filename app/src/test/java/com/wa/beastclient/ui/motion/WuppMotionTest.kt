@@ -117,4 +117,28 @@ class WuppMotionTest {
         assertEquals(0f, WuppMotion.edgeDividerAlpha(isTransitioning = false, reducedMotion = false), 0f)
         assertEquals(0f, WuppMotion.edgeDividerAlpha(isTransitioning = true, reducedMotion = true), 0f)
     }
+
+    @Test
+    fun predictiveBackScalesToNinetyPercentAndRoundsCorners() {
+        assertEquals(1f, WuppMotion.predictiveBackScale(0f, reducedMotion = false), 0.0001f)
+        assertEquals(0.95f, WuppMotion.predictiveBackScale(0.5f, reducedMotion = false), 0.0001f)
+        assertEquals(WuppMotion.PREDICTIVE_BACK_MIN_SCALE, WuppMotion.predictiveBackScale(1f, reducedMotion = false), 0.0001f)
+        assertEquals(1f, WuppMotion.predictiveBackScale(0.8f, reducedMotion = true), 0.0001f)
+
+        assertEquals(0f, WuppMotion.predictiveBackCornerFraction(0f, reducedMotion = false), 0.0001f)
+        assertEquals(0.5f, WuppMotion.predictiveBackCornerFraction(WuppMotion.PREDICTIVE_BACK_CORNER_RAMP_END / 2f, reducedMotion = false), 0.0001f)
+        assertEquals(1f, WuppMotion.predictiveBackCornerFraction(WuppMotion.PREDICTIVE_BACK_CORNER_RAMP_END, reducedMotion = false), 0.0001f)
+        assertEquals(1f, WuppMotion.predictiveBackCornerFraction(1f, reducedMotion = false), 0.0001f)
+        assertEquals(0f, WuppMotion.predictiveBackCornerFraction(1f, reducedMotion = true), 0.0001f)
+    }
+
+    @Test
+    fun predictiveBackCommitRespectsThresholdAndFlingVelocity() {
+        assertTrue(!WuppMotion.shouldCommitPredictiveBack(progress = 0.2f, velocityFractionPerSec = 0f))
+        assertTrue(WuppMotion.shouldCommitPredictiveBack(progress = 0.4f, velocityFractionPerSec = 0f))
+        // Quick forward fling commits even before 1/3 distance.
+        assertTrue(WuppMotion.shouldCommitPredictiveBack(progress = 0.15f, velocityFractionPerSec = WuppMotion.PREDICTIVE_BACK_COMMIT_VELOCITY_FRACTION))
+        // Quick backward fling cancels even slightly past 1/3 distance.
+        assertTrue(!WuppMotion.shouldCommitPredictiveBack(progress = 0.45f, velocityFractionPerSec = -WuppMotion.PREDICTIVE_BACK_COMMIT_VELOCITY_FRACTION))
+    }
 }

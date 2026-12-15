@@ -19,7 +19,6 @@ import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.widget.Toast
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -340,8 +339,7 @@ fun ContactInfoScreen(
     onBack: () -> Unit,
     onOpenChat: (String) -> Unit
 ) {
-    BackHandler(onBack = onBack)
-
+    // Navigation 3's NavDisplay owns system back + predictive back for this route (Part C3 N3).
     val context = LocalContext.current
     val colors = LocalWaColors.current
     val dao = remember { WaUiDatabase.getInstance(context).waDao() }

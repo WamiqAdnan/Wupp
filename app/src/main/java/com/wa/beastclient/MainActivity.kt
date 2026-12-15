@@ -86,7 +86,7 @@ import androidx.navigation3.ui.NavDisplay
 import com.wa.beastclient.core.shortcuts.AppShortcutManager
 import com.wa.beastclient.ui.navigation.WuppBackStackOps
 import com.wa.beastclient.ui.navigation.WuppRoute
-import com.wa.beastclient.ui.navigation.navLeadingEdgeDivider
+import com.wa.beastclient.ui.navigation.navPushedScreenChrome
 import com.wa.beastclient.ui.navigation.navUnderneathDim
 import com.wa.beastclient.ui.theme.WuppRadius
 import kotlinx.coroutines.Dispatchers
@@ -643,8 +643,8 @@ open class MainActivity : FragmentActivity() {
                                         Box(
                                             modifier = Modifier
                                                 .fillMaxSize()
-                                                .navLeadingEdgeDivider(
-                                                    isTransitioning = { !chatSettled() },
+                                                .navPushedScreenChrome(
+                                                    transition = chatNavTransition,
                                                     isRtl = isRtlLayout,
                                                     reducedMotion = reducedMotionNav
                                                 )
@@ -664,8 +664,8 @@ open class MainActivity : FragmentActivity() {
                                     Box(
                                         modifier = Modifier
                                             .fillMaxSize()
-                                            .navLeadingEdgeDivider(
-                                                isTransitioning = { !contactInfoTransition.isSettledOnScreen() },
+                                            .navPushedScreenChrome(
+                                                transition = contactInfoTransition,
                                                 isRtl = isRtlLayout,
                                                 reducedMotion = reducedMotionNav
                                             )

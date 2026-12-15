@@ -1,5 +1,10 @@
 # Changelog
 
+## [Unreleased]
+
+### ⚡ Improvements
+- Swiping back from a chat, contact info, or message info now gently shrinks the screen with rounded corners as it reveals the page behind it.
+
 ## [1.1.4-pre.4] - 2026-12-15
 
 ### ✨ New
