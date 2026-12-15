@@ -1408,8 +1408,25 @@ interface WaDao {
     @Query("UPDATE messages SET has_hd_copy = 1 WHERE id IN (:messageIds) AND has_hd_copy = 0")
     suspend fun markHasHdCopy(messageIds: List<String>)
 
+    /** Writes [message] as given, status included. Use [upsertMessage]. */
     @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun upsertMessage(message: MessageEntity)
+    suspend fun insertOrReplaceMessage(message: MessageEntity)
+
+    @Query("SELECT delivery_status, delivered_at, read_at, played_at FROM messages WHERE id = :messageId LIMIT 1")
+    suspend fun getDeliveryState(messageId: String): MessageDeliveryState?
+
+    /**
+     * Saves [message] whole, except that its ticks never go backwards (Part A4.7): a message
+     * saved again (an echo of your own, a history sync, an edit, a copy read before a receipt
+     * landed) keeps the furthest status it reached and the first time it was delivered, read and
+     * played. That holds for incoming ones too, so a message you read never turns unread again.
+     * Moving between waiting and not sent goes through [markUnsent].
+     */
+    @Transaction
+    suspend fun upsertMessage(message: MessageEntity) {
+        val stored = getDeliveryState(message.id)
+        insertOrReplaceMessage(if (stored == null) message else message.keepingDeliveryProgress(stored))
+    }
 
     @Query(
         """
@@ -2479,6 +2496,10 @@ interface WaDao {
             }
         }
         if (existing != null) {
+            // Part A4.7: the bubble and the chat list show what was actually stored.
+            effectiveMessage = effectiveMessage.copy(
+                deliveryStatus = furthestDeliveryStatus(existing.deliveryStatus, effectiveMessage.deliveryStatus)
+            )
             val existingHasFile = !existing.localMediaPath.isNullOrBlank() &&
                 java.io.File(existing.localMediaPath).let { it.exists() && it.length() > 0L }
             val resolvedVo = effectiveMessage.isViewOnce || existing.isViewOnce
@@ -2583,7 +2604,13 @@ interface WaDao {
                     lastMessagePreview = if (shouldAdvancePreview) preview else existingChat.lastMessagePreview,
                     lastMessageType = if (shouldAdvancePreview) effectiveType else existingChat.lastMessageType,
                     lastMessageFromMe = if (shouldAdvancePreview) effectiveMessage.isFromMe else existingChat.lastMessageFromMe,
-                    lastMessageStatus = if (shouldAdvancePreview) effectiveMessage.deliveryStatus else existingChat.lastMessageStatus,
+                    lastMessageStatus = when {
+                        !shouldAdvancePreview -> existingChat.lastMessageStatus
+                        // The same message again: its preview's ticks don't go backwards either.
+                        existingChat.lastMessageId == effectiveMessage.id ->
+                            furthestDeliveryStatus(existingChat.lastMessageStatus, effectiveMessage.deliveryStatus)
+                        else -> effectiveMessage.deliveryStatus
+                    },
                     lastMessageIsDeleted = if (shouldAdvancePreview) effectiveMessage.isDeletedBySender else existingChat.lastMessageIsDeleted,
                     lastMessageTimestamp = maxOf(existingChat.lastMessageTimestamp, effectiveMessage.timestamp),
                     lastMessageSenderName = if (shouldAdvancePreview) incomingSenderName else existingChat.lastMessageSenderName,
