@@ -100,6 +100,9 @@ private val VOICE_WAVE_TOP = 6.dp
 private val VOICE_WAVE_HEIGHT = 30.dp
 private val VOICE_PLAY_TOP = VOICE_WAVE_TOP + VOICE_WAVE_HEIGHT / 2 - VOICE_PLAY_SIZE / 2
 
+/** The disc behind a music file's headphones: the same warm orange in light and dark. */
+private val MUSIC_FILE_DISC = Color(0xFFF5A623)
+
 /**
  * Voice message bubble, laid out like WhatsApp's:
  * - Sent: your picture with a mic badge, then play, then the waveform. Received: play, the
@@ -370,7 +373,7 @@ fun VoiceNoteBubble(
                             modifier = Modifier
                                 .matchParentSize()
                                 .clip(CircleShape)
-                                .background(colors.warningAmber),
+                                .background(MUSIC_FILE_DISC),
                             contentAlignment = Alignment.Center
                         ) {
                             androidx.compose.material3.Icon(

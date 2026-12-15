@@ -67,7 +67,7 @@ class VoiceNoteWaveformScreenshotTest {
         chatJid = "1@g.us",
         senderJid = "2@s.whatsapp.net",
         isFromMe = fromMe,
-        timestamp = 0L,
+        timestamp = 1_765_800_000_000L,
         msgType = type,
         durationSec = seconds,
         waveformCsv = waveform,
