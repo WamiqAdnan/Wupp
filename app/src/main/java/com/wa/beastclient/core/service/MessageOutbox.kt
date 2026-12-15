@@ -359,9 +359,15 @@ object MessageOutbox {
         preUploads[messageId] = PreUpload(claimed, job)
     }
 
-    /** Forgets [messageId]'s early upload: its message went, or won't. */
+    /**
+     * Forgets [messageId]'s early upload, and any upload the bridge kept for its retry (Part
+     * A4.5): its message went, or won't.
+     */
     private fun dropPreUpload(messageId: String) {
-        val pending = preUploads.remove(messageId) ?: return
+        val pending = preUploads.remove(messageId) ?: run {
+            runCatching { preUploadDropper(messageId) }
+            return
+        }
         pending.claimed.set(true)
         pending.job.cancel()
         // An upload already under way finishes first; forget it once it has.
@@ -807,6 +813,9 @@ object MessageOutbox {
 
     /** The bridge call for one queued message, under its own id. Throws when it didn't go out. */
     private suspend fun sendNow(context: Context, dao: WaDao, messageId: String, send: OutboxSend) {
+        // Part A4.5: every try goes under the id the message was written with. A blank one would
+        // let the bridge pick a new id on each try, and a retry could arrive as a second copy.
+        check(messageId.isNotBlank()) { "queued message has no id" }
         WaRealtimeService.markChatReadBeforeOutboundReplyIfNeeded(dao, send.chatJid)
         val sentId = when (send) {
             is OutboxSend.Text -> Whatsbridge.sendTextMessage(

@@ -2493,11 +2493,15 @@ pub async fn send_media_message(
     // points at the copy already on WhatsApp's servers, like WhatsApp does, while that copy has a
     // good while left. Otherwise the file goes up now.
     let pre_uploaded = take_pre_upload(message_id, file_path, media_type, now_secs());
-    let reused = if pre_uploaded.is_some() || reuse_media_id.is_empty() || is_view_once_out {
-        pre_uploaded
-    } else {
+    let wants_forward_copy = pre_uploaded.is_none() && !reuse_media_id.is_empty() && !is_view_once_out;
+    let reused = if wants_forward_copy {
         reusable_server_copy(runtime, reuse_media_id, media_type, now_secs()).await
+    } else {
+        pre_uploaded
     };
+    // Part A4.5: a forward's copy belongs to the message it came from; any other is this
+    // message's own upload and is kept for its retry.
+    let own_upload = !(wants_forward_copy && reused.is_some());
     let upload = match reused {
         Some(copy) => copy,
         None => {
@@ -2513,6 +2517,15 @@ pub async fn send_media_message(
                     .map_err(|e| format!("media upload failed: {e}"))?,
             )
         }
+    };
+
+    // Part A4.5: if this send fails, its retry (same message id) sends this same upload instead
+    // of uploading again, so a retry is exactly the message that may already have gone out.
+    let mut keep_for_retry = KeepUploadForRetry {
+        message_id: message_id.to_string(),
+        file_path: file_path.to_string(),
+        media_type,
+        copy: own_upload.then(|| upload.clone()),
     };
 
     let file_name = Path::new(file_path)
@@ -2801,6 +2814,8 @@ pub async fn send_media_message(
         .await
         .map_err(|e| format!("send media failed: {e}"))?;
     let sent_id = result.message_id.to_string();
+    // Sent: nothing to keep for a retry.
+    keep_for_retry.copy = None;
     if let Some(shared) = runtime.shared_db_arc() {
         if let Some(ref aud) = sent_sticker_sound {
             let row = sticker_sound_meta(
@@ -2921,6 +2936,7 @@ fn sent_sticker_sound_meta(
 
 /// Where a file sits on WhatsApp's servers: fresh from an upload, or the copy an earlier message
 /// already points at (a forward).
+#[derive(Clone)]
 struct ServerCopy {
     url: String,
     direct_path: String,
@@ -2999,6 +3015,34 @@ fn take_pre_upload(message_id: &str, file_path: &str, media_type: MediaType, now
         None => true,
     };
     lasts.then_some(pre.copy)
+}
+
+/// Part A4.5: holds a message's own upload while its send runs. Unless the send succeeds (and
+/// [copy] is cleared), it is kept like an upload made at Send, so the retry under the same id
+/// reuses it. Runs on every way out: an error, or the send being called off.
+struct KeepUploadForRetry {
+    message_id: String,
+    file_path: String,
+    media_type: MediaType,
+    copy: Option<ServerCopy>,
+}
+
+impl Drop for KeepUploadForRetry {
+    fn drop(&mut self) {
+        let Some(copy) = self.copy.take() else { return };
+        if self.message_id.is_empty() {
+            return;
+        }
+        store_pre_upload(
+            &self.message_id,
+            PreUpload {
+                file_path: std::mem::take(&mut self.file_path),
+                media_type: self.media_type,
+                copy,
+                uploaded_at: now_secs(),
+            },
+        );
+    }
 }
 
 /// Forgets the upload made for [message_id] (its send was dropped).
@@ -3716,6 +3760,47 @@ mod tests {
         assert!(take_pre_upload("PRE_SOON", "/m/a.jpg", MediaType::Image, now).is_none());
         store_pre_upload("PRE_LATER", pre("/m/a.jpg", MediaType::Image, &later, now));
         assert!(take_pre_upload("PRE_LATER", "/m/a.jpg", MediaType::Image, now).is_some());
+    }
+
+    #[test]
+    fn a_failed_send_keeps_its_own_upload_for_the_retry() {
+        {
+            let _failed = KeepUploadForRetry {
+                message_id: "KEEP_FAIL".to_string(),
+                file_path: "/m/a.mp4".to_string(),
+                media_type: MediaType::Video,
+                copy: Some(server_copy("/v/t62/a")),
+            };
+        }
+        let copy = take_pre_upload("KEEP_FAIL", "/m/a.mp4", MediaType::Video, 2).expect("kept");
+        assert_eq!(copy.streaming_sidecar, Some(vec![9]));
+    }
+
+    #[test]
+    fn a_sent_message_or_a_forward_keeps_nothing() {
+        {
+            let mut sent = KeepUploadForRetry {
+                message_id: "KEEP_SENT".to_string(),
+                file_path: "/m/a.jpg".to_string(),
+                media_type: MediaType::Image,
+                copy: Some(server_copy("/v/t62/a")),
+            };
+            sent.copy = None;
+            let _forward = KeepUploadForRetry {
+                message_id: "KEEP_FWD".to_string(),
+                file_path: "/m/a.jpg".to_string(),
+                media_type: MediaType::Image,
+                copy: None,
+            };
+            let _no_id = KeepUploadForRetry {
+                message_id: String::new(),
+                file_path: "/m/a.jpg".to_string(),
+                media_type: MediaType::Image,
+                copy: Some(server_copy("/v/t62/a")),
+            };
+        }
+        assert!(take_pre_upload("KEEP_SENT", "/m/a.jpg", MediaType::Image, 2).is_none());
+        assert!(take_pre_upload("KEEP_FWD", "/m/a.jpg", MediaType::Image, 2).is_none());
     }
 
     #[test]
