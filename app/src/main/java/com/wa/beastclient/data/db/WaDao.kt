@@ -1536,6 +1536,22 @@ interface WaDao {
     @Query("SELECT * FROM outbox ORDER BY created_at ASC, rowid ASC")
     suspend fun getOutbox(): List<OutboxEntity>
 
+    /** Chats with messages waiting to go out (Part A4.2: one send lane each). */
+    @Query("SELECT DISTINCT chat_jid FROM outbox LIMIT 5000")
+    suspend fun getOutboxChats(): List<String>
+
+    /**
+     * [chatJid]'s waiting messages in the order they were written, as the chat shows them. A
+     * photo whose file took a while to prepare was queued late but still goes before the text
+     * written after it.
+     */
+    @Query(
+        "SELECT o.* FROM outbox o LEFT JOIN messages m ON m.id = o.message_id " +
+            "WHERE o.chat_jid = :chatJid " +
+            "ORDER BY COALESCE(m.timestamp, o.created_at) ASC, o.created_at ASC, o.rowid ASC LIMIT 1000"
+    )
+    suspend fun getOutboxForChat(chatJid: String): List<OutboxEntity>
+
     @Query("SELECT * FROM outbox WHERE message_id = :messageId")
     suspend fun getOutboxRow(messageId: String): OutboxEntity?
 
