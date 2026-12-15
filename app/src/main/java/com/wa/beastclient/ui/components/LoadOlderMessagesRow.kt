@@ -28,7 +28,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.wa.beastclient.R
+import com.wa.beastclient.core.service.OlderHistoryExhausted
 import com.wa.beastclient.core.service.WaRealtimeService
+import com.wa.beastclient.core.service.shouldAutoLoadOlder
 import com.wa.beastclient.core.service.WaRealtimeService.Companion.OlderMessagesResult
 import com.wa.beastclient.data.db.WaUiDatabase
 import com.wa.beastclient.ui.icons.Icon
@@ -40,11 +42,13 @@ import kotlinx.coroutines.launch
 private const val OLDER_MESSAGES_WAIT_MS = 25_000L
 
 /**
- * Shown above the oldest loaded message (#428). A tap asks our phone for older messages; they
- * arrive as a normal history batch and slide in above. Nothing is sent unless tapped.
+ * Shown above the oldest loaded message (#428). Asks our phone for older messages; they arrive
+ * as a normal history batch and slide in above. It asks by itself once each time the row
+ * scrolls into view, but only after you've scrolled the chat yourself ([userScrolled]), so just
+ * opening a short chat sends nothing (Part A5). The button stays for asking again.
  */
 @Composable
-fun LoadOlderMessagesRow(chatJid: String) {
+fun LoadOlderMessagesRow(chatJid: String, userScrolled: Boolean = false) {
     val context = LocalContext.current
     val colors = LocalWaColors.current
     val scope = rememberCoroutineScope()
@@ -61,6 +65,7 @@ fun LoadOlderMessagesRow(chatJid: String) {
         if (loading && asked != null && now != null && now < asked) {
             loading = false
             noteRes = null
+            OlderHistoryExhausted.clear(chatJid)
         }
     }
     // The phone can be offline or have nothing older; don't spin forever.
@@ -70,7 +75,33 @@ fun LoadOlderMessagesRow(chatJid: String) {
             if (loading) {
                 loading = false
                 noteRes = R.string.chat_load_older_none
+                OlderHistoryExhausted.mark(chatJid)
             }
+        }
+    }
+
+    fun ask(automatic: Boolean) {
+        noteRes = null
+        scope.launch {
+            when (WaRealtimeService.requestOlderMessages(context.applicationContext, chatJid)) {
+                OlderMessagesResult.REQUESTED -> {
+                    oldestWhenAsked = oldestTs ?: Long.MAX_VALUE
+                    loading = true
+                }
+                // An automatic ask that's held back or can't go out stays quiet; the button is there.
+                OlderMessagesResult.COOLDOWN -> if (!automatic) noteRes = R.string.chat_load_older_wait
+                OlderMessagesResult.OFFLINE -> if (!automatic) noteRes = R.string.chat_load_older_offline
+                OlderMessagesResult.NOTHING_TO_ANCHOR -> if (!automatic) noteRes = R.string.chat_load_older_none
+                OlderMessagesResult.FAILED -> noteRes = R.string.chat_load_older_failed
+            }
+        }
+    }
+
+    // Reached the top after scrolling: ask once, like WhatsApp loading more as you scroll up.
+    // Runs again only when the row leaves and comes back into view.
+    LaunchedEffect(chatJid, userScrolled) {
+        if (shouldAutoLoadOlder(userScrolled, loading, OlderHistoryExhausted.contains(chatJid))) {
+            ask(automatic = true)
         }
     }
 
@@ -89,19 +120,8 @@ fun LoadOlderMessagesRow(chatJid: String) {
         } else {
             FilledTonalButton(
                 onClick = {
-                    noteRes = null
-                    scope.launch {
-                        when (WaRealtimeService.requestOlderMessages(context.applicationContext, chatJid)) {
-                            OlderMessagesResult.REQUESTED -> {
-                                oldestWhenAsked = oldestTs ?: Long.MAX_VALUE
-                                loading = true
-                            }
-                            OlderMessagesResult.COOLDOWN -> noteRes = R.string.chat_load_older_wait
-                            OlderMessagesResult.OFFLINE -> noteRes = R.string.chat_load_older_offline
-                            OlderMessagesResult.NOTHING_TO_ANCHOR -> noteRes = R.string.chat_load_older_none
-                            OlderMessagesResult.FAILED -> noteRes = R.string.chat_load_older_failed
-                        }
-                    }
+                    OlderHistoryExhausted.clear(chatJid)
+                    ask(automatic = false)
                 },
                 colors = ButtonDefaults.filledTonalButtonColors(containerColor = colors.elevatedBar, contentColor = colors.textPrimary)
             ) {

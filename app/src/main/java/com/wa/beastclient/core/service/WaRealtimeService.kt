@@ -6426,8 +6426,9 @@ class WaRealtimeService : Service() {
 
         /**
          * "Load older messages" (#428): asks our own phone for the messages before the oldest one
-         * we have, the same request WhatsApp Web sends. Only runs on a tap. Held back to one per
-         * chat every 15 seconds and one overall every 5 seconds, so repeated taps send nothing.
+         * we have, the same request WhatsApp Web sends. Runs on a tap, or once when you scroll to
+         * the top of a chat (Part A5). Held back to one per chat every 30 seconds and one overall
+         * every 5 seconds, so repeated taps or scrolls send nothing.
          */
         suspend fun requestOlderMessages(context: Context, chatJid: String): OlderMessagesResult = withContext(Dispatchers.IO) {
             val clean = chatJid.trim()
@@ -6440,10 +6441,7 @@ class WaRealtimeService : Service() {
                 return@withContext OlderMessagesResult.OFFLINE
             }
             val now = SystemClock.elapsedRealtime()
-            val lastForChat = olderMessagesRequestedAt[clean]
-            if ((lastForChat != null && now - lastForChat < OLDER_MESSAGES_CHAT_COOLDOWN_MS) ||
-                now - lastOlderMessagesRequestAt < OLDER_MESSAGES_GLOBAL_COOLDOWN_MS
-            ) {
+            if (olderMessagesOnCooldown(now, olderMessagesRequestedAt[clean], lastOlderMessagesRequestAt)) {
                 return@withContext OlderMessagesResult.COOLDOWN
             }
             val oldest = WaUiDatabase.getInstance(context).waDao().getOldestServerMessage(clean)
@@ -6461,8 +6459,6 @@ class WaRealtimeService : Service() {
             )
         }
 
-        private const val OLDER_MESSAGES_CHAT_COOLDOWN_MS = 15_000L
-        private const val OLDER_MESSAGES_GLOBAL_COOLDOWN_MS = 5_000L
         private const val OLDER_MESSAGES_BATCH = 50
 
         private const val PRESENCE_RESUBSCRIBE_MS = 10 * 60_000L

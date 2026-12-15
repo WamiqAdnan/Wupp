@@ -796,6 +796,14 @@ fun ChatScreen(
     // Tapping a call in the chat asks first (voice or video) instead of calling straight away.
     var callBackConfirmIsVideo by remember(chatJid) { mutableStateOf<Boolean?>(null) }
     val listState = remember(chatJid) { LazyListState() }
+    // Set once you drag the chat yourself; jumps to a reply or to the bottom don't count. The
+    // "load older from phone" row only asks by itself after this (Part A5).
+    var userScrolledChat by remember(chatJid) { mutableStateOf(false) }
+    LaunchedEffect(listState) {
+        listState.interactionSource.interactions
+            .first { it is androidx.compose.foundation.interaction.DragInteraction.Start }
+        userScrolledChat = true
+    }
     // Decode photo/video previews a few rows ahead of the scroll, so they appear instantly
     // and already at their real size instead of popping in.
     val screenSettled = LocalScreenSettled.current
@@ -3219,7 +3227,7 @@ fun ChatScreen(
                         pagedItems.loadState.append.endOfPaginationReached
                     ) {
                         item(key = "load_older_messages", contentType = "load_older") {
-                            LoadOlderMessagesRow(chatJid)
+                            LoadOlderMessagesRow(chatJid, userScrolled = userScrolledChat)
                         }
                     }
                 }
