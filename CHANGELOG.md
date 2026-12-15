@@ -15,6 +15,7 @@
 - A scheduled message can no longer go out twice, and resending a photo or video after a hiccup no longer uploads it again.
 - Forwards and messages sent to many chats now stay spaced out even when they go out after reconnecting, and forwarding several messages sends them chat by chat.
 - Ticks no longer go backwards when a message is synced or saved again, and messages you read stay read.
+- One grey tick now means WhatsApp really has your message, and a message WhatsApp refuses shows "Not sent" instead of a false tick.
 
 ## [1.1.4-pre.4] - 2026-12-15
 

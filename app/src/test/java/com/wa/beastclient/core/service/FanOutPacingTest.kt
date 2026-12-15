@@ -51,6 +51,8 @@ class FanOutPacingTest {
         }
         dao = WaUiDatabase.getInstance(app).waDao()
         MessageOutbox.resetForTest()
+        // These tests are about other parts of sending; ServerAckTickTest covers the ack.
+        MessageOutbox.waitForServerAck = false
         MessageOutbox.connectedCheck = { true }
         MessageOutbox.backlogGap = { 0L }
         MessageOutbox.sender = { _: Context, _: WaDao, id: String, _: OutboxSend ->

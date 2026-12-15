@@ -32,7 +32,7 @@ import java.io.File
         GroupMemberSyncEntity::class,
         AccountCacheEntity::class
     ],
-    version = 22,
+    version = 23,
     exportSchema = true
 )
 abstract class WaUiDatabase : RoomDatabase() {
@@ -303,6 +303,13 @@ abstract class WaUiDatabase : RoomDatabase() {
             }
         }
 
+        /** A queued message remembers when it first went out, while it waits for WhatsApp's ack. */
+        internal val MIGRATION_22_23 = object : Migration(22, 23) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `outbox` ADD COLUMN `sent_at` INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         fun getInstance(context: Context): WaUiDatabase {
             AccountManager.init(context)
             return INSTANCE ?: synchronized(this) {
@@ -332,7 +339,8 @@ abstract class WaUiDatabase : RoomDatabase() {
                         MIGRATION_18_19,
                         MIGRATION_19_20,
                         MIGRATION_20_21,
-                        MIGRATION_21_22
+                        MIGRATION_21_22,
+                        MIGRATION_22_23
                     )
                     .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
                     .addCallback(ConnectionSetupCallback)

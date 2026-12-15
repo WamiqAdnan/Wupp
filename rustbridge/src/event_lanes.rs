@@ -118,6 +118,7 @@ pub const EVENT_LANE_TABLE: &[(&str, EventLane)] = &[
     ("MESSAGE_UPSERT", EventLane::Critical),
     ("STATUS_UPSERT", EventLane::Critical),
     ("RECEIPT", EventLane::Critical),
+    ("SERVER_ACK", EventLane::Critical),
     ("MESSAGE_EDIT", EventLane::Critical),
     ("MESSAGE_REVOKE", EventLane::Critical),
     ("MESSAGE_REACTION", EventLane::Critical),
@@ -169,6 +170,7 @@ pub fn lane_for_event(event_type: &str) -> EventLane {
         "MESSAGE_UPSERT"
         | "STATUS_UPSERT"
         | "RECEIPT"
+        | "SERVER_ACK"
         | "MESSAGE_EDIT"
         | "MESSAGE_REVOKE"
         | "MESSAGE_REACTION"

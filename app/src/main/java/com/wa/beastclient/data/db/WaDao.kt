@@ -1578,6 +1578,10 @@ interface WaDao {
     @Query("UPDATE outbox SET attempts = :attempts, last_error = :lastError WHERE message_id = :messageId")
     suspend fun updateOutboxAttempt(messageId: String, attempts: Int, lastError: String)
 
+    /** The message went out to WhatsApp; keeps the first time. */
+    @Query("UPDATE outbox SET sent_at = :sentAt WHERE message_id = :messageId AND sent_at = 0")
+    suspend fun markOutboxWritten(messageId: String, sentAt: Long)
+
     @Query("UPDATE outbox SET payload_json = :payloadJson WHERE message_id = :messageId")
     suspend fun updateOutboxPayload(messageId: String, payloadJson: String)
 
@@ -1681,7 +1685,7 @@ interface WaDao {
         return true
     }
 
-    /** WhatsApp has the message: one tick, and nothing left to send. */
+    /** WhatsApp confirmed it has the message: one tick, and nothing left to send. */
     @Transaction
     suspend fun markOutboxSent(messageId: String) {
         deleteOutboxRow(messageId)

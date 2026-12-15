@@ -322,6 +322,33 @@ object MessageOutbox {
 
     internal const val FAN_OUT_QUIET_MS = 60_000L
 
+    /**
+     * True one tick: a message keeps its clock until WhatsApp confirms it has it (the server's
+     * ack), like WhatsApp itself, not just until it leaves the phone. Its outbox row stays until
+     * then, marked as gone out, so a lost ack means it is sent again under the same id after a
+     * reconnect or a restart. A turn-down (nack) shows "Not sent", or is tried again for the few
+     * codes where that can help ([isRetryableNack]). No ack within [ACK_TIMEOUT_MS] while still
+     * connected counts as one turned-down try.
+     */
+    internal const val ACK_TIMEOUT_MS = 30_000L
+
+    /** Ids that went out on this connection and wait for their ack, each with its timeout. */
+    private val awaitingAck = ConcurrentHashMap<String, Job>()
+
+    /** Acks that came in before their send call returned, by id. */
+    private val earlyAcks = ConcurrentHashMap<String, EarlyAck>()
+    private class EarlyAck(val error: String, val atMs: Long)
+
+    /** Hands an ack over between the send that just returned and the ack event, so none is lost. */
+    private val ackHandoff = Mutex()
+
+    /** Bumped when the connection drops: an ack can't come for a send from an earlier one. */
+    private val connectionEpoch = java.util.concurrent.atomic.AtomicInteger(0)
+
+    /** Test hooks: whether a send waits for WhatsApp's ack (tests of other parts turn it off), and how long. */
+    @Volatile internal var waitForServerAck = true
+    @Volatile internal var ackTimeout: () -> Long = { ACK_TIMEOUT_MS }
+
     private fun nowMs(): Long = System.nanoTime() / 1_000_000L
 
     /**
@@ -653,14 +680,19 @@ object MessageOutbox {
         val dao = WaUiDatabase.getInstance(context).waDao()
         val row = dao.getOutboxRow(messageId) ?: return
         retryAt.remove(messageId)
+        awaitingAck.remove(messageId)?.cancel()
         dao.updateOutboxAttempt(messageId, attempts = 0, lastError = "")
         dao.markUnsent(row.messageId, OutboxStatus.PENDING)
         sendChatNow(context, row.chatJid)
     }
 
-    /** True when [messageId] hasn't gone out yet (so there is nothing to revoke or edit remotely). */
+    /**
+     * True when [messageId] hasn't gone out yet (so there is nothing to revoke or edit remotely).
+     * One that went out and waits for WhatsApp's ack has gone out: the other person may have it.
+     */
     suspend fun isQueued(context: Context, messageId: String): Boolean =
-        isPreparing(messageId) || WaUiDatabase.getInstance(context).waDao().getOutboxRow(messageId) != null
+        isPreparing(messageId) ||
+            WaUiDatabase.getInstance(context).waDao().getOutboxRow(messageId)?.let { it.sentAt == 0L } == true
 
     /** Changes the text of a message that hasn't gone out yet. False if it already went out. */
     suspend fun editQueuedText(context: Context, messageId: String, newText: String): Boolean {
@@ -668,6 +700,8 @@ object MessageOutbox {
         val chatJid = dao.getOutboxRow(messageId)?.chatJid ?: return false
         return chatLock(chatJid).withLock {
             val row = dao.getOutboxRow(messageId) ?: return@withLock false
+            // Already went out: the edit has to go to WhatsApp as an edit.
+            if (row.sentAt != 0L) return@withLock false
             val send = OutboxSend.fromJson(row.kind, row.payloadJson) as? OutboxSend.Text
                 ?: return@withLock false
             val msg = dao.getMessage(messageId) ?: return@withLock false
@@ -730,7 +764,13 @@ object MessageOutbox {
                     return@withLock LaneStep.NEXT
                 }
                 val msg = dao.getMessage(current.messageId)
-                when (resolveQueuedRowAction(msg?.deliveryStatus)) {
+                // Deleted for everyone while it waited for its ack: never send it again.
+                val action = if (msg?.isDeletedBySender == true) {
+                    QueuedRowAction.DROP
+                } else {
+                    resolveQueuedRowAction(msg?.deliveryStatus)
+                }
+                when (action) {
                     QueuedRowAction.DROP -> {
                         dao.deleteOutboxRow(current.messageId)
                         cleanUp(current)
@@ -740,6 +780,8 @@ object MessageOutbox {
                     QueuedRowAction.WAIT_FOR_RETRY -> return@withLock LaneStep.NEXT
                     QueuedRowAction.SEND -> Unit
                 }
+                // Went out on this connection and waits for WhatsApp's ack; later ones go on.
+                if (awaitingAck.containsKey(current.messageId)) return@withLock LaneStep.NEXT
                 if (msg != null && isHeldBehindPreparing(chatJid, msg.timestamp)) {
                     return@withLock LaneStep.STOP
                 }
@@ -780,14 +822,30 @@ object MessageOutbox {
         }
         // Outside the slot: the upload itself holds one while it runs.
         awaitPreUpload(row.messageId)
+        val epoch = connectionEpoch.get()
         val error = inFlight.withPermit {
             awaitPacing(row.createdAt)
             runCatching { sender(context, dao, row.messageId, send) }.exceptionOrNull()
         }
         if (error == null) {
-            dao.markOutboxSent(row.messageId)
-            cleanUp(row)
-            return LaneStep.NEXT
+            if (!waitForServerAck) {
+                dao.markOutboxSent(row.messageId)
+                cleanUp(row)
+                return LaneStep.NEXT
+            }
+            // It left the phone. The clock stays until WhatsApp says it has it.
+            val early = ackHandoff.withLock {
+                dao.markOutboxWritten(row.messageId, System.currentTimeMillis())
+                earlyAcks.remove(row.messageId) ?: run {
+                    // The connection dropped meanwhile: no ack will come, the reconnect resends it.
+                    if (connectionEpoch.get() == epoch) startAckWait(context.applicationContext, row.messageId)
+                    null
+                }
+            }
+            // Later messages don't wait for this one's ack, like WhatsApp.
+            if (early == null) return LaneStep.NEXT
+            val written = dao.getOutboxRow(row.messageId) ?: return LaneStep.NEXT
+            return settleAck(context, dao, written, early.error)
         }
         if (error is kotlinx.coroutines.CancellationException) throw error
         val outcome = classifySendFailure(row.attempts, canSendNow(), permanent = error is MediaFileGone)
@@ -796,24 +854,106 @@ object MessageOutbox {
                 Log.i(TAG, "connection dropped while sending ${row.messageId}; will resend under the same id")
                 LaneStep.STOP
             }
-            is SendFailure.Rejected -> {
-                val reason = error.message.orEmpty().take(300)
-                dao.updateOutboxAttempt(row.messageId, outcome.attempts, reason)
-                if (outcome.giveUp) {
-                    AppLogManager.log("WARN", TAG, "message ${row.messageId} not sent after ${outcome.attempts} tries: $reason")
-                    retryAt.remove(row.messageId)
-                    dao.markUnsent(row.messageId, OutboxStatus.FAILED)
-                    // Marked not sent, it no longer holds back the chat's next messages.
-                    LaneStep.NEXT
-                } else {
-                    // Holds back the chat's later messages until it goes, so they stay in order.
-                    val pause = retryDelay(outcome.attempts)
-                    retryAt[row.messageId] = nowMs() + pause
-                    scheduleRetry(context.applicationContext, row.chatJid, pause)
-                    LaneStep.STOP
-                }
-            }
+            is SendFailure.Rejected -> recordTurnDown(context, dao, row, outcome, error.message.orEmpty())
         }
+    }
+
+    /**
+     * A try WhatsApp turned down: counted, then tried again after a pause or, after the last
+     * try, marked not sent. Says whether the chat's lane goes on.
+     */
+    private suspend fun recordTurnDown(
+        context: Context,
+        dao: WaDao,
+        row: OutboxEntity,
+        outcome: SendFailure.Rejected,
+        why: String
+    ): LaneStep {
+        val reason = why.take(300)
+        dao.updateOutboxAttempt(row.messageId, outcome.attempts, reason)
+        return if (outcome.giveUp) {
+            AppLogManager.log("WARN", TAG, "message ${row.messageId} not sent after ${outcome.attempts} tries: $reason")
+            retryAt.remove(row.messageId)
+            dao.markUnsent(row.messageId, OutboxStatus.FAILED)
+            // Marked not sent, it no longer holds back the chat's next messages.
+            LaneStep.NEXT
+        } else {
+            // Holds back the chat's later messages until it goes, so they stay in order.
+            val pause = retryDelay(outcome.attempts)
+            retryAt[row.messageId] = nowMs() + pause
+            scheduleRetry(context.applicationContext, row.chatJid, pause)
+            LaneStep.STOP
+        }
+    }
+
+    /**
+     * WhatsApp's answer for a message this phone sent ([error] blank = it has it). Acks for
+     * messages that aren't queued (already settled, or sent outside the queue) change nothing.
+     */
+    suspend fun onServerAck(context: Context, messageId: String, error: String) {
+        if (messageId.isBlank()) return
+        val appCtx = context.applicationContext
+        val dao = WaUiDatabase.getInstance(appCtx).waDao()
+        val row = ackHandoff.withLock {
+            val stored = dao.getOutboxRow(messageId) ?: return
+            if (stored.sentAt == 0L) {
+                // Its send call hasn't returned yet; it picks this up when it does.
+                val now = nowMs()
+                earlyAcks.entries.removeIf { now - it.value.atMs > EARLY_ACK_KEEP_MS }
+                earlyAcks[messageId] = EarlyAck(error, now)
+                return
+            }
+            awaitingAck.remove(messageId)?.cancel()
+            stored
+        }
+        settleAck(appCtx, dao, row, error)
+    }
+
+    private const val EARLY_ACK_KEEP_MS = 5 * 60_000L
+
+    /** Applies WhatsApp's answer for [row]. Says whether the chat's lane goes on. */
+    private suspend fun settleAck(context: Context, dao: WaDao, row: OutboxEntity, error: String): LaneStep {
+        if (error.isBlank()) {
+            // One tick: WhatsApp has it.
+            dao.markOutboxSent(row.messageId)
+            cleanUp(row)
+            return LaneStep.NEXT
+        }
+        Log.w(TAG, "WhatsApp turned down ${row.messageId} (code $error)")
+        val outcome = classifySendFailure(row.attempts, stillConnected = true, permanent = !isRetryableNack(error))
+        return recordTurnDown(context, dao, row, outcome as SendFailure.Rejected, "turned down by WhatsApp ($error)")
+    }
+
+    /** Waits [ackTimeout] for [messageId]'s ack on this connection. */
+    private fun startAckWait(context: Context, messageId: String) {
+        val timer = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
+            delay(ackTimeout())
+            val self = coroutineContext[Job] ?: return@launch
+            if (awaitingAck.remove(messageId, self)) onAckTimeout(context, messageId)
+        }
+        awaitingAck.put(messageId, timer)?.cancel()
+        timer.start()
+    }
+
+    /** No ack in time. Still connected: one turned-down try, sent again later under the same id. */
+    private suspend fun onAckTimeout(context: Context, messageId: String) {
+        // Offline now: the reconnect sends it again, and that try doesn't count.
+        if (!canSendNow()) return
+        val dao = WaUiDatabase.getInstance(context).waDao()
+        val row = ackHandoff.withLock { dao.getOutboxRow(messageId) } ?: return
+        Log.w(TAG, "no answer from WhatsApp for $messageId; trying again under the same id")
+        val outcome = classifySendFailure(row.attempts, stillConnected = true)
+        recordTurnDown(context, dao, row, outcome as SendFailure.Rejected, "no answer from WhatsApp")
+    }
+
+    /**
+     * The connection dropped: acks for what went out on it won't come. Those messages keep their
+     * clock and go out again, under the same id, once the app reconnects.
+     */
+    fun onConnectionLost() {
+        connectionEpoch.incrementAndGet()
+        awaitingAck.values.forEach { it.cancel() }
+        awaitingAck.clear()
     }
 
     /**
@@ -860,6 +1000,11 @@ object MessageOutbox {
         retryTimers.values.forEach { it.cancel() }
         retryTimers.clear()
         retryAt.clear()
+        awaitingAck.values.forEach { it.cancel() }
+        awaitingAck.clear()
+        earlyAcks.clear()
+        waitForServerAck = true
+        ackTimeout = { ACK_TIMEOUT_MS }
         synchronized(lanes) {
             lanes.values.forEach { it.cancel() }
             lanes.clear()
@@ -980,6 +1125,7 @@ object MessageOutbox {
 
     private fun cleanUp(row: OutboxEntity) {
         retryAt.remove(row.messageId)
+        awaitingAck.remove(row.messageId)?.cancel()
         if (row.kind != OutboxSend.KIND_MEDIA) return
         dropPreUpload(row.messageId)
         val thumb = (OutboxSend.fromJson(row.kind, row.payloadJson) as? OutboxSend.Media)?.thumbnailPath
@@ -1009,6 +1155,14 @@ internal sealed class SendFailure {
 }
 
 /** [permanent]: trying again can't help (the file is gone), so it is marked not sent at once. */
+/**
+ * Nack codes where the same message can go through on another try: 420/421 (the engine fixes its
+ * group or device list from the nack), 500 and 503 (WhatsApp's side was busy). Anything else, such
+ * as 463 (needs a token), 479 (bad format) or 400/404, won't change by sending again, so the
+ * message shows "Not sent" at once and waits for the user.
+ */
+internal fun isRetryableNack(code: String): Boolean = code.trim() in setOf("420", "421", "500", "503")
+
 internal fun classifySendFailure(previousAttempts: Int, stillConnected: Boolean, permanent: Boolean = false): SendFailure {
     if (!stillConnected && !permanent) return SendFailure.ConnectionLost
     val attempts = previousAttempts + 1

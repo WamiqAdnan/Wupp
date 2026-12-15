@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use serde_json::{json, Value};
 use whatsapp_rust::client::Client;
-use whatsapp_rust::types::events::{DecryptFailMode, Event, LazyHistorySync, UnavailableType};
+use whatsapp_rust::types::events::{DecryptFailMode, Event, LazyHistorySync, ServerAck, UnavailableType};
 use whatsapp_rust::wacore::types::presence::{ChatActivity, PresenceStatus, ReceiptType};
 use whatsapp_rust::wacore_binary::{Jid, JidExt};
 use whatsapp_rust::waproto::whatsapp as wa;
@@ -973,8 +973,27 @@ pub async fn handle_sdk_event(runtime: Arc<BridgeRuntime>, event: Arc<Event>, cl
             )
             .await;
         }
+        Event::ServerAck(ack) => {
+            if let Some(payload) = server_ack_payload(&ack) {
+                runtime.emit_json_async("SERVER_ACK", payload).await;
+            }
+        }
         _ => {}
     }
+}
+
+/// WhatsApp's answer to a message this device sent: it has the message (one tick), or it turned
+/// it down (`error` holds the code). Acks for receipts, notifications and calls are left out, as
+/// are acks without an id. Nothing is sent to WhatsApp for this: the engine already reads the ack.
+fn server_ack_payload(ack: &ServerAck) -> Option<Value> {
+    if ack.class.as_deref() != Some("message") || ack.id.is_empty() {
+        return None;
+    }
+    Some(json!({
+        "id": ack.id,
+        "error": ack.error.clone().unwrap_or_default(),
+        "t": ack.timestamp.map(|t| t.as_millis()).unwrap_or(0),
+    }))
 }
 
 async fn emit_call_log_record(
@@ -1858,5 +1877,41 @@ mod member_label_tests {
         assert!(summary.contains("stream:error[code=516]"));
         assert!(summary.contains("conflict(type=device_removed)"));
         assert_eq!(format_wire_node_summary(None), "");
+    }
+}
+
+#[cfg(test)]
+mod server_ack_tests {
+    use super::*;
+
+    fn ack(id: &str, class: Option<&str>, error: Option<&str>) -> ServerAck {
+        ServerAck::builder()
+            .id(id.to_string())
+            .maybe_class(class.map(str::to_string))
+            .maybe_error(error.map(str::to_string))
+            .build()
+    }
+
+    #[test]
+    fn a_message_ack_goes_to_the_app() {
+        let payload = server_ack_payload(&ack("3EB0ABC", Some("message"), None)).expect("message ack");
+        assert_eq!(payload["id"], "3EB0ABC");
+        assert_eq!(payload["error"], "");
+        assert_eq!(payload["t"], 0);
+    }
+
+    #[test]
+    fn a_nack_carries_its_code() {
+        let payload = server_ack_payload(&ack("3EB0ABC", Some("message"), Some("479"))).expect("message nack");
+        assert_eq!(payload["error"], "479");
+    }
+
+    #[test]
+    fn other_acks_stay_in_the_bridge() {
+        assert!(server_ack_payload(&ack("R1", Some("receipt"), None)).is_none());
+        assert!(server_ack_payload(&ack("N1", Some("notification"), None)).is_none());
+        assert!(server_ack_payload(&ack("C1", Some("call"), None)).is_none());
+        assert!(server_ack_payload(&ack("X1", None, None)).is_none());
+        assert!(server_ack_payload(&ack("", Some("message"), None)).is_none());
     }
 }
