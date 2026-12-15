@@ -106,6 +106,70 @@ internal const val SAFE_MESSAGE_COLUMNS: String =
 
 @Dao
 interface WaDao {
+
+    // --- Group members, owned by Room (Part A3.11) ---
+
+    /** A group's saved members, admins first. Screens read this; they never ask the engine. */
+    @Query(
+        "SELECT * FROM group_members WHERE group_jid = :groupJid " +
+            "ORDER BY is_super_admin DESC, is_admin DESC, member_jid ASC LIMIT 5000"
+    )
+    fun observeGroupMembers(groupJid: String): Flow<List<GroupMemberEntity>>
+
+    @Query("SELECT * FROM group_members WHERE group_jid = :groupJid LIMIT 5000")
+    suspend fun getGroupMembersOnce(groupJid: String): List<GroupMemberEntity>
+
+    @Query("SELECT COUNT(*) FROM group_members WHERE group_jid = :groupJid")
+    suspend fun countGroupMembers(groupJid: String): Int
+
+    @Query("SELECT * FROM group_member_sync WHERE group_jid = :groupJid")
+    suspend fun getGroupMemberSync(groupJid: String): GroupMemberSyncEntity?
+
+    @Query("DELETE FROM group_members WHERE group_jid = :groupJid")
+    suspend fun deleteGroupMembers(groupJid: String)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertGroupMembers(rows: List<GroupMemberEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertGroupMemberSync(row: GroupMemberSyncEntity)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertGroupMemberSyncIgnore(row: GroupMemberSyncEntity)
+
+    @Query("UPDATE group_member_sync SET is_stale = 1 WHERE group_jid = :groupJid")
+    suspend fun flagGroupMembersStale(groupJid: String): Int
+
+    /** Swaps in a freshly fetched member list and marks it fresh, in one transaction. */
+    @Transaction
+    suspend fun replaceGroupMembers(groupJid: String, members: List<GroupMemberEntity>, refreshedAt: Long) {
+        deleteGroupMembers(groupJid)
+        if (members.isNotEmpty()) insertGroupMembers(members)
+        upsertGroupMemberSync(GroupMemberSyncEntity(groupJid = groupJid, refreshedAt = refreshedAt, isStale = false))
+    }
+
+    /**
+     * A member joined, left or changed role: the saved list is out of date. The list itself stays
+     * on screen until the next refresh replaces it. Plain UPDATE + INSERT OR IGNORE, because
+     * SQLite's UPSERT needs Android 9 and Wupp still runs on Android 8.
+     */
+    @Transaction
+    suspend fun markGroupMembersStale(groupJid: String) {
+        if (flagGroupMembersStale(groupJid) == 0) {
+            insertGroupMemberSyncIgnore(GroupMemberSyncEntity(groupJid = groupJid, refreshedAt = 0L, isStale = true))
+        }
+    }
+
+    // --- Cached account data: own profile, privacy, blocklist (Part A3.11) ---
+
+    @Query("SELECT * FROM account_cache WHERE `key` = :key")
+    suspend fun getAccountCache(key: String): AccountCacheEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAccountCache(row: AccountCacheEntity)
+
+    @Query("DELETE FROM account_cache WHERE `key` = :key")
+    suspend fun deleteAccountCache(key: String)
     /** Paged reader for downloaded media refs so storage cleanup never loads an unbounded cursor (Part A3.3). */
     @Query(
         "SELECT id, chat_jid, local_media_path, is_view_once, is_deleted_by_sender " +

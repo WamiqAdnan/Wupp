@@ -38,7 +38,9 @@ import com.wa.beastclient.core.linkpreview.LinkPreviewData
 import com.wa.beastclient.core.linkpreview.LinkPreviewStore
 import com.wa.beastclient.core.linkpreview.withLinkPreview
 import com.wa.beastclient.core.shortcuts.AppShortcutManager
+import com.wa.beastclient.data.db.AccountCacheEntity
 import com.wa.beastclient.data.db.ChatEntity
+import com.wa.beastclient.data.db.displayJid
 import com.wa.beastclient.data.db.ContactEntity
 import com.wa.beastclient.data.db.ContactUsernameEntity
 import com.wa.beastclient.data.db.PollEntity
@@ -4063,6 +4065,21 @@ class WaRealtimeService : Service() {
                 }
             }
             "GROUP_ANNOUNCE" -> setGroupAnnounceLocked(applicationContext, jid, json.optBoolean("locked", false))
+            "OWN_PUSH_NAME" -> {
+                val name = json.optString("name").trim()
+                if (name.isNotEmpty()) {
+                    AccountDataCache.patchField(applicationContext, AccountCacheEntity.OWN_PROFILE, "pushName", name)
+                }
+            }
+            "GROUP_MEMBERS_CHANGED" -> {
+                // Room keeps the member list (Part A3.11). Mark it stale; if the user is looking
+                // at this group right now, fetch it again so the change shows like it does in
+                // WhatsApp. Otherwise it is fetched the next time the group is opened.
+                dao.markGroupMembersStale(jid)
+                if (activeChatJid.value == jid) {
+                    serviceScope.launch { GroupMemberSync.refreshIfNeeded(applicationContext, jid) }
+                }
+            }
             "EPHEMERAL" -> {
                 val ephSec = json.optInt("ephemeralSec", 0)
                 dao.updateChatEphemeralDuration(jid, ephSec)
@@ -4748,6 +4765,7 @@ class WaRealtimeService : Service() {
             StickerFavoritesStore.getInstance(appCtx).reloadForActiveAccount()
             com.wa.beastclient.domain.scheduling.ScheduledMessageManager.reloadForActiveAccount(appCtx)
             resetAliasesForAccountSwitch(appCtx)
+            GroupMemberSync.reset()
             // The next channel sync fills this in again for the new account.
             rememberChannelsYouPostIn(appCtx, emptySet())
             reloadGroupLocks(appCtx)
@@ -6363,49 +6381,6 @@ class WaRealtimeService : Service() {
             }
         }
 
-        fun getGroupParticipants(groupJid: String): List<String> {
-            if (!groupJid.endsWith("@g.us")) return emptyList()
-            if (!runCatching { Whatsbridge.isLoggedIn() }.getOrDefault(false)) return emptyList()
-            return runCatching {
-                val raw = Whatsbridge.getGroupParticipantsJson(groupJid)
-                val arr = JSONArray(raw)
-                buildList {
-                    for (i in 0 until arr.length()) {
-                        val p = arr.optString(i).trim()
-                        if (p.isNotBlank()) add(p)
-                    }
-                }
-            }.getOrDefault(emptyList())
-        }
-
-        fun getGroupAdminJids(groupJid: String): Set<String> {
-            if (!groupJid.endsWith("@g.us")) return emptySet()
-            if (!runCatching { Whatsbridge.isLoggedIn() }.getOrDefault(false)) return emptySet()
-            return runCatching {
-                val method = Whatsbridge::class.java.getMethod("getGroupInfoJson", String::class.java)
-                val raw = method.invoke(null, groupJid) as? String ?: return emptySet()
-                val obj = JSONObject(raw)
-                val arr = obj.optJSONArray("participants") ?: return emptySet()
-                val svcCtx = instance?.applicationContext
-                buildSet {
-                    for (i in 0 until arr.length()) {
-                        val p = arr.optJSONObject(i) ?: continue
-                        val j = p.optString("jid").trim()
-                        val phone = p.optString("phoneJid").trim()
-                        if (svcCtx != null && j.endsWith("@lid") && phone.endsWith("@s.whatsapp.net")) {
-                            rememberAndPersistAlias(svcCtx, lidJid = j, pnJid = phone)
-                        } else if (svcCtx != null && phone.endsWith("@lid") && j.endsWith("@s.whatsapp.net")) {
-                            rememberAndPersistAlias(svcCtx, lidJid = phone, pnJid = j)
-                        }
-                        if (p.optBoolean("isAdmin", false) || p.optBoolean("isSuperAdmin", false)) {
-                            if (j.isNotBlank()) add(j)
-                            if (phone.isNotBlank()) add(phone)
-                        }
-                    }
-                }
-            }.getOrDefault(emptySet())
-        }
-
         private val presenceSubscribedAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
         /** Last real send per contact. Survives reconnects so a shaky network can't repeat it fast. */
         private val presenceLastSentAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
@@ -6942,10 +6917,11 @@ class WaRealtimeService : Service() {
                 if (ghostMentionEveryone && effectiveChatJid.endsWith("@g.us")) {
                     val ownUser = _bridgeStatus.value.ownJid.substringBefore("@").substringBefore(":")
                     runCatching {
-                        val raw = Whatsbridge.getGroupParticipantsJson(effectiveChatJid)
-                        val arr = JSONArray(raw)
-                        for (i in 0 until arr.length()) {
-                            val participant = arr.optString(i).trim()
+                        // Members from Room (Part A3.11); WhatsApp is asked only if that list
+                        // is missing, stale or old.
+                        GroupMemberSync.refreshIfNeeded(context, effectiveChatJid)
+                        for (row in dao.getGroupMembersOnce(effectiveChatJid)) {
+                            val participant = row.displayJid().trim()
                             val participantUser = participant.substringBefore("@").substringBefore(":")
                             if (participant.isNotBlank() && (ownUser.isBlank() || participantUser != ownUser)) {
                                 mentionSet.add(participant)
@@ -8740,12 +8716,22 @@ class WaRealtimeService : Service() {
                         syncSupported = false
                     )
                 }
-                val raw = try {
-                    Whatsbridge::class.java.getMethod("getOwnProfileJson").invoke(null) as? String
-                } catch (t: Throwable) {
-                    throw unwrapReflectFailure(t)
+                // Room copy first (Part A3.11): WhatsApp is asked at most every few hours.
+                val ctx = instance?.applicationContext
+                val now = System.currentTimeMillis()
+                val cached = AccountDataCache.read(ctx, AccountCacheEntity.OWN_PROFILE)
+                val raw = if (AccountDataCache.isFresh(cached, now)) {
+                    cached!!.json
+                } else {
+                    try {
+                        (Whatsbridge::class.java.getMethod("getOwnProfileJson").invoke(null) as? String)
+                            .orEmpty().ifBlank { "{}" }
+                            .also { AccountDataCache.write(ctx, AccountCacheEntity.OWN_PROFILE, it, now) }
+                    } catch (t: Throwable) {
+                        cached?.json ?: throw unwrapReflectFailure(t)
+                    }
                 }
-                val obj = JSONObject(raw.orEmpty().ifBlank { "{}" })
+                val obj = JSONObject(raw.ifBlank { "{}" })
                 val profile = OwnProfileUi(
                     ownJid = obj.optString("ownJid", ownJid),
                     phone = obj.optString("phone", phone),
@@ -8769,6 +8755,9 @@ class WaRealtimeService : Service() {
                 } catch (t: Throwable) {
                     throw unwrapReflectFailure(t)
                 }
+                AccountDataCache.patchField(
+                    instance?.applicationContext, AccountCacheEntity.OWN_PROFILE, "pushName", name.trim()
+                )
                 Unit
             }
         }
@@ -8782,6 +8771,9 @@ class WaRealtimeService : Service() {
                 } catch (t: Throwable) {
                     throw unwrapReflectFailure(t)
                 }
+                AccountDataCache.patchField(
+                    instance?.applicationContext, AccountCacheEntity.OWN_PROFILE, "about", about.trim()
+                )
                 Unit
             }
         }
@@ -8795,12 +8787,21 @@ class WaRealtimeService : Service() {
                         syncSupported = false
                     )
                 }
-                val raw = try {
-                    Whatsbridge::class.java.getMethod("getAccountPrivacySettingsJson").invoke(null) as? String
-                } catch (t: Throwable) {
-                    throw unwrapReflectFailure(t)
+                val ctx = instance?.applicationContext
+                val now = System.currentTimeMillis()
+                val cached = AccountDataCache.read(ctx, AccountCacheEntity.PRIVACY)
+                val raw = if (AccountDataCache.isFresh(cached, now)) {
+                    cached!!.json
+                } else {
+                    try {
+                        (Whatsbridge::class.java.getMethod("getAccountPrivacySettingsJson").invoke(null) as? String)
+                            .orEmpty()
+                            .also { AccountDataCache.write(ctx, AccountCacheEntity.PRIVACY, it, now) }
+                    } catch (t: Throwable) {
+                        cached?.json ?: throw unwrapReflectFailure(t)
+                    }
                 }
-                parseAccountPrivacyJson(raw.orEmpty(), timerSec, syncSupported = true)
+                parseAccountPrivacyJson(raw, timerSec, syncSupported = true)
             }
         }
 
@@ -8814,6 +8815,8 @@ class WaRealtimeService : Service() {
                     } catch (t: Throwable) {
                         throw unwrapReflectFailure(t)
                     }
+                    // The bridge answers with the settings as they are now: keep that copy.
+                    AccountDataCache.write(instance?.applicationContext, AccountCacheEntity.PRIVACY, raw.orEmpty())
                     parseAccountPrivacyJson(
                         raw.orEmpty(),
                         StealthMatrixManager.config.value.defaultDisappearingSec,
@@ -8841,16 +8844,24 @@ class WaRealtimeService : Service() {
         suspend fun fetchBlockedContacts(): Result<Pair<List<BlockedContactUi>, Boolean>> =
             withContext(Dispatchers.IO) {
                 runCatching {
-                    // Offline, the bridge answers "[]", which would read as "no blocked contacts".
-                    if (!hasBridgeMethod("getBlocklistJson") || !_bridgeStatus.value.engineReady) {
-                        return@runCatching emptyList<BlockedContactUi>() to false
+                    val ctx = instance?.applicationContext
+                    val now = System.currentTimeMillis()
+                    val cached = AccountDataCache.read(ctx, AccountCacheEntity.BLOCKLIST)
+                    val raw = when {
+                        // Room copy first (Part A3.11), and also when offline.
+                        AccountDataCache.isFresh(cached, now) -> cached!!.json
+                        // Offline, the bridge answers "[]", which would read as "no blocked contacts".
+                        !hasBridgeMethod("getBlocklistJson") || !_bridgeStatus.value.engineReady ->
+                            cached?.json ?: return@runCatching emptyList<BlockedContactUi>() to false
+                        else -> try {
+                            (Whatsbridge::class.java.getMethod("getBlocklistJson").invoke(null) as? String)
+                                .orEmpty().ifBlank { "[]" }
+                                .also { AccountDataCache.write(ctx, AccountCacheEntity.BLOCKLIST, it, now) }
+                        } catch (t: Throwable) {
+                            cached?.json ?: throw unwrapReflectFailure(t)
+                        }
                     }
-                    val raw = try {
-                        Whatsbridge::class.java.getMethod("getBlocklistJson").invoke(null) as? String
-                    } catch (t: Throwable) {
-                        throw unwrapReflectFailure(t)
-                    }
-                    val arr = JSONArray(raw.orEmpty().ifBlank { "[]" })
+                    val arr = JSONArray(raw.ifBlank { "[]" })
                     val items = ArrayList<BlockedContactUi>(arr.length())
                     for (i in 0 until arr.length()) {
                         val o = arr.optJSONObject(i) ?: continue
@@ -8877,6 +8888,8 @@ class WaRealtimeService : Service() {
                     } catch (t: Throwable) {
                         throw unwrapReflectFailure(t)
                     }
+                    // The list changed: the next open fetches it again.
+                    AccountDataCache.clear(instance?.applicationContext, AccountCacheEntity.BLOCKLIST)
                     Unit
                 }
             }

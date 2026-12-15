@@ -306,6 +306,7 @@ import com.wa.beastclient.domain.stealth.CallBackendMode
 import com.wa.beastclient.domain.stealth.ReadPopupPosition
 import com.wa.beastclient.domain.stealth.StealthMatrixManager
 import com.wa.beastclient.ui.MainViewModel
+import com.wa.beastclient.ui.GroupMembersUi
 import com.wa.beastclient.ui.QuotedSenderMeta
 import com.wa.beastclient.ui.ResolvedParticipantUi
 import com.wa.beastclient.ui.components.LoadOlderMessagesRow
@@ -519,23 +520,26 @@ fun ChatScreen(
     // out half a second later.
     val isGroupAnnounceLocked by remember(chatJid) { viewModel.isGroupAnnounceLocked(chatJid) }
         .collectAsStateWithLifecycle(initialValue = remember(chatJid) { viewModel.isGroupAnnounceLockedNow(chatJid) })
-    var groupAdminJids by remember(chatJid) { mutableStateOf(viewModel.cachedGroupAdmins(chatJid)) }
+    // Members and admins come from Room (Part A3.11); opening the group only asks WhatsApp when
+    // the saved list is missing, stale or old.
+    val groupMembersUi by remember(chatJid) { viewModel.groupMembers(chatJid) }
+        .collectAsStateWithLifecycle(initialValue = GroupMembersUi())
+    val groupAdminJids = groupMembersUi.admins
+    LaunchedEffect(chatJid, bridgeStatus.connectionState) {
+        if (chatJid.endsWith("@g.us")) viewModel.refreshGroupMembers(chatJid)
+    }
     // Ask for this contact's online / last seen while the chat is open (#289).
     LaunchedEffect(chatJid, bridgeStatus.connectionState) {
         if (bridgeStatus.connectionState == "CONNECTED") {
             com.wa.beastclient.core.service.WaRealtimeService.subscribePresenceForChat(chatJid, bridgeStatus.ownJid)
         }
     }
-    LaunchedEffect(chatJid, isGroupAnnounceLocked, bridgeStatus.connectionState) {
-        if (chatJid.endsWith("@g.us") && isGroupAnnounceLocked) {
-            groupAdminJids = viewModel.fetchGroupAdmins(chatJid)
-        }
-    }
     val isSelfGroupAdmin = remember(groupAdminJids, bridgeStatus.ownJid, bridgeStatus.ownLid) {
         isSelfInGroupAdminSet(groupAdminJids, bridgeStatus.ownJid) ||
             (bridgeStatus.ownLid.isNotBlank() && isSelfInGroupAdminSet(groupAdminJids, bridgeStatus.ownLid))
     }
-    val isGroupComposerBlocked = isGroupAnnounceLocked && !isSelfGroupAdmin
+    // Wait for Room before deciding, so admins never see the "only admins" bar flash.
+    val isGroupComposerBlocked = isGroupAnnounceLocked && groupMembersUi.loaded && !isSelfGroupAdmin
     // Community announcement groups: members can only reply, and WhatsApp shows those replies as
     // a thread under the announcement instead of in the chat (#395).
     val threadsEnabled = chatJid.endsWith("@g.us") && isGroupAnnounceLocked &&
@@ -1203,18 +1207,12 @@ fun ChatScreen(
     }
     val isGroupThread = chat?.isGroup == true || chatJid.endsWith("@g.us")
     val pendingMentions = remember(chatJid) { mutableMapOf<String, String>() }
-    var groupMembers by remember(chatJid) { mutableStateOf<List<String>>(emptyList()) }
+    val groupMembers = groupMembersUi.members
     val activeMentionQuery = remember(draftValue, isGroupThread) {
         if (isGroupThread) extractActiveMentionQuery(draftValue.text, draftValue.selection.end) else null
     }
-    LaunchedEffect(chatJid, isGroupThread, activeMentionQuery != null) {
-        if (isGroupThread && groupMembers.isEmpty()) {
-            val fetched = viewModel.fetchGroupParticipants(chatJid)
-            if (fetched.isNotEmpty()) {
-                groupMembers = fetched
-                viewModel.resolveParticipantsLocally(fetched)
-            }
-        }
+    LaunchedEffect(groupMembers) {
+        if (isGroupThread && groupMembers.isNotEmpty()) viewModel.resolveParticipantsLocally(groupMembers)
     }
     var qualityMode by remember { mutableStateOf(OutboundQualityMode.HD) }
     var showAttachTray by remember { mutableStateOf(false) }
@@ -6193,12 +6191,6 @@ fun ChatScreen(
                 if (target.senderJid.contains("@")) add(target.senderJid)
                 receipts.forEach { r ->
                     if (r.participantJid.contains("@")) add(r.participantJid)
-                }
-            }
-            if (isGroupThread && groupMembers.isEmpty()) {
-                val fetched = viewModel.fetchGroupParticipants(chatJid)
-                if (fetched.isNotEmpty()) {
-                    groupMembers = fetched
                 }
             }
             if (jidsToResolve.isNotEmpty()) {

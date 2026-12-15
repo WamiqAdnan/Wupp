@@ -607,6 +607,19 @@ pub async fn handle_sdk_event(runtime: Arc<BridgeRuntime>, event: Arc<Event>, cl
                         }),
                     ).await;
                 }
+                // Someone joined, left, was promoted or demoted, or changed number. The app keeps
+                // the member list in its own database and only asks WhatsApp again when it is
+                // stale, so tell it this group's list is out of date (Part A3.11).
+                whatsapp_rust::wacore::stanza::groups::GroupNotificationAction::Add { .. }
+                | whatsapp_rust::wacore::stanza::groups::GroupNotificationAction::Remove { .. }
+                | whatsapp_rust::wacore::stanza::groups::GroupNotificationAction::Promote { .. }
+                | whatsapp_rust::wacore::stanza::groups::GroupNotificationAction::Demote { .. }
+                | whatsapp_rust::wacore::stanza::groups::GroupNotificationAction::Modify { .. } => {
+                    runtime.emit_json_async(
+                        "CHAT_META_UPDATE",
+                        json!({ "kind": "GROUP_MEMBERS_CHANGED", "jid": g_jid, "timestamp": ts }),
+                    ).await;
+                }
                 whatsapp_rust::wacore::stanza::groups::GroupNotificationAction::Announce => {
                     runtime.emit_json_async(
                         "CHAT_META_UPDATE",
@@ -861,10 +874,16 @@ pub async fn handle_sdk_event(runtime: Arc<BridgeRuntime>, event: Arc<Event>, cl
                 }
             }
         }
-        Event::SelfPushNameUpdated(_) => {
+        Event::SelfPushNameUpdated(update) => {
             if runtime.ghost_presence.load(Ordering::Relaxed) {
                 let _ = client.presence().set(PresenceStatus::Unavailable).await;
             }
+            // The app keeps its own profile in its database (Part A3.11); update the saved name
+            // so the profile screen shows it without asking WhatsApp again.
+            runtime.emit_json_async(
+                "CHAT_META_UPDATE",
+                json!({ "kind": "OWN_PUSH_NAME", "jid": "self", "name": update.new_name }),
+            ).await;
         }
         Event::DeleteMessageForMeUpdate(del) => {
             let target_id = del.message_id.clone();

@@ -18,6 +18,8 @@ import androidx.paging.PagingConfig
 import androidx.paging.PagingData
 import androidx.paging.cachedIn
 import com.wa.beastclient.core.service.BridgeStatus
+import com.wa.beastclient.core.service.GroupMemberSync
+import com.wa.beastclient.data.db.displayJid
 import com.wa.beastclient.core.service.WaRealtimeService
 import com.wa.beastclient.ui.components.OutboundAlbumSlot
 import com.wa.beastclient.core.update.AppReleaseInfo
@@ -86,6 +88,7 @@ import com.wa.beastclient.ui.theme.WuppThemeMode
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.flowOf
 import com.wa.beastclient.core.flow.throttleLatest
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -1805,31 +1808,39 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    suspend fun fetchGroupParticipants(groupJid: String): List<String> = withContext(Dispatchers.IO) {
-        if (!groupJid.endsWith("@g.us")) return@withContext emptyList()
-        val fromBridge = WaRealtimeService.getGroupParticipants(groupJid)
-        if (fromBridge.isNotEmpty()) {
-            resolveParticipantsLocally(fromBridge)
-            return@withContext fromBridge
-        }
-        val senders = dao.getDistinctSenders(groupJid)
-        if (senders.isNotEmpty()) {
-            resolveParticipantsLocally(senders)
-            return@withContext senders
-        }
-        emptyList()
+    /**
+     * A group's members and admins for the screens, read from Room (Part A3.11). Screens never ask
+     * the engine for this; call [refreshGroupMembers] when a group opens and Room is updated only
+     * if its saved copy is missing, stale or old. With nothing saved yet, the people who have
+     * written in the group stand in, like before.
+     */
+    fun groupMembers(groupJid: String): Flow<GroupMembersUi> {
+        if (!groupJid.endsWith("@g.us")) return flowOf(GroupMembersUi(loaded = true))
+        return dao.observeGroupMembers(groupJid)
+            .map { rows ->
+                if (rows.isEmpty()) {
+                    GroupMembersUi(members = dao.getDistinctSenders(groupJid), loaded = true)
+                } else {
+                    GroupMembersUi(
+                        members = rows.map { it.displayJid() }.distinct(),
+                        admins = buildSet {
+                            rows.filter { it.isAdmin }.forEach { row ->
+                                add(row.memberJid)
+                                if (row.phoneJid.isNotBlank()) add(row.phoneJid)
+                            }
+                        },
+                        loaded = true
+                    )
+                }
+            }
+            .distinctUntilChanged()
+            .flowOn(Dispatchers.IO)
     }
 
-    suspend fun fetchGroupAdmins(groupJid: String): Set<String> = withContext(Dispatchers.IO) {
-        val admins = WaRealtimeService.getGroupAdminJids(groupJid)
-        if (admins.isNotEmpty()) {
-            groupAdminCache[groupJid] = admins
-            return@withContext admins
-        }
-        if (groupJid == "120363044556677889@g.us") {
-            return@withContext setOf("15550192834@s.whatsapp.net", "15550198811@s.whatsapp.net")
-        }
-        emptySet()
+    /** Fetches a group's members from WhatsApp only if Room's copy needs it (see [GroupMemberSync]). */
+    fun refreshGroupMembers(groupJid: String) {
+        if (!groupJid.endsWith("@g.us")) return
+        viewModelScope.launch { GroupMemberSync.refreshIfNeeded(appContext, groupJid) }
     }
 
     fun exportChatToText(chatJid: String, context: android.content.Context) {
@@ -3774,11 +3785,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun isGroupAnnounceLockedNow(chatJid: String): Boolean =
         WaRealtimeService.announceLockedGroups.value.contains(chatJid)
 
-    private val groupAdminCache = java.util.concurrent.ConcurrentHashMap<String, Set<String>>()
-
-    /** This group's admins from the last lookup in this session, or empty. */
-    fun cachedGroupAdmins(groupJid: String): Set<String> = groupAdminCache[groupJid].orEmpty()
-
     private suspend fun resolveParticipantChunk(missing: List<String>) {
         withContext(Dispatchers.IO) {
             val raw = WaRealtimeService.resolveParticipantNamesJson(missing.joinToString(","))
@@ -4322,3 +4328,10 @@ internal fun groupsWithUnsavedSender(
     }
     .map { it.chatJid }
     .toSet()
+
+/** What a group screen shows about its members (Part A3.11). [loaded] is false until Room answers. */
+data class GroupMembersUi(
+    val members: List<String> = emptyList(),
+    val admins: Set<String> = emptySet(),
+    val loaded: Boolean = false
+)

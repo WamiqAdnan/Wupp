@@ -7,6 +7,7 @@
 - Switching bottom tabs now fades cleanly with a gentle lift, fills in the active icon, and grows the active pill smoothly.
 - Swipes and drags now follow your finger 1:1 and settle naturally with your flick speed.
 - Keeps chat search and storage tidy once a week while your phone is charging and idle.
+- Group members, admins, your profile, privacy settings and blocked contacts now open instantly from your phone instead of asking WhatsApp each time.
 
 ## [1.1.4-pre.4] - 2026-12-15
 

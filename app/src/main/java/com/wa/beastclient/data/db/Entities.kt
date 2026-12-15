@@ -494,3 +494,66 @@ data class OrphanEventEntity(
     @ColumnInfo(name = "created_at", defaultValue = "0")
     val createdAt: Long = 0L
 )
+
+/**
+ * One member of a group, as the group info screen and the @mention list show it (Part A3.11).
+ * Room owns this list: screens read it from here, and the server is asked again only when a
+ * member-change notification marks it stale or the saved copy is old ([GroupMemberSyncEntity]).
+ */
+@Entity(
+    tableName = "group_members",
+    primaryKeys = ["group_jid", "member_jid"],
+    indices = [Index(value = ["member_jid"])]
+)
+data class GroupMemberEntity(
+    @ColumnInfo(name = "group_jid")
+    val groupJid: String,
+    /** The member's id as the group lists it (LID or phone JID). */
+    @ColumnInfo(name = "member_jid")
+    val memberJid: String,
+    /** The member's phone JID when WhatsApp shared it, else empty. */
+    @ColumnInfo(name = "phone_jid", defaultValue = "''")
+    val phoneJid: String = "",
+    @ColumnInfo(name = "is_admin", defaultValue = "0")
+    val isAdmin: Boolean = false,
+    @ColumnInfo(name = "is_super_admin", defaultValue = "0")
+    val isSuperAdmin: Boolean = false
+)
+
+/** The id screens use for this member: the phone JID when known, like the old bridge list. */
+fun GroupMemberEntity.displayJid(): String =
+    phoneJid.takeIf { it.endsWith("@s.whatsapp.net") } ?: memberJid
+
+/** When a group's member list was last fetched, and whether a change has made it stale (Part A3.11). */
+@Entity(tableName = "group_member_sync")
+data class GroupMemberSyncEntity(
+    @PrimaryKey
+    @ColumnInfo(name = "group_jid")
+    val groupJid: String,
+    @ColumnInfo(name = "refreshed_at", defaultValue = "0")
+    val refreshedAt: Long = 0L,
+    @ColumnInfo(name = "is_stale", defaultValue = "0")
+    val isStale: Boolean = false
+)
+
+/**
+ * Account data read from WhatsApp that a screen shows: own profile, account privacy settings and
+ * the blocklist (Part A3.11). One JSON row per [key], so the screen opens from the phone and the
+ * server is asked again only after [updatedAt] is older than the cooldown.
+ */
+@Entity(tableName = "account_cache")
+data class AccountCacheEntity(
+    @PrimaryKey
+    @ColumnInfo(name = "key")
+    val key: String,
+    @ColumnInfo(name = "json")
+    val json: String,
+    @ColumnInfo(name = "updated_at", defaultValue = "0")
+    val updatedAt: Long = 0L
+) {
+    companion object {
+        const val OWN_PROFILE = "own_profile"
+        const val PRIVACY = "account_privacy"
+        const val BLOCKLIST = "blocklist"
+    }
+}
