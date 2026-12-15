@@ -11,6 +11,7 @@
 - Photos, videos, GIFs and files now show in the chat with a clock the moment you send them, while they get ready in the background.
 - A big video sending in one chat no longer holds up your messages in other chats.
 - Photos and videos now start uploading as soon as you tap Send, and videos start getting ready while you look at the preview.
+- A message WhatsApp turns down is now tried again after 2, 5, 15 and 60 seconds before it shows "Not sent", and one whose file is gone shows it right away.
 
 ## [1.1.4-pre.4] - 2026-12-15
 
