@@ -284,6 +284,10 @@ import com.wa.beastclient.core.calling.extractDialablePhoneDigits
 import com.wa.beastclient.core.calling.isColdCallBlocked
 import com.wa.beastclient.core.linkpreview.LinkPreviewData
 import com.wa.beastclient.core.linkpreview.LinkPreviewFetcher
+import com.wa.beastclient.core.service.CHAT_STATE_RESEND_MS
+import com.wa.beastclient.core.service.CHAT_STATE_TYPING_IDLE_MS
+import com.wa.beastclient.core.service.ChatStateActivity
+import com.wa.beastclient.core.service.ChatStatePacer
 import com.wa.beastclient.core.service.OutboxStatus
 import com.wa.beastclient.core.service.READ_RECEIPT_MIN_VISIBLE_FRACTION
 import com.wa.beastclient.core.service.READ_RECEIPT_MIN_VISIBLE_MS
@@ -1300,42 +1304,49 @@ fun ChatScreen(
             holdDockForIme = false
         }
     }
-    var lastComposingSentMs by remember(chatJid) { mutableStateOf(0L) }
-    LaunchedEffect(
-        chatJid,
-        draftValue.text,
-        isRecordingVoice,
-        isVoiceRecordingPaused,
-        stealthConfig.offlineMode,
-        stealthConfig.ghostPresence,
-        stealthConfig.hideTypingRecording,
-        effectivePrivacy?.sendChatPresence
-    ) {
-        val canSendPresence = !stealthConfig.offlineMode &&
-            !stealthConfig.ghostPresence &&
-            (effectivePrivacy?.sendChatPresence ?: !stealthConfig.hideTypingRecording)
-        if (!canSendPresence) {
-            lastComposingSentMs = 0L
+    // Typing / recording state for the other person (Part A5): "typing" on the first keystroke,
+    // again at most every 10 s while you keep going, "paused" after 5 s idle, on send and on leave.
+    val chatStatePacer = remember(chatJid) { ChatStatePacer() }
+    val canSendChatState = !stealthConfig.offlineMode &&
+        !stealthConfig.ghostPresence &&
+        (effectivePrivacy?.sendChatPresence ?: !stealthConfig.hideTypingRecording)
+    val chatStateActivity = when {
+        isRecordingVoice && !isVoiceRecordingPaused -> ChatStateActivity.RECORDING
+        !isRecordingVoice && draftValue.text.isNotEmpty() -> ChatStateActivity.TYPING
+        else -> ChatStateActivity.IDLE
+    }
+    val sendChatState: (ChatStateActivity?) -> Unit = { state ->
+        when (state) {
+            null -> Unit
+            ChatStateActivity.IDLE -> viewModel.sendChatPresence(chatJid, isComposing = false, isAudio = false)
+            ChatStateActivity.TYPING -> viewModel.sendChatPresence(chatJid, isComposing = true, isAudio = false)
+            ChatStateActivity.RECORDING -> viewModel.sendChatPresence(chatJid, isComposing = true, isAudio = true)
+        }
+    }
+    LaunchedEffect(chatJid, draftValue.text, chatStateActivity, canSendChatState) {
+        if (!canSendChatState) {
+            chatStatePacer.reset()
             return@LaunchedEffect
         }
-        if (isRecordingVoice && !isVoiceRecordingPaused) {
-            viewModel.sendChatPresence(chatJid, isComposing = true, isAudio = true)
-            lastComposingSentMs = System.currentTimeMillis()
-        } else if (isRecordingVoice && isVoiceRecordingPaused && lastComposingSentMs > 0L) {
-            viewModel.sendChatPresence(chatJid, isComposing = false, isAudio = false)
-            lastComposingSentMs = 0L
-        } else if (draftValue.text.isNotEmpty()) {
-            val now = System.currentTimeMillis()
-            if (now - lastComposingSentMs >= 2_500L) {
-                viewModel.sendChatPresence(chatJid, isComposing = true, isAudio = false)
-                lastComposingSentMs = now
+        sendChatState(chatStatePacer.onActivity(chatStateActivity, System.currentTimeMillis()))
+        when (chatStateActivity) {
+            // Each keystroke restarts this wait, so "paused" goes out 5 s after the last one.
+            ChatStateActivity.TYPING -> {
+                delay(CHAT_STATE_TYPING_IDLE_MS)
+                sendChatState(chatStatePacer.onActivity(ChatStateActivity.IDLE, System.currentTimeMillis()))
             }
-            delay(4_000L)
-            viewModel.sendChatPresence(chatJid, isComposing = false, isAudio = false)
-            lastComposingSentMs = 0L
-        } else if (lastComposingSentMs > 0L) {
-            viewModel.sendChatPresence(chatJid, isComposing = false, isAudio = false)
-            lastComposingSentMs = 0L
+            // A long recording keeps "recording audio" showing.
+            ChatStateActivity.RECORDING -> while (isActive) {
+                delay(CHAT_STATE_RESEND_MS)
+                sendChatState(chatStatePacer.onActivity(ChatStateActivity.RECORDING, System.currentTimeMillis()))
+            }
+            ChatStateActivity.IDLE -> Unit
+        }
+    }
+    // Leaving the chat clears "typing" for the other person right away.
+    DisposableEffect(chatJid) {
+        onDispose {
+            sendChatState(chatStatePacer.onActivity(ChatStateActivity.IDLE, System.currentTimeMillis()))
         }
     }
 

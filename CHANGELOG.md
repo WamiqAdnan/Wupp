@@ -4,6 +4,7 @@
 
 ### ⚡ Improvements
 - Blue ticks now go out only for messages you actually saw on screen, a few at a time, instead of for the whole chat the moment you open it.
+- "Typing…" now clears as soon as you leave a chat, and long voice recordings keep showing "recording audio".
 
 ## [1.1.4-pre.5] - 2026-12-15
 
