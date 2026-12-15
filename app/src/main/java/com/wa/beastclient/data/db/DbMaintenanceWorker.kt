@@ -50,6 +50,10 @@ class DbMaintenanceWorker(
                 Log.e(TAG, "DB remained locked across $MAX_RETRY_ATTEMPTS maintenance attempts", locked)
                 Result.failure()
             }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            // WorkManager stopped us (charger unplugged, phone in use). Let it see the cancel;
+            // the job is safe to stop anywhere and simply runs again next window.
+            throw cancelled
         } catch (t: Throwable) {
             Log.e(TAG, "Weekly maintenance failed", t)
             Result.failure()

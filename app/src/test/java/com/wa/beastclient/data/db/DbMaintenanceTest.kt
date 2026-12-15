@@ -88,7 +88,10 @@ class DbMaintenanceTest {
         assertTrue(report.ranPragmaOptimize)
         assertTrue(report.ftsOptimized)
         assertEquals(segsBefore, report.ftsSegmentsBefore)
-        assertTrue("Expected FTS4 segments compacted to <= 1, got ${report.ftsSegmentsAfter}", report.ftsSegmentsAfter <= 1)
+        assertTrue(
+            "Expected incremental merge to reduce FTS4 segments, got $segsBefore -> ${report.ftsSegmentsAfter}",
+            report.ftsSegmentsAfter < segsBefore
+        )
 
         // Full-text search still returns all matching rows after segment merge.
         val hits = dao.searchMessagesFts("searchneedle")
@@ -168,7 +171,11 @@ class DbMaintenanceTest {
         dao.upsertPoll(PollEntity("MSG_LIVE", chatJid, "[\"A\"]", 1))
         dao.upsertPoll(PollEntity("MSG_GONE", chatJid, "[\"B\"]", 1))
         dao.insertPollVote(PollVoteEntity("MSG_LIVE", "me", chatJid, "[0]", nowMs))
-        dao.insertPollVote(PollVoteEntity("MSG_GONE", "me", chatJid, "[0]", nowMs))
+        // An orphan vote past retention is dropped; a fresh one may still get its poll, so it stays.
+        dao.insertPollVote(
+            PollVoteEntity("MSG_GONE", "me", chatJid, "[0]", nowMs - DbMaintenance.ORPHAN_EVENT_RETENTION_MS - 60_000L)
+        )
+        dao.insertPollVote(PollVoteEntity("POLL_NOT_YET_STORED", "me", chatJid, "[1]", nowMs - 60_000L))
 
         // Expired vs fresh orphan_events
         dao.enqueueOrphanEventBounded(
@@ -215,6 +222,8 @@ class DbMaintenanceTest {
         assertTrue(dao.getMessageEditsOnce("MSG_GONE").isEmpty())
         assertNotNull(dao.getPoll("MSG_LIVE"))
         assertNull(dao.getPoll("MSG_GONE"))
+        assertNull(dao.getPollVote("MSG_GONE", "me"))
+        assertNotNull(dao.getPollVote("POLL_NOT_YET_STORED", "me"))
         assertTrue(dao.getOrphanEventsForMessage("FUTURE_1").isEmpty())
         assertEquals(1, dao.getOrphanEventsForMessage("FUTURE_2").size)
     }
@@ -258,6 +267,27 @@ class DbMaintenanceTest {
         }
         val orphanThumb = File(mediaDir, "thumbs/${MediaThumbs.safeName("DELETED_MSG")}.jpg").apply {
             writeBytes(ByteArray(64) { 9 })
+            setLastModified(oldMtime)
+        }
+        // The bridge finds these by file name, so they stay even with no Room path pointing at them.
+        val downloadNamedById = File(mediaDir, "videos/${MediaThumbs.safeName("MSG_REF")}.mp4").apply {
+            parentFile?.mkdirs()
+            writeBytes(byteArrayOf(4, 4))
+            setLastModified(oldMtime)
+        }
+        val stickerSound = File(mediaDir, "audio/${MediaThumbs.safeName("MSG_REF")}__sound.ogg").apply {
+            parentFile?.mkdirs()
+            writeBytes(byteArrayOf(5, 5))
+            setLastModified(oldMtime)
+        }
+        val cachedAvatar = File(mediaDir, "avatars/cbf29ce484222325_15550009999_s.whatsapp.net.jpg").apply {
+            parentFile?.mkdirs()
+            writeBytes(byteArrayOf(6, 6))
+            setLastModified(oldMtime)
+        }
+        val syncedSticker = File(mediaDir, "stickers/FAV_STICKER_1.webp").apply {
+            parentFile?.mkdirs()
+            writeBytes(byteArrayOf(7, 7))
             setLastModified(oldMtime)
         }
         val vaultProtected = File(vaultDir, "viewonce/saved_forever.jpg").apply {
@@ -305,6 +335,10 @@ class DbMaintenanceTest {
         assertTrue("Active message thumb kept", liveThumb.exists())
         assertTrue("Reply-quoted thumb kept", replyQuotedThumb.exists())
         assertTrue("Vault file untouched", vaultProtected.exists())
+        assertTrue("Download named after a stored message kept", downloadNamedById.exists())
+        assertTrue("Sticker sound named after a stored message kept", stickerSound.exists())
+        assertTrue("Bridge avatar cache untouched", cachedAvatar.exists())
+        assertTrue("Synced sticker cache untouched", syncedSticker.exists())
 
         assertFalse("Old orphan media deleted", orphanMedia.exists())
         assertFalse("Old orphan thumb deleted", orphanThumb.exists())

@@ -30,10 +30,13 @@ data class DbMaintenanceReport(
  *    storage (non-view-once messages, link thumbs, statuses, avatars).
  * 2. Prunes orphan child rows whose parent message, status, or poll is gone, plus expired
  *    `orphan_events` past retention.
- * 3. Prunes orphan files inside the account's `media/` directory (and thumbnails in `media/thumbs`
- *    / `media/sticker_thumbs`) that are unreferenced and older than the 24-hour grace window.
- *    Saved `vault/` and `stickers/` folders are never pruned here.
- * 4. Merges fragmented `messages_fts` segments when more than one segment exists.
+ * 3. Prunes orphan files inside the account's `media/` directory that are unreferenced and older
+ *    than the 24-hour grace window. A file counts as referenced when Room points at it, or when its
+ *    name is the id of a stored message or status (the bridge finds downloads and thumbnails by
+ *    that name, even when Room has no path). `media/avatars` and `media/stickers` are skipped
+ *    entirely: the bridge reuses those by name, and deleting one would only make it fetch the file
+ *    from WhatsApp again. Saved `vault/` and `stickers/` folders are never pruned here.
+ * 4. Merges fragmented `messages_fts` segments in small steps, so the writer is never held for long.
  * 5. Runs `PRAGMA optimize` on the SQLite writer connection and a passive WAL checkpoint.
  *
  * Completely local to the device; makes zero network requests.
@@ -43,6 +46,17 @@ object DbMaintenance {
     internal const val ORPHAN_EVENT_RETENTION_MS = 7L * 24 * 60 * 60 * 1000L
     internal const val ORPHAN_FILE_GRACE_MS = 24L * 60 * 60 * 1000L
     internal const val MIN_FREE_BYTES_FOR_COMPACT = 64L * 1024L * 1024L
+
+    /** Pages written per FTS merge step (~2 MB at 4 KB pages), so each step is short. */
+    internal const val FTS_MERGE_PAGES_PER_STEP = 500
+    /** Hard cap on merge steps per run; the rest waits for next week. */
+    internal const val FTS_MERGE_MAX_STEPS = 400
+
+    /** `media/` folders the bridge reads back by file name. Never pruned here. */
+    internal val BRIDGE_CACHE_SUBDIRS = setOf("avatars", "stickers")
+
+    /** Suffix the bridge adds to a sticker id for its sound (`STICKER_SOUND_SUFFIX` in Rust). */
+    internal const val STICKER_SOUND_SUFFIX = "__sound"
 
     suspend fun run(
         context: Context,
@@ -61,7 +75,8 @@ object DbMaintenance {
         }
 
         val referencedPaths = HashSet<String>()
-        val activeThumbNames = HashSet<String>()
+        // File-name stems (bridge `safe_file_component` of an id) that are still in use.
+        val activeIdNames = HashSet<String>()
         var clearedMissingRefs = 0
 
         // 1a. Messages local_media_path (keyset-paged so clearing rows never skips entries)
@@ -205,7 +220,7 @@ object DbMaintenance {
             val page = dao.getOutboxMediaRefsAfter(afterMessageId = afterOutboxId, limit = PAGE_SIZE)
             if (page.isEmpty()) break
             for (row in page) {
-                activeThumbNames += MediaThumbs.safeName(row.messageId)
+                activeIdNames += MediaThumbs.safeName(row.messageId)
                 collectOutboxMediaPaths(row.payloadJson, referencedPaths)
             }
             afterOutboxId = page.last().messageId
@@ -224,22 +239,17 @@ object DbMaintenance {
         val prunedChildRows = pruneOrphanChildRows(dao, nowMs)
         yield()
 
-        // 3. Collect remaining active message/quoted/status IDs for thumb retention
+        // 3. Collect remaining message, quoted and status ids. One pass over messages reads both the id
+        //    and the quoted id, so quoted ids don't need their own (unindexed) scan.
         var afterMsgId = ""
         while (true) {
-            val ids = dao.getMessageIdsAfter(afterId = afterMsgId, limit = PAGE_SIZE)
-            if (ids.isEmpty()) break
-            for (id in ids) activeThumbNames += MediaThumbs.safeName(id)
-            afterMsgId = ids.last()
-            yield()
-        }
-
-        var afterQuotedId = ""
-        while (true) {
-            val quotedIds = dao.getQuotedMessageIdsAfter(afterQuotedId = afterQuotedId, limit = PAGE_SIZE)
-            if (quotedIds.isEmpty()) break
-            for (qid in quotedIds) activeThumbNames += MediaThumbs.safeName(qid)
-            afterQuotedId = quotedIds.last()
+            val page = dao.getMessageIdAndQuotedIdAfter(afterId = afterMsgId, limit = PAGE_SIZE)
+            if (page.isEmpty()) break
+            for (row in page) {
+                activeIdNames += MediaThumbs.safeName(row.id)
+                row.quotedId?.takeIf { it.isNotBlank() }?.let { activeIdNames += MediaThumbs.safeName(it) }
+            }
+            afterMsgId = page.last().id
             yield()
         }
 
@@ -247,7 +257,7 @@ object DbMaintenance {
         while (true) {
             val ids = dao.getStatusIdsAfter(afterId = afterStatusId, limit = PAGE_SIZE)
             if (ids.isEmpty()) break
-            for (id in ids) activeThumbNames += MediaThumbs.safeName(id)
+            for (id in ids) activeIdNames += MediaThumbs.safeName(id)
             afterStatusId = ids.last()
             yield()
         }
@@ -256,7 +266,7 @@ object DbMaintenance {
         val (prunedFiles, freedBytes) = pruneOrphanMediaFiles(
             mediaDir = mediaDir,
             referencedPaths = referencedPaths,
-            activeThumbNames = activeThumbNames,
+            activeIdNames = activeIdNames,
             nowMs = nowMs
         )
         yield()
@@ -271,12 +281,7 @@ object DbMaintenance {
         if (!skippedLowSpace) {
             val writable = database.openHelper.writableDatabase
             if (ftsSegmentsBefore > 1) {
-                ftsOptimized = runCatching {
-                    database.runInTransaction {
-                        writable.execSQL("INSERT INTO messages_fts(messages_fts) VALUES('optimize')")
-                    }
-                    true
-                }.getOrDefault(false)
+                ftsOptimized = mergeFtsIncrementally(database) > 0
                 ftsSegmentsAfter = readFtsSegmentCount(database)
             }
             yield()
@@ -319,6 +324,38 @@ object DbMaintenance {
         )
     }
 
+    /**
+     * Merges `messages_fts` b-trees with FTS4's incremental `merge=X,Y` command instead of one big
+     * `optimize`. Each step writes about [FTS_MERGE_PAGES_PER_STEP] pages in its own short
+     * transaction, so incoming messages are never held behind a long index rewrite, and the work
+     * stops when SQLite reports nothing left to merge (fewer than 2 changes, per the FTS4 docs).
+     * Returns how many steps did work.
+     */
+    private suspend fun mergeFtsIncrementally(database: WaUiDatabase): Int {
+        val writable = database.openHelper.writableDatabase
+        var steps = 0
+        while (steps < FTS_MERGE_MAX_STEPS) {
+            val didWork = runCatching {
+                database.runInTransaction<Boolean> {
+                    val before = writable.query("SELECT total_changes()").use { c ->
+                        if (c.moveToFirst()) c.getLong(0) else 0L
+                    }
+                    writable.execSQL(
+                        "INSERT INTO messages_fts(messages_fts) VALUES('merge=$FTS_MERGE_PAGES_PER_STEP,2')"
+                    )
+                    val after = writable.query("SELECT total_changes()").use { c ->
+                        if (c.moveToFirst()) c.getLong(0) else 0L
+                    }
+                    after - before >= 2
+                }
+            }.getOrDefault(false)
+            if (!didWork) break
+            steps++
+            yield()
+        }
+        return steps
+    }
+
     private suspend fun pruneOrphanChildRows(dao: WaDao, nowMs: Long): Int {
         var deleted = 0
         deleted += dao.pruneOrphanReactions()
@@ -329,10 +366,12 @@ object DbMaintenance {
         yield()
         deleted += dao.pruneOrphanPolls()
         yield()
-        deleted += dao.pruneOrphanPollVotes()
-        yield()
         val cutoffMs = nowMs - ORPHAN_EVENT_RETENTION_MS
         if (cutoffMs > 0L) {
+            // A vote can arrive before its poll (votes are not parked like reactions), so only
+            // votes that have waited longer than the orphan retention are dropped.
+            deleted += dao.pruneOrphanPollVotesBefore(cutoffMs)
+            yield()
             deleted += dao.pruneOrphanEventsBeforeCounted(cutoffMs)
         }
         return deleted
@@ -341,38 +380,36 @@ object DbMaintenance {
     internal fun pruneOrphanMediaFiles(
         mediaDir: File,
         referencedPaths: Set<String>,
-        activeThumbNames: Set<String>,
+        activeIdNames: Set<String>,
         nowMs: Long,
         graceMs: Long = ORPHAN_FILE_GRACE_MS
     ): Pair<Int, Long> {
         if (!mediaDir.isDirectory) return 0 to 0L
-        val thumbsDirCanonical = canonicalPathOrNull(File(mediaDir, "thumbs").path)
-        val stickerThumbsDirCanonical = canonicalPathOrNull(File(mediaDir, "sticker_thumbs").path)
+        val skippedDirs = BRIDGE_CACHE_SUBDIRS.mapNotNull { canonicalPathOrNull(File(mediaDir, it).path) }.toSet()
         val cutoffMs = (nowMs - graceMs).coerceAtLeast(0L)
         var pruned = 0
         var freed = 0L
 
-        mediaDir.walkTopDown().forEach { candidate ->
-            if (!candidate.isFile) return@forEach
-            val modified = candidate.lastModified()
-            // Keep files created recently (or where mtime is unavailable) so active sends/downloads are safe.
-            if (modified <= 0L || modified > cutoffMs) return@forEach
+        mediaDir.walkTopDown()
+            .onEnter { dir -> canonicalPathOrNull(dir.path) !in skippedDirs }
+            .forEach { candidate ->
+                if (!candidate.isFile) return@forEach
+                val modified = candidate.lastModified()
+                // Keep files created recently (or where mtime is unavailable) so active sends/downloads are safe.
+                if (modified <= 0L || modified > cutoffMs) return@forEach
 
-            val canonical = canonicalPathOrNull(candidate.path) ?: return@forEach
-            val parentCanonical = candidate.parentFile?.let { canonicalPathOrNull(it.path) }
-            val isThumb = (parentCanonical != null &&
-                (parentCanonical == thumbsDirCanonical || parentCanonical == stickerThumbsDirCanonical))
-            val isReferenced = canonical in referencedPaths ||
-                (isThumb && candidate.nameWithoutExtension in activeThumbNames)
+                val canonical = canonicalPathOrNull(candidate.path) ?: return@forEach
+                if (canonical in referencedPaths) return@forEach
+                // The bridge names downloads, thumbnails and sticker sounds after the message id.
+                val stem = candidate.nameWithoutExtension.removeSuffix(STICKER_SOUND_SUFFIX)
+                if (stem in activeIdNames) return@forEach
 
-            if (!isReferenced) {
                 val size = candidate.length()
                 if (runCatching { candidate.delete() }.getOrDefault(false)) {
                     pruned++
                     freed += size
                 }
             }
-        }
         return pruned to freed
     }
 
@@ -397,10 +434,13 @@ object DbMaintenance {
         }
     }
 
+    /**
+     * Internal storage only. A file on external storage can look missing just because the card is
+     * unmounted, and clearing its path then would lose a good download.
+     */
     private fun defaultOwnedRoots(context: Context, mediaDir: File): List<File> =
         listOfNotNull(
             context.applicationContext.filesDir,
-            context.applicationContext.getExternalFilesDir(null),
             mediaDir
         )
 

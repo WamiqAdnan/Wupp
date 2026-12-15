@@ -55,6 +55,11 @@ data class ProfileAvatarRef(
     @ColumnInfo(name = "avatar_path") val avatarPath: String
 )
 
+data class MessageIdQuotedRef(
+    val id: String,
+    @ColumnInfo(name = "quoted_id") val quotedId: String?
+)
+
 data class OutboxMediaRef(
     @ColumnInfo(name = "message_id") val messageId: String,
     @ColumnInfo(name = "payload_json") val payloadJson: String
@@ -146,15 +151,9 @@ interface WaDao {
     @Query("UPDATE messages SET link_thumb_path = '' WHERE id IN (:ids)")
     suspend fun clearLinkThumbPaths(ids: List<String>)
 
-    @Query("SELECT id FROM messages WHERE id > :afterId ORDER BY id ASC LIMIT :limit")
-    suspend fun getMessageIdsAfter(afterId: String = "", limit: Int = 500): List<String>
-
-    @Query(
-        "SELECT DISTINCT quoted_id FROM messages " +
-            "WHERE quoted_id IS NOT NULL AND quoted_id != '' AND quoted_id > :afterQuotedId " +
-            "ORDER BY quoted_id ASC LIMIT :limit"
-    )
-    suspend fun getQuotedMessageIdsAfter(afterQuotedId: String = "", limit: Int = 500): List<String>
+    /** Message ids with the id each one quotes, keyset-paged on the primary key (Part A3.9). */
+    @Query("SELECT id, quoted_id FROM messages WHERE id > :afterId ORDER BY id ASC LIMIT :limit")
+    suspend fun getMessageIdAndQuotedIdAfter(afterId: String = "", limit: Int = 500): List<MessageIdQuotedRef>
 
     @Query(
         "SELECT id, local_media_path FROM statuses " +
@@ -218,8 +217,12 @@ interface WaDao {
     @Query("DELETE FROM polls WHERE message_id NOT IN (SELECT id FROM messages)")
     suspend fun pruneOrphanPolls(): Int
 
-    @Query("DELETE FROM poll_votes WHERE poll_id NOT IN (SELECT message_id FROM polls)")
-    suspend fun pruneOrphanPollVotes(): Int
+    /** Votes whose poll is gone and that are older than [cutoffMs]; newer ones may still get their poll. */
+    @Query(
+        "DELETE FROM poll_votes WHERE updated_at < :cutoffMs " +
+            "AND poll_id NOT IN (SELECT message_id FROM polls)"
+    )
+    suspend fun pruneOrphanPollVotesBefore(cutoffMs: Long): Int
 
     @Query("DELETE FROM orphan_events WHERE created_at > 0 AND created_at < :cutoffMs")
     suspend fun pruneOrphanEventsBeforeCounted(cutoffMs: Long): Int
