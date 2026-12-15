@@ -82,6 +82,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.math.max
+import com.wa.beastclient.ui.theme.WuppFixedColors
 import com.wa.beastclient.ui.theme.WuppTextSize
 import com.wa.beastclient.data.db.WaUiDatabase
 import com.wa.beastclient.data.media.VoiceWaveform
@@ -99,9 +100,6 @@ private val VOICE_PLAY_SIZE = 34.dp
 private val VOICE_WAVE_TOP = 6.dp
 private val VOICE_WAVE_HEIGHT = 30.dp
 private val VOICE_PLAY_TOP = VOICE_WAVE_TOP + VOICE_WAVE_HEIGHT / 2 - VOICE_PLAY_SIZE / 2
-
-/** The disc behind a music file's headphones: the same warm orange in light and dark. */
-private val MUSIC_FILE_DISC = Color(0xFFF5A623)
 
 /**
  * Voice message bubble, laid out like WhatsApp's:
@@ -373,7 +371,7 @@ fun VoiceNoteBubble(
                             modifier = Modifier
                                 .matchParentSize()
                                 .clip(CircleShape)
-                                .background(MUSIC_FILE_DISC),
+                                .background(WuppFixedColors.MusicFile),
                             contentAlignment = Alignment.Center
                         ) {
                             androidx.compose.material3.Icon(
