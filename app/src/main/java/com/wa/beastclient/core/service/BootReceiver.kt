@@ -21,6 +21,7 @@ class BootReceiver : BroadcastReceiver() {
             com.wa.beastclient.domain.scheduling.ScheduledMessageManager.init(appCtx)
             com.wa.beastclient.domain.scheduling.ScheduledMessageManager.scheduleNextAlarm(appCtx)
             SyncWatchdogJobService.schedulePeriodic(appCtx)
+            com.wa.beastclient.data.db.DbMaintenanceScheduler.scheduleWeeklyAsync(appCtx)
             WaRealtimeService.ensureStarted(appCtx)
         }
     }

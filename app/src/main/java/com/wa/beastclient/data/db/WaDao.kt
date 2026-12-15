@@ -35,6 +35,31 @@ data class MessageMediaRef(
     @ColumnInfo(name = "is_deleted_by_sender") val isDeletedBySender: Boolean = false
 )
 
+data class MessageLinkThumbRef(
+    val id: String,
+    @ColumnInfo(name = "link_thumb_path") val linkThumbPath: String
+)
+
+data class StatusMediaRef(
+    val id: String,
+    @ColumnInfo(name = "local_media_path") val localMediaPath: String
+)
+
+data class JidAvatarRef(
+    val jid: String,
+    @ColumnInfo(name = "avatar_path") val avatarPath: String
+)
+
+data class ProfileAvatarRef(
+    val id: Long,
+    @ColumnInfo(name = "avatar_path") val avatarPath: String
+)
+
+data class OutboxMediaRef(
+    @ColumnInfo(name = "message_id") val messageId: String,
+    @ColumnInfo(name = "payload_json") val payloadJson: String
+)
+
 /** Maximum characters read per message body inside one CursorWindow row (Part A3.1, #645). */
 internal const val CURSOR_WINDOW_SAFE_BODY_CHARS: Int = 65_536
 
@@ -102,6 +127,102 @@ interface WaDao {
     /** Forgets the downloaded file of these messages; they show "tap to download" again (#464). */
     @Query("UPDATE messages SET local_media_path = NULL WHERE id IN (:ids)")
     suspend fun clearLocalMediaPaths(ids: List<String>)
+
+    // --- Weekly database & media maintenance helpers (Part A3.9) ---
+
+    @Query(
+        "SELECT id, chat_jid, local_media_path, is_view_once, is_deleted_by_sender " +
+            "FROM messages WHERE id > :afterId AND local_media_path IS NOT NULL AND local_media_path != '' " +
+            "ORDER BY id ASC LIMIT :limit"
+    )
+    suspend fun getMessageMediaRefsAfter(afterId: String = "", limit: Int = 500): List<MessageMediaRef>
+
+    @Query(
+        "SELECT id, link_thumb_path FROM messages " +
+            "WHERE id > :afterId AND link_thumb_path != '' ORDER BY id ASC LIMIT :limit"
+    )
+    suspend fun getMessageLinkThumbsAfter(afterId: String = "", limit: Int = 500): List<MessageLinkThumbRef>
+
+    @Query("UPDATE messages SET link_thumb_path = '' WHERE id IN (:ids)")
+    suspend fun clearLinkThumbPaths(ids: List<String>)
+
+    @Query("SELECT id FROM messages WHERE id > :afterId ORDER BY id ASC LIMIT :limit")
+    suspend fun getMessageIdsAfter(afterId: String = "", limit: Int = 500): List<String>
+
+    @Query(
+        "SELECT DISTINCT quoted_id FROM messages " +
+            "WHERE quoted_id IS NOT NULL AND quoted_id != '' AND quoted_id > :afterQuotedId " +
+            "ORDER BY quoted_id ASC LIMIT :limit"
+    )
+    suspend fun getQuotedMessageIdsAfter(afterQuotedId: String = "", limit: Int = 500): List<String>
+
+    @Query(
+        "SELECT id, local_media_path FROM statuses " +
+            "WHERE id > :afterId AND local_media_path IS NOT NULL AND local_media_path != '' " +
+            "ORDER BY id ASC LIMIT :limit"
+    )
+    suspend fun getStatusMediaRefsAfter(afterId: String = "", limit: Int = 500): List<StatusMediaRef>
+
+    @Query("UPDATE statuses SET local_media_path = NULL WHERE id IN (:ids)")
+    suspend fun clearStatusLocalMediaPaths(ids: List<String>)
+
+    @Query("SELECT id FROM statuses WHERE id > :afterId ORDER BY id ASC LIMIT :limit")
+    suspend fun getStatusIdsAfter(afterId: String = "", limit: Int = 500): List<String>
+
+    @Query(
+        "SELECT jid, avatar_path FROM chats " +
+            "WHERE jid > :afterJid AND avatar_path IS NOT NULL AND avatar_path != '' " +
+            "ORDER BY jid ASC LIMIT :limit"
+    )
+    suspend fun getChatAvatarRefsAfter(afterJid: String = "", limit: Int = 500): List<JidAvatarRef>
+
+    @Query("UPDATE chats SET avatar_path = NULL WHERE jid IN (:jids)")
+    suspend fun clearChatAvatarPaths(jids: List<String>)
+
+    @Query(
+        "SELECT jid, avatar_path FROM contacts " +
+            "WHERE jid > :afterJid AND avatar_path IS NOT NULL AND avatar_path != '' " +
+            "ORDER BY jid ASC LIMIT :limit"
+    )
+    suspend fun getContactAvatarRefsAfter(afterJid: String = "", limit: Int = 500): List<JidAvatarRef>
+
+    @Query("UPDATE contacts SET avatar_path = NULL WHERE jid IN (:jids)")
+    suspend fun clearContactAvatarPaths(jids: List<String>)
+
+    @Query(
+        "SELECT id, avatar_path FROM profile_history " +
+            "WHERE id > :afterId AND avatar_path IS NOT NULL AND avatar_path != '' " +
+            "ORDER BY id ASC LIMIT :limit"
+    )
+    suspend fun getProfileHistoryAvatarRefsAfter(afterId: Long = -1L, limit: Int = 500): List<ProfileAvatarRef>
+
+    @Query(
+        "SELECT message_id, payload_json FROM outbox " +
+            "WHERE message_id > :afterMessageId ORDER BY message_id ASC LIMIT :limit"
+    )
+    suspend fun getOutboxMediaRefsAfter(afterMessageId: String = "", limit: Int = 500): List<OutboxMediaRef>
+
+    @Query("DELETE FROM message_reactions WHERE message_id NOT IN (SELECT id FROM messages)")
+    suspend fun pruneOrphanReactions(): Int
+
+    @Query("DELETE FROM message_edits WHERE message_id NOT IN (SELECT id FROM messages)")
+    suspend fun pruneOrphanMessageEdits(): Int
+
+    @Query(
+        "DELETE FROM group_receipts " +
+            "WHERE message_id NOT IN (SELECT id FROM messages) " +
+            "AND message_id NOT IN (SELECT id FROM statuses)"
+    )
+    suspend fun pruneOrphanGroupReceipts(): Int
+
+    @Query("DELETE FROM polls WHERE message_id NOT IN (SELECT id FROM messages)")
+    suspend fun pruneOrphanPolls(): Int
+
+    @Query("DELETE FROM poll_votes WHERE poll_id NOT IN (SELECT message_id FROM polls)")
+    suspend fun pruneOrphanPollVotes(): Int
+
+    @Query("DELETE FROM orphan_events WHERE created_at > 0 AND created_at < :cutoffMs")
+    suspend fun pruneOrphanEventsBeforeCounted(cutoffMs: Long): Int
 
 
     /**
