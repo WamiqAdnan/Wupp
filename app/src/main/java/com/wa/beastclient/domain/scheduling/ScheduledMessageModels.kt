@@ -61,7 +61,13 @@ data class ScheduledMessage(
     /** People @mentioned in [text], comma-separated JIDs (#707). */
     val mentionsCsv: String = "",
     /** Mention everyone in the group when it's sent (#707). */
-    val mentionEveryone: Boolean = false
+    val mentionEveryone: Boolean = false,
+    /**
+     * Part A4.5: the WhatsApp id the current send goes out under, saved before it is sent. If the
+     * app dies mid-send, the next run finds that message already queued and doesn't send a
+     * second copy. Blank between sends.
+     */
+    val pendingMessageId: String = ""
 )
 
 /** `@all` or `@everyone` typed as its own word. */

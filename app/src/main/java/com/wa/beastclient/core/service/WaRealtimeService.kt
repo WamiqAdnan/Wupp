@@ -6894,7 +6894,12 @@ class WaRealtimeService : Service() {
             explicitMentionsCsv: String = "",
             linkPreview: LinkPreviewData? = null,
             /** Forward count, or [Whatsbridge.NOT_FORWARDED] for a new message. */
-            forwardingScore: Int = Whatsbridge.NOT_FORWARDED
+            forwardingScore: Int = Whatsbridge.NOT_FORWARDED,
+            /**
+             * Part A4.5: the id to send it under, chosen and saved by the caller beforehand so a
+             * second try after a crash can't send a second copy. Blank: a new one.
+             */
+            messageId: String = ""
         ): Result<MessageEntity> = withContext(Dispatchers.IO) {
             val startedAtMs = SystemClock.elapsedRealtime()
             runCatching {
@@ -6947,7 +6952,7 @@ class WaRealtimeService : Service() {
 
                 val ownJid = _bridgeStatus.value.ownJid.ifBlank { "me@s.whatsapp.net" }
                 val entity = MessageEntity(
-                    id = MessageOutbox.newMessageId(),
+                    id = messageId.ifBlank { MessageOutbox.newMessageId() },
                     chatJid = effectiveChatJid,
                     senderJid = ownJid,
                     senderName = "You",

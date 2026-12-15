@@ -11,7 +11,10 @@ import android.content.Intent
 import android.content.SharedPreferences
 import android.os.Build
 import android.util.Log
+import com.wa.beastclient.core.service.MessageOutbox
 import com.wa.beastclient.core.service.WaRealtimeService
+import com.wa.beastclient.data.db.MessageEntity
+import com.wa.beastclient.data.db.WaUiDatabase
 import com.wa.beastclient.domain.accounts.AccountManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -19,6 +22,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -69,7 +74,8 @@ object ScheduledMessageManager {
         synchronized(this) {
             val current = _messages.value.toMutableList()
             current.removeAll { it.id == item.id }
-            current.add(0, item)
+            // New or edited: a new send, under a new id.
+            current.add(0, item.copy(pendingMessageId = ""))
             _messages.value = current
             persistLocked()
         }
@@ -82,7 +88,8 @@ object ScheduledMessageManager {
             val current = _messages.value.toMutableList()
             val index = current.indexOfFirst { it.id == item.id }
             if (index != -1) {
-                current[index] = item
+                // Edited: a new send, under a new id.
+                current[index] = item.copy(pendingMessageId = "")
                 _messages.value = current
                 persistLocked()
             }
@@ -113,7 +120,7 @@ object ScheduledMessageManager {
                     } else {
                         it.scheduledEpochMs
                     }
-                    it.copy(status = ScheduledStatus.PENDING, scheduledEpochMs = nextEpoch, failureReason = null)
+                    it.copy(status = ScheduledStatus.PENDING, scheduledEpochMs = nextEpoch, failureReason = null, pendingMessageId = "")
                 } else {
                     it
                 }
@@ -143,7 +150,8 @@ object ScheduledMessageManager {
                     it.copy(
                         status = ScheduledStatus.PENDING,
                         scheduledEpochMs = now + 2_000L,
-                        failureReason = null
+                        failureReason = null,
+                        pendingMessageId = ""
                     )
                 } else {
                     it
@@ -155,11 +163,41 @@ object ScheduledMessageManager {
         scheduleNextAlarm(context)
     }
 
+    /** Test hooks: the send, whether a message is already in its chat, and the login check. */
+    @Volatile internal var sender: suspend (Context, ScheduledMessage, String) -> Result<MessageEntity> =
+        { context, item, messageId ->
+            WaRealtimeService.sendTextMessage(
+                context = context,
+                chatJid = item.chatJid,
+                text = item.text,
+                quoted = null,
+                // #707: @all / @everyone in a group, even in messages saved before this.
+                ghostMentionEveryone = item.mentionEveryone ||
+                    (item.chatJid.endsWith("@g.us") && textMentionsEveryone(item.text)),
+                requireLinkedSession = true,
+                explicitMentionsCsv = item.mentionsCsv,
+                messageId = messageId
+            )
+        }
+    @Volatile internal var queuedMessage: suspend (Context, String) -> MessageEntity? = { context, id ->
+        WaUiDatabase.getInstance(context).waDao().getMessage(id)
+    }
+    @Volatile internal var loggedInCheck: () -> Boolean =
+        { runCatching { com.wa.bridge.whatsbridge.Whatsbridge.isLoggedIn() }.getOrDefault(false) }
+    @Volatile internal var pacingMs: Long = 1_000L
+
+    /** The alarm and the watchdog both run [processDueMessages]; one run at a time (Part A4.5). */
+    private val processLock = Mutex()
+
     /**
      * Inspects all pending messages and dispatches any whose scheduled time has arrived.
      * Returns the count of messages processed.
      */
     suspend fun processDueMessages(context: Context): Int = withContext(Dispatchers.IO) {
+        processLock.withLock { processDueLocked(context) }
+    }
+
+    private suspend fun processDueLocked(context: Context): Int {
         init(context)
         val now = System.currentTimeMillis()
         val dueList: List<ScheduledMessage>
@@ -168,37 +206,48 @@ object ScheduledMessageManager {
                 it.status == ScheduledStatus.PENDING && it.scheduledEpochMs <= now
             }
         }
-        if (dueList.isEmpty()) return@withContext 0
+        if (dueList.isEmpty()) return 0
 
         Log.i(TAG, "Processing ${dueList.size} due scheduled message(s)")
 
         // Wait briefly (up to 4s) if companion socket is establishing after alarm wakeup
         var waitLoops = 0
-        while (!runCatching { com.wa.bridge.whatsbridge.Whatsbridge.isLoggedIn() }.getOrDefault(false) && waitLoops < 8) {
+        while (!loggedInCheck() && waitLoops < 8) {
             kotlinx.coroutines.delay(500L)
             waitLoops++
         }
 
         var processedCount = 0
 
-        for ((index, item) in dueList.withIndex()) {
+        for ((index, due) in dueList.withIndex()) {
+            // As it is now: edited, paused or deleted while the ones before it went out.
+            val item = synchronized(ScheduledMessageManager) {
+                _messages.value.firstOrNull { it.id == due.id }
+            }?.takeIf { it.status == ScheduledStatus.PENDING && it.scheduledEpochMs <= now } ?: continue
             if (index > 0) {
                 // Pace outbound scheduled messages to avoid rapid burst flags
-                kotlinx.coroutines.delay(1000L)
+                kotlinx.coroutines.delay(pacingMs)
             }
-            val result = runCatching {
-                WaRealtimeService.sendTextMessage(
-                    context = context,
-                    chatJid = item.chatJid,
-                    text = item.text,
-                    quoted = null,
-                    // #707: @all / @everyone in a group, even in messages saved before this.
-                    ghostMentionEveryone = item.mentionEveryone ||
-                        (item.chatJid.endsWith("@g.us") && textMentionsEveryone(item.text)),
-                    requireLinkedSession = true,
-                    explicitMentionsCsv = item.mentionsCsv
-                )
-            }.getOrElse { Result.failure(it) }
+            // Part A4.5: saved under this id before a crash, and already in the chat, so the
+            // outbox sends it (under that id). Sending again would give them a second copy.
+            val alreadyQueued = item.pendingMessageId.takeIf { it.isNotBlank() }
+                ?.let { id -> runCatching { queuedMessage(context, id) }.getOrNull() }
+            val result = if (alreadyQueued != null) {
+                Log.i(TAG, "scheduled ${item.id} was already queued as ${alreadyQueued.id}; not sending it again")
+                Result.success(alreadyQueued)
+            } else {
+                val messageId = item.pendingMessageId.ifBlank { MessageOutbox.newMessageId() }
+                // Saved (to disk, now) before the send, so a crash mid-send is caught above.
+                if (item.pendingMessageId.isBlank()) claim(item.id, messageId)
+                val sent = runCatching { sender(context, item, messageId) }.getOrElse { Result.failure(it) }
+                // Failed after it was queued: the outbox owns it now, so it isn't marked failed
+                // (a Retry would send a second copy).
+                if (sent.isFailure) {
+                    runCatching { queuedMessage(context, messageId) }.getOrNull()?.let { Result.success(it) } ?: sent
+                } else {
+                    sent
+                }
+            }
 
             val updatedNow = System.currentTimeMillis()
             val sentEntity = result.getOrNull()
@@ -208,29 +257,31 @@ object ScheduledMessageManager {
                 val current = _messages.value.toMutableList()
                 val idx = current.indexOfFirst { it.id == item.id }
                 if (idx != -1) {
+                    // This send is over either way: the next one gets a new id.
+                    val done = item.copy(pendingMessageId = "")
                     val updated = if (isActuallySent) {
                         processedCount++
-                        if (item.repeatType == ScheduledRepeatType.ONCE) {
-                            item.copy(
+                        if (done.repeatType == ScheduledRepeatType.ONCE) {
+                            done.copy(
                                 status = ScheduledStatus.SENT,
                                 lastTriggeredAtMs = updatedNow,
                                 failureReason = null
                             )
                         } else {
                             val nextTime = computeNextTriggerEpoch(
-                                item.scheduledEpochMs,
-                                item.repeatType,
-                                item.customDaysOfWeek,
+                                done.scheduledEpochMs,
+                                done.repeatType,
+                                done.customDaysOfWeek,
                                 updatedNow
                             )
                             if (nextTime != null) {
-                                item.copy(
+                                done.copy(
                                     scheduledEpochMs = nextTime,
                                     lastTriggeredAtMs = updatedNow,
                                     failureReason = null
                                 )
                             } else {
-                                item.copy(
+                                done.copy(
                                     status = ScheduledStatus.SENT,
                                     lastTriggeredAtMs = updatedNow,
                                     failureReason = null
@@ -243,7 +294,7 @@ object ScheduledMessageManager {
                             result.isFailure -> result.exceptionOrNull()?.message ?: appString(R.string.scheduled_message_failed_to_send_message)
                             else -> appString(R.string.scheduled_message_companion_not_connected)
                         }
-                        item.copy(
+                        done.copy(
                             status = ScheduledStatus.FAILED,
                             lastTriggeredAtMs = updatedNow,
                             failureReason = errMsg
@@ -257,7 +308,7 @@ object ScheduledMessageManager {
         }
 
         scheduleNextAlarm(context)
-        processedCount
+        return processedCount
     }
 
     fun scheduleNextAlarm(context: Context) {
@@ -297,6 +348,16 @@ object ScheduledMessageManager {
         }
     }
 
+    /** Saves [messageId] as [itemId]'s send id, written to disk before it returns. */
+    private fun claim(itemId: String, messageId: String) {
+        synchronized(this) {
+            _messages.value = _messages.value.map { if (it.id == itemId) it.copy(pendingMessageId = messageId) else it }
+            if (::prefs.isInitialized) {
+                prefs.edit().putString(KEY_MESSAGES_JSON, encodeMessagesJson(_messages.value)).commit()
+            }
+        }
+    }
+
     private fun persistLocked() {
         if (!::prefs.isInitialized) return
         prefs.edit()
@@ -321,6 +382,7 @@ object ScheduledMessageManager {
                 item.failureReason?.let { put("failureReason", it) }
                 if (item.mentionsCsv.isNotBlank()) put("mentionsCsv", item.mentionsCsv)
                 if (item.mentionEveryone) put("mentionEveryone", true)
+                if (item.pendingMessageId.isNotBlank()) put("pendingMessageId", item.pendingMessageId)
 
                 val daysArr = JSONArray()
                 item.customDaysOfWeek.forEach { daysArr.put(it) }
@@ -359,7 +421,8 @@ object ScheduledMessageManager {
                         lastTriggeredAtMs = obj.optLong("lastTriggeredAtMs"),
                         failureReason = if (obj.has("failureReason")) obj.getString("failureReason") else null,
                         mentionsCsv = obj.optString("mentionsCsv"),
-                        mentionEveryone = obj.optBoolean("mentionEveryone", false)
+                        mentionEveryone = obj.optBoolean("mentionEveryone", false),
+                        pendingMessageId = obj.optString("pendingMessageId")
                     )
                 )
             }
