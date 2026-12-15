@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### ⚡ Improvements
+- Sending the same photo, video or file to several chats now uploads it once, and so does forwarding it, even when its original copy has run out.
 - Voice messages now always download on their own, like WhatsApp, and new accounts download only photos on mobile data.
 - Updated the WhatsApp engine: messages stuck on "Waiting for this message" recover more often, the connection is steadier, and group sends fail less.
 - Photos fade in smoothly over their blurred preview, and bubbles keep their shape while loading even when the sender didn't include the size.

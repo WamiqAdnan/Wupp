@@ -2487,11 +2487,9 @@ pub async fn send_media_message(
     let (media_type, is_view_once_out, is_gif_out) =
         resolve_outbound_media_type(mime_type, caption, quality_mode, is_voice_note, is_gif);
 
-    // A forward points at the copy already on WhatsApp's servers, like WhatsApp does, while that
-    // copy has a good while left. Otherwise the file goes up again.
     // Part A4.3: uploaded at Send, while the message waited for its turn. Otherwise a forward
     // points at the copy already on WhatsApp's servers, like WhatsApp does, while that copy has a
-    // good while left. Otherwise the file goes up now.
+    // good while left. Otherwise the file goes up now, once for the same bytes (Part A6.4).
     let pre_uploaded = take_pre_upload(message_id, file_path, media_type, now_secs());
     let wants_forward_copy = pre_uploaded.is_none() && !reuse_media_id.is_empty() && !is_view_once_out;
     let reused = if wants_forward_copy {
@@ -2501,7 +2499,7 @@ pub async fn send_media_message(
     };
     // Part A4.5: a forward's copy belongs to the message it came from; any other is this
     // message's own upload and is kept for its retry.
-    let own_upload = !(wants_forward_copy && reused.is_some());
+    let mut own_upload = !(wants_forward_copy && reused.is_some());
     let upload = match reused {
         Some(copy) => copy,
         None => {
@@ -2510,12 +2508,12 @@ pub async fn send_media_message(
                 .await
                 .map_err(|e| format!("read task failed for {file_path}: {e}"))?
                 .map_err(|e| format!("failed to read upload file {file_path}: {e}"))?;
-            ServerCopy::from(
-                client
-                    .upload(data, media_type, UploadOptions::default())
-                    .await
-                    .map_err(|e| format!("media upload failed: {e}"))?,
-            )
+            let (copy, uploaded_now) =
+                upload_once(runtime, &client, data, media_type, is_view_once_out).await?;
+            // A copy shared with another send isn't this message's alone to keep for its retry;
+            // the retry finds it again the same way.
+            own_upload = uploaded_now;
+            copy
         }
     };
 
@@ -3070,26 +3068,141 @@ pub async fn pre_upload_media(
     let client = runtime
         .client_arc()
         .ok_or_else(|| "client not connected".to_string())?;
-    let (media_type, _, _) = resolve_outbound_media_type(mime_type, caption, quality_mode, is_voice_note, false);
+    let (media_type, is_view_once, _) =
+        resolve_outbound_media_type(mime_type, caption, quality_mode, is_voice_note, false);
     let path_owned = file_path.to_string();
     let data = tokio::task::spawn_blocking(move || std::fs::read(&path_owned))
         .await
         .map_err(|e| format!("read task failed for {file_path}: {e}"))?
         .map_err(|e| format!("failed to read upload file {file_path}: {e}"))?;
-    let upload = client
-        .upload(data, media_type, UploadOptions::default())
-        .await
-        .map_err(|e| format!("media upload failed: {e}"))?;
+    let (copy, _) = upload_once(runtime, &client, data, media_type, is_view_once).await?;
     store_pre_upload(
         message_id,
         PreUpload {
             file_path: file_path.to_string(),
             media_type,
-            copy: ServerCopy::from(upload),
+            copy,
             uploaded_at: now_secs(),
         },
     );
     Ok(())
+}
+
+/// Part A6.4: the same file goes up to WhatsApp once, like WhatsApp, however many chats it goes
+/// to: one photo sent to several chats, a forward whose source copy has run out, or the same
+/// file sent again. Sends of the same bytes as the same kind of message take turns, and later
+/// ones reuse the copy the first one made, or one this account already has on record. A
+/// view-once file always gets its own upload. Says whether it uploaded now.
+async fn upload_once(
+    runtime: &BridgeRuntime,
+    client: &whatsapp_rust::client::Client,
+    data: Vec<u8>,
+    media_type: MediaType,
+    is_view_once: bool,
+) -> Result<(ServerCopy, bool), String> {
+    if is_view_once {
+        let upload = client
+            .upload(data, media_type, UploadOptions::default())
+            .await
+            .map_err(|e| format!("media upload failed: {e}"))?;
+        return Ok((ServerCopy::from(upload), true));
+    }
+    let (data, sha) = tokio::task::spawn_blocking(move || {
+        use sha2::{Digest, Sha256};
+        let sha = Sha256::digest(&data).to_vec();
+        (data, sha)
+    })
+    .await
+    .map_err(|e| format!("hash task failed: {e}"))?;
+    let key = shared_upload_key(&sha, media_type);
+    let turn = shared_upload_turn(&key);
+    let _turn = turn.lock().await;
+
+    if let Some(copy) = recent_shared_upload(&key, now_secs()) {
+        return Ok((copy, false));
+    }
+    if let Some(shared) = runtime.shared_db_arc() {
+        let rows = crate::meta_db::own_media_meta_by_sha256(&shared, &sha).await;
+        if let Some(copy) = own_copy_from_rows(&rows, &sha, media_type, now_secs()) {
+            remember_shared_upload(&key, copy.clone(), now_secs());
+            return Ok((copy, false));
+        }
+    }
+    let copy = ServerCopy::from(
+        client
+            .upload(data, media_type, UploadOptions::default())
+            .await
+            .map_err(|e| format!("media upload failed: {e}"))?,
+    );
+    remember_shared_upload(&key, copy.clone(), now_secs());
+    Ok((copy, true))
+}
+
+/// The first of [rows] (this account's own, newest first) that holds these exact bytes and can be
+/// sent again as [media_type] for a good while yet.
+fn own_copy_from_rows(rows: &[MediaMetaRow], sha: &[u8], media_type: MediaType, now: i64) -> Option<ServerCopy> {
+    rows.iter()
+        .filter(|row| row.is_from_me == 1 && row.file_sha256 == sha)
+        .find_map(|row| server_copy_from_row(row, media_type, now))
+}
+
+/// Same bytes, same kind of message: the media key is made for the kind.
+fn shared_upload_key(sha: &[u8], media_type: MediaType) -> String {
+    let hex: String = sha.iter().map(|b| format!("{b:02x}")).collect();
+    format!("{}:{hex}", media_type.app_info())
+}
+
+/// A copy made this session is reused for this long after its upload: long enough for a
+/// forward run or a multi-send, short enough that a copy kept on record takes over after.
+const SHARED_UPLOAD_KEEP_SECS: i64 = 60 * 60;
+
+/// At most this many copies made this session are kept in memory.
+const MAX_SHARED_UPLOADS: usize = 64;
+
+fn shared_uploads() -> &'static std::sync::Mutex<std::collections::HashMap<String, (ServerCopy, i64)>> {
+    static MAP: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, (ServerCopy, i64)>>> =
+        std::sync::OnceLock::new();
+    MAP.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+}
+
+fn remember_shared_upload(key: &str, copy: ServerCopy, now: i64) {
+    if let Ok(mut map) = shared_uploads().lock() {
+        map.retain(|_, (_, at)| now - *at <= SHARED_UPLOAD_KEEP_SECS);
+        if map.len() >= MAX_SHARED_UPLOADS && !map.contains_key(key) {
+            if let Some(oldest) = map.iter().min_by_key(|(_, (_, at))| *at).map(|(k, _)| k.clone()) {
+                map.remove(&oldest);
+            }
+        }
+        map.insert(key.to_string(), (copy, now));
+    }
+}
+
+/// A copy made this session for these bytes, while it is recent and has a day left on the server.
+fn recent_shared_upload(key: &str, now: i64) -> Option<ServerCopy> {
+    let map = shared_uploads().lock().ok()?;
+    let (copy, at) = map.get(key)?;
+    if now - *at > SHARED_UPLOAD_KEEP_SECS {
+        return None;
+    }
+    let lasts = match direct_path_expiry_secs(&copy.direct_path) {
+        Some(expires) => expires.saturating_sub(now) >= PRE_UPLOAD_MIN_LIFETIME_SECS,
+        None => true,
+    };
+    lasts.then(|| copy.clone())
+}
+
+/// One turn per file and kind, so two sends of the same bytes don't upload at once.
+fn shared_upload_turn(key: &str) -> std::sync::Arc<tokio::sync::Mutex<()>> {
+    static TURNS: std::sync::OnceLock<
+        std::sync::Mutex<std::collections::HashMap<String, std::sync::Arc<tokio::sync::Mutex<()>>>>,
+    > = std::sync::OnceLock::new();
+    let turns = TURNS.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+    let mut map = turns.lock().unwrap_or_else(|e| e.into_inner());
+    // Turns nobody holds or waits for are dropped as new ones come in.
+    if map.len() > 128 {
+        map.retain(|_, turn| std::sync::Arc::strong_count(turn) > 1);
+    }
+    map.entry(key.to_string()).or_default().clone()
 }
 
 /// A forward only reuses a server copy with at least this long left, so someone who opens it a
@@ -4208,6 +4321,57 @@ mod tests {
         );
         assert_eq!(direct_path_expiry_secs("/v/t62.7118-24/x.enc?ccb=11-4"), None);
         assert_eq!(direct_path_expiry_secs("/v/t62.7118-24/x.enc"), None);
+    }
+
+    fn own_photo(direct_path: &str, sha: u8) -> MediaMetaRow {
+        let mut row = stored_photo(direct_path);
+        row.is_from_me = 1;
+        row.file_sha256 = vec![sha; 32];
+        row
+    }
+
+    #[test]
+    fn the_same_file_reuses_only_its_own_fresh_copy() {
+        let now = 0x6000_0000_i64;
+        let fresh = format!("/v/t62.7118-24/x.enc?oe={:X}", now + REUSE_MIN_LIFETIME_SECS + 60);
+        let stale = format!("/v/t62.7118-24/y.enc?oe={:X}", now + 60);
+        let sha = vec![7u8; 32];
+
+        let copy = own_copy_from_rows(&[own_photo(&stale, 7), own_photo(&fresh, 7)], &sha, MediaType::Image, now)
+            .expect("fresh own copy");
+        assert_eq!(copy.direct_path, fresh);
+
+        // Someone else's message can claim any hash: never sent in place of our file.
+        let mut theirs = own_photo(&fresh, 7);
+        theirs.is_from_me = 0;
+        assert!(own_copy_from_rows(&[theirs], &sha, MediaType::Image, now).is_none());
+        // Other bytes, or a different kind of message, need their own upload.
+        assert!(own_copy_from_rows(&[own_photo(&fresh, 8)], &sha, MediaType::Image, now).is_none());
+        assert!(own_copy_from_rows(&[own_photo(&fresh, 7)], &sha, MediaType::Video, now).is_none());
+        // Running out soon: uploaded again.
+        assert!(own_copy_from_rows(&[own_photo(&stale, 7)], &sha, MediaType::Image, now).is_none());
+    }
+
+    #[test]
+    fn uploads_are_shared_by_bytes_and_kind() {
+        let a = shared_upload_key(&[1u8; 32], MediaType::Image);
+        assert_eq!(a, shared_upload_key(&[1u8; 32], MediaType::Image));
+        assert_ne!(a, shared_upload_key(&[2u8; 32], MediaType::Image));
+        assert_ne!(a, shared_upload_key(&[1u8; 32], MediaType::Document));
+        assert!(std::sync::Arc::ptr_eq(&shared_upload_turn(&a), &shared_upload_turn(&a)));
+    }
+
+    #[test]
+    fn a_copy_made_this_session_is_reused_for_an_hour() {
+        let now = 0x6000_0000_i64;
+        let key = shared_upload_key(&[9u8; 32], MediaType::Image);
+        let path = format!("/v/t62.7118-24/z.enc?oe={:X}", now + 30 * 24 * 60 * 60);
+        let copy = server_copy_from_row(&own_photo(&path, 9), MediaType::Image, now).expect("copy");
+        remember_shared_upload(&key, copy, now);
+
+        assert!(recent_shared_upload(&key, now + 60).is_some());
+        assert!(recent_shared_upload(&key, now + SHARED_UPLOAD_KEEP_SECS + 1).is_none());
+        assert!(recent_shared_upload("IMAGE:unknown", now).is_none());
     }
 
     #[test]

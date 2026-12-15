@@ -151,6 +151,13 @@ pub async fn init_storage(files_dir: &str, shared: &SharedSqlite) -> Result<(), 
             .execute(conn)
             .map_err(|e| StoreError::Database(Box::new(e)))?;
 
+            // Part A6.4: finds this phone's own server copy of a file by its contents.
+            diesel::sql_query(
+                "CREATE INDEX IF NOT EXISTS wa_media_meta_file_sha256 ON wa_media_meta (file_sha256)",
+            )
+            .execute(conn)
+            .map_err(|e| StoreError::Database(Box::new(e)))?;
+
             diesel::sql_query(
                 "CREATE TABLE IF NOT EXISTS wa_contacts (
                     jid TEXT PRIMARY KEY,
@@ -311,6 +318,31 @@ pub async fn get_media_meta(shared: &SharedSqlite, message_id: &str) -> Option<M
         .await
         .ok()
         .flatten()
+}
+
+/// Part A6.4: copies of a file with these exact contents that this account sent itself (from this
+/// phone or the main phone), newest first. Only its own: another person's message could claim any
+/// hash, and reusing it would send their file in place of ours.
+pub async fn own_media_meta_by_sha256(shared: &SharedSqlite, file_sha256: &[u8]) -> Vec<MediaMetaRow> {
+    if file_sha256.len() != 32 {
+        return Vec::new();
+    }
+    let sha = file_sha256.to_vec();
+    shared
+        .read(move |conn| {
+            diesel::sql_query(
+                "SELECT message_id, chat_jid, sender_jid, msg_type, direct_path,
+                        media_key, file_enc_sha256, file_sha256, file_length,
+                        mime_type, file_name, is_from_me
+                 FROM wa_media_meta WHERE file_sha256 = ?1 AND is_from_me = 1
+                 ORDER BY updated_at DESC LIMIT 8",
+            )
+            .bind::<Binary, _>(sha)
+            .load::<MediaMetaRow>(conn)
+            .map_err(|e| StoreError::Database(Box::new(e)))
+        })
+        .await
+        .unwrap_or_default()
 }
 
 pub async fn has_media_meta(shared: &SharedSqlite, message_id: &str) -> bool {
