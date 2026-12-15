@@ -660,7 +660,8 @@ fun VoiceNoteBubble(
             }
 
             if (!msg.isFromMe) {
-                Spacer(modifier = Modifier.width(6.dp))
+                // Wider here: the mic badge sits on this side of the picture, next to the time.
+                Spacer(modifier = Modifier.width(14.dp))
                 avatarSlot()
             }
         }
