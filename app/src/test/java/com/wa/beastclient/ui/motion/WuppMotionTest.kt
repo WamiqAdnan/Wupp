@@ -141,4 +141,17 @@ class WuppMotionTest {
         // Quick backward fling cancels even slightly past 1/3 distance.
         assertTrue(!WuppMotion.shouldCommitPredictiveBack(progress = 0.45f, velocityFractionPerSec = -WuppMotion.PREDICTIVE_BACK_COMMIT_VELOCITY_FRACTION))
     }
+
+    @Test
+    fun bottomTabSwitchShiftsEightDpAndGrowsIndicatorPill() {
+        assertEquals(8f, WuppMotion.TAB_SWITCH_SHIFT.value, 0.0001f)
+        assertEquals(24f, WuppMotion.tabSwitchOffsetPx(progress = 0f, shiftPx = 24f, reducedMotion = false), 0.0001f)
+        assertEquals(12f, WuppMotion.tabSwitchOffsetPx(progress = 0.5f, shiftPx = 24f, reducedMotion = false), 0.0001f)
+        assertEquals(0f, WuppMotion.tabSwitchOffsetPx(progress = 1f, shiftPx = 24f, reducedMotion = false), 0.0001f)
+        assertEquals(0f, WuppMotion.tabSwitchOffsetPx(progress = 0f, shiftPx = 24f, reducedMotion = true), 0.0001f)
+
+        assertEquals(WuppMotion.TAB_INDICATOR_COLLAPSED_SCALE, WuppMotion.tabIndicatorScaleX(0f, reducedMotion = false), 0.0001f)
+        assertEquals(1f, WuppMotion.tabIndicatorScaleX(1f, reducedMotion = false), 0.0001f)
+        assertEquals(1f, WuppMotion.tabIndicatorScaleX(0f, reducedMotion = true), 0.0001f)
+    }
 }

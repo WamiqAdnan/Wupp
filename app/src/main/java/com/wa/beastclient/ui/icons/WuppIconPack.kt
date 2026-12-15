@@ -50,6 +50,21 @@ enum class WuppIconPack(
         }
     }
 
+    /**
+     * Bottom-bar icon for a tab: outlined when idle, filled when selected (Part C3 N4), while
+     * still respecting the active icon pack (Pixel stays pixel art, Sharp stays sharp, etc.).
+     */
+    fun resolveNavIcon(filled: ImageVector, outlined: ImageVector, selected: Boolean): ImageVector {
+        val name = filled.name
+        return when (this) {
+            CLASSIC, OUTLINE -> if (selected) filled else outlined
+            SHARP -> if (selected) (materialSharpTwin(name) ?: filled) else outlined
+            DUOTONE -> if (selected) filled else (materialTwoToneTwin(name) ?: outlined)
+            THREAD, AUTO -> if (selected) filled else (ThreadIcons.forName(name) ?: outlined)
+            PIXEL -> PixelIcons.forName(name) ?: if (selected) filled else outlined
+        }
+    }
+
     companion object {
         fun fromStorageKey(key: String?): WuppIconPack =
             entries.firstOrNull { it.storageKey.equals(key, ignoreCase = true) } ?: AUTO

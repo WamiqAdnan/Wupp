@@ -1921,7 +1921,8 @@ fun HomeScreen(
                 callsLabel = stringResource(R.string.nav_calls),
                 youLabel = stringResource(R.string.nav_you),
                 livePagerPosition = livePagerPosition,
-                pagerTabOrder = activeTabOrder
+                pagerTabOrder = activeTabOrder,
+                reducedMotion = isReducedMotion
             )
         }
     ) { innerPadding ->
@@ -2039,16 +2040,31 @@ fun HomeScreen(
                 }
 
                 var lastSyncedTabOrder by remember { mutableStateOf(tabOrder) }
+                val tabTapReveal = remember { Animatable(1f) }
+                LaunchedEffect(pagerState.isScrollInProgress) {
+                    if (pagerState.isScrollInProgress && tabTapReveal.value < 1f) {
+                        tabTapReveal.snapTo(1f)
+                    }
+                }
                 LaunchedEffect(currentTab, tabOrder) {
                     val targetPage = resolvePagerIndexForTab(tabOrder, currentTab)
                     // A reorder or hidden tab moves the open page; jump there instead of sliding past other tabs.
                     val orderChanged = lastSyncedTabOrder != tabOrder
                     lastSyncedTabOrder = tabOrder
                     if (pagerState.currentPage != targetPage && pagerState.targetPage != targetPage) {
-                        if (orderChanged) {
-                            pagerState.scrollToPage(targetPage)
-                        } else {
-                            pagerState.animateScrollToPage(targetPage)
+                        pagerState.scrollToPage(targetPage)
+                        if (!orderChanged) {
+                            // Part C3 N4: bottom tab tap crossfades with a tiny 8 dp vertical rise
+                            // instead of sweeping horizontally across unrelated middle tabs.
+                            tabTapReveal.snapTo(0f)
+                            tabTapReveal.animateTo(
+                                targetValue = 1f,
+                                animationSpec = if (isReducedMotion) {
+                                    WuppMotion.fade(WuppMotion.REDUCED_FADE_MS)
+                                } else {
+                                    WuppMotion.enter(WuppMotion.MEDIUM_MS)
+                                }
+                            )
                         }
                     }
                 }
@@ -2064,6 +2080,12 @@ fun HomeScreen(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxWidth()
+                            .graphicsLayer {
+                                val p = tabTapReveal.value
+                                val shiftPx = WuppMotion.TAB_SWITCH_SHIFT.toPx()
+                                alpha = p
+                                translationY = WuppMotion.tabSwitchOffsetPx(p, shiftPx, isReducedMotion)
+                            }
                     ) { pageIndex ->
                         when (resolveTabIdForPagerIndex(tabOrder, pageIndex)) {
                             0, 4 -> {

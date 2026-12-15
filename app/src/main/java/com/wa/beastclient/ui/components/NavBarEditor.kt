@@ -16,6 +16,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AccountCircle as OutlinedAccountCircle
+import androidx.compose.material.icons.outlined.Call as OutlinedCall
+import androidx.compose.material.icons.outlined.Campaign as OutlinedCampaign
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.outlined.DataUsage as OutlinedDataUsage
+import androidx.compose.material.icons.outlined.Groups as OutlinedGroups
+import androidx.compose.material.icons.outlined.Hub as OutlinedHub
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.Campaign
@@ -63,7 +70,7 @@ import com.wa.beastclient.ui.theme.LocalWaColors
 import com.wa.beastclient.ui.theme.WuppRadius
 import com.wa.beastclient.ui.theme.WuppTextSize
 
-/** Icon shown for a bottom bar tab, shared by the bar and its editor. */
+/** Filled icon shown for a selected bottom bar tab and the tab editor. */
 internal fun navTabIcon(tabId: Int): ImageVector = when (tabId) {
     4 -> Icons.Rounded.Groups
     1 -> Icons.Rounded.DataUsage
@@ -72,6 +79,17 @@ internal fun navTabIcon(tabId: Int): ImageVector = when (tabId) {
     5 -> Icons.Rounded.Call
     3 -> Icons.Rounded.AccountCircle
     else -> Icons.Rounded.ChatBubble
+}
+
+/** Outlined icon shown for an unselected bottom bar tab (Part C3 N4). */
+internal fun navTabOutlinedIcon(tabId: Int): ImageVector = when (tabId) {
+    4 -> Icons.Outlined.OutlinedGroups
+    1 -> Icons.Outlined.OutlinedDataUsage
+    6 -> Icons.Outlined.OutlinedCampaign
+    2 -> Icons.Outlined.OutlinedHub
+    5 -> Icons.Outlined.OutlinedCall
+    3 -> Icons.Outlined.OutlinedAccountCircle
+    else -> Icons.Outlined.ChatBubbleOutline
 }
 
 @Composable

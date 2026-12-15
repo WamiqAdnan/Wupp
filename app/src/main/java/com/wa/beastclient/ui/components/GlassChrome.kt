@@ -79,7 +79,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import com.wa.beastclient.ui.icons.LocalWuppIconPack
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -776,8 +778,61 @@ private data class GlassNavTab(
     val label: String,
     val drawableRes: Int? = null,
     val imageVector: ImageVector? = null,
+    val outlinedImageVector: ImageVector? = null,
     val badgeCount: Int = 0
 )
+
+/**
+ * Crossfades a bottom-bar icon between its outlined (idle) and filled (selected) variants on the
+ * GPU without any layout jump (Part C3 N4), respecting the active [WuppIconPack].
+ */
+@Composable
+private fun NavTabStateIcon(
+    filled: ImageVector,
+    outlined: ImageVector?,
+    selectProgress: Float,
+    tint: Color,
+    modifier: Modifier = Modifier
+) {
+    val pack = LocalWuppIconPack.current
+    val idleVector = remember(filled, outlined, pack) {
+        pack.resolveNavIcon(filled, outlined ?: filled, selected = false)
+    }
+    val activeVector = remember(filled, outlined, pack) {
+        pack.resolveNavIcon(filled, outlined ?: filled, selected = true)
+    }
+    if (idleVector == activeVector) {
+        androidx.compose.material3.Icon(
+            imageVector = activeVector,
+            contentDescription = null,
+            tint = tint,
+            modifier = modifier
+        )
+    } else {
+        Box(modifier = modifier, contentAlignment = Alignment.Center) {
+            if (selectProgress < 0.999f) {
+                androidx.compose.material3.Icon(
+                    imageVector = idleVector,
+                    contentDescription = null,
+                    tint = tint,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer { alpha = (1f - selectProgress).coerceIn(0f, 1f) }
+                )
+            }
+            if (selectProgress > 0.001f) {
+                androidx.compose.material3.Icon(
+                    imageVector = activeVector,
+                    contentDescription = null,
+                    tint = tint,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer { alpha = selectProgress.coerceIn(0f, 1f) }
+                )
+            }
+        }
+    }
+}
 
 /**
  * Turns a pager position (page index + offset fraction, pages in [pagerTabOrder]) into a position
@@ -891,6 +946,7 @@ fun WuppGlassNavBar(
      */
     livePagerPosition: (() -> Float?)? = null,
     pagerTabOrder: List<Int> = emptyList(),
+    reducedMotion: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val colors = LocalWaColors.current
@@ -934,10 +990,24 @@ fun WuppGlassNavBar(
                 4 -> unreadGroupsCount
                 else -> 0
             }
-            GlassNavTab(id, label, imageVector = navTabIcon(id), badgeCount = badge)
+            GlassNavTab(
+                index = id,
+                label = label,
+                imageVector = navTabIcon(id),
+                outlinedImageVector = navTabOutlinedIcon(id),
+                badgeCount = badge
+            )
         }
         visible.ifEmpty {
-            listOf(GlassNavTab(0, chatsLabel, imageVector = Icons.Rounded.ChatBubble, badgeCount = unreadChatsCount))
+            listOf(
+                GlassNavTab(
+                    index = 0,
+                    label = chatsLabel,
+                    imageVector = Icons.Rounded.ChatBubble,
+                    outlinedImageVector = navTabOutlinedIcon(0),
+                    badgeCount = unreadChatsCount
+                )
+            )
         }
     }
     val fiveTabs = tabs.size >= 5
@@ -972,12 +1042,30 @@ fun WuppGlassNavBar(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     tabs.forEach { tab ->
-                        val selected = tab.index == currentTab
+                        val isSelected = tab.index == currentTab
+                        val selectProgress by animateFloatAsState(
+                            targetValue = if (isSelected) 1f else 0f,
+                            animationSpec = WuppMotion.orNone(WuppMotion.move(WuppMotion.MEDIUM_MS), reducedMotion),
+                            label = "classic_nav_select_${tab.index}"
+                        )
+                        val iconTint by animateColorAsState(
+                            targetValue = if (isSelected) colors.pillActiveText else colors.textSecondary,
+                            animationSpec = WuppMotion.orNone(WuppMotion.fade(WuppMotion.MEDIUM_MS), reducedMotion),
+                            label = "classic_nav_icon_tint_${tab.index}"
+                        )
+                        val labelColor by animateColorAsState(
+                            targetValue = if (isSelected) colors.textPrimary else colors.textSecondary,
+                            animationSpec = WuppMotion.orNone(WuppMotion.fade(WuppMotion.MEDIUM_MS), reducedMotion),
+                            label = "classic_nav_label_tint_${tab.index}"
+                        )
                         Column(
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxHeight()
-                                .semantics { contentDescription = tab.label }
+                                .semantics {
+                                    contentDescription = tab.label
+                                    selected = isSelected
+                                }
                                 .combinedClickable(
                                     onClick = { onSelectTab(tab.index) },
                                     onLongClick = if (tabEditingEnabled) {
@@ -1000,43 +1088,57 @@ fun WuppGlassNavBar(
                                 onHideTab = onHideTab,
                                 onEditTabs = onEditTabs
                             )
+                            val pillPadH = if (sixTabs) 10.dp else if (fiveTabs) 12.dp else 16.dp
                             Box(
-                                modifier = Modifier
-                                    // Shaped background, not clip(): a clip cut off the unread badge.
-                                    .background(if (selected) colors.pillActiveBg else Color.Transparent, CircleShape)
-                                    .padding(horizontal = if (sixTabs) 10.dp else if (fiveTabs) 12.dp else 16.dp, vertical = 5.dp),
                                 contentAlignment = Alignment.Center
                             ) {
-                                if (tab.drawableRes != null) {
-                                    Icon(
-                                        painter = painterResource(tab.drawableRes),
-                                        contentDescription = null,
-                                        tint = if (selected) colors.pillActiveText else colors.textSecondary,
-                                        modifier = Modifier.size(21.dp)
-                                    )
-                                } else if (tab.imageVector != null) {
-                                    Icon(
-                                        imageVector = tab.imageVector,
-                                        contentDescription = null,
-                                        tint = if (selected) colors.pillActiveText else colors.textSecondary,
-                                        modifier = Modifier.size(21.dp)
-                                    )
-                                }
-                                if (tab.badgeCount > 0) {
-                                    Box(
-                                        modifier = Modifier
-                                            .align(Alignment.TopEnd)
-                                            .offset(x = 8.dp, y = (-3).dp)
-                                            .clip(CircleShape)
-                                            .background(colors.brightGreen)
-                                            .padding(horizontal = 5.dp, vertical = 1.dp)
-                                    ) {
-                                        Text(
-                                            text = if (tab.badgeCount > 99) "99+" else tab.badgeCount.toString(),
-                                            color = colors.brightGreen.contrastingContentColor(),
-                                            fontSize = WuppTextSize.Micro,
-                                            fontWeight = FontWeight.Bold
+                                // Active indicator pill grows horizontally from the center (Part C3 N4)
+                                // without clipping the unread badge layered on top.
+                                Box(
+                                    modifier = Modifier
+                                        .matchParentSize()
+                                        .graphicsLayer {
+                                            scaleX = WuppMotion.tabIndicatorScaleX(selectProgress, reducedMotion)
+                                            alpha = selectProgress
+                                        }
+                                        .background(colors.pillActiveBg, CircleShape)
+                                )
+                                Box(
+                                    modifier = Modifier.padding(horizontal = pillPadH, vertical = 5.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (tab.drawableRes != null) {
+                                        Icon(
+                                            painter = painterResource(tab.drawableRes),
+                                            contentDescription = null,
+                                            tint = iconTint,
+                                            modifier = Modifier.size(21.dp)
                                         )
+                                    } else if (tab.imageVector != null) {
+                                        NavTabStateIcon(
+                                            filled = tab.imageVector,
+                                            outlined = tab.outlinedImageVector,
+                                            selectProgress = selectProgress,
+                                            tint = iconTint,
+                                            modifier = Modifier.size(21.dp)
+                                        )
+                                    }
+                                    if (tab.badgeCount > 0) {
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.TopEnd)
+                                                .offset(x = 8.dp, y = (-3).dp)
+                                                .clip(CircleShape)
+                                                .background(colors.brightGreen)
+                                                .padding(horizontal = 5.dp, vertical = 1.dp)
+                                        ) {
+                                            Text(
+                                                text = if (tab.badgeCount > 99) "99+" else tab.badgeCount.toString(),
+                                                color = colors.brightGreen.contrastingContentColor(),
+                                                fontSize = WuppTextSize.Micro,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -1044,9 +1146,9 @@ fun WuppGlassNavBar(
                                 Spacer(modifier = Modifier.height(3.dp))
                                 Text(
                                     text = tab.label,
-                                    color = if (selected) colors.textPrimary else colors.textSecondary,
+                                    color = labelColor,
                                     fontSize = classicLabelFontSize,
-                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
                                     maxLines = 1,
                                     softWrap = false,
                                     overflow = TextOverflow.Ellipsis
@@ -1082,12 +1184,12 @@ fun WuppGlassNavBar(
 
     val pressProgress by animateFloatAsState(
         targetValue = if (isScrubbing) 1f else 0f,
-        animationSpec = WuppMotion.springGesture(),
+        animationSpec = WuppMotion.orNone(WuppMotion.springGesture(), reducedMotion),
         label = "liquid_nav_press_progress"
     )
     val lensScale by animateFloatAsState(
-        targetValue = if (isScrubbing) 1.12f else 1f,
-        animationSpec = WuppMotion.springPop(),
+        targetValue = if (isScrubbing && !reducedMotion) 1.12f else 1f,
+        animationSpec = WuppMotion.orNone(WuppMotion.springPop(), reducedMotion),
         label = "liquid_nav_lens_scale"
     )
 
@@ -1097,7 +1199,7 @@ fun WuppGlassNavBar(
     // When moving forward, the leading right edge springs ahead quickly while the trailing left edge follows with a softer spring.
     // When moving backward, the leading left edge springs ahead first while the trailing right edge follows.
     // This creates an organic jelly stretch in transit that cleanly contracts and settles back at the destination.
-    LaunchedEffect(activePosition, isScrubbing) {
+    LaunchedEffect(activePosition, isScrubbing, reducedMotion) {
         // Mid-swipe the active tab flips as soon as the swipe passes halfway. The pill is already
         // following the finger then (below), so springing ahead to the new tab would pull it away
         // from a finger that's holding still. The swipe follower settles it when the swipe ends.
@@ -1111,7 +1213,10 @@ fun WuppGlassNavBar(
             val targetRight = (activePosition + 1).toFloat()
             val currentLeft = leftEdge.value
 
-            if (targetLeft > currentLeft + 0.001f) {
+            if (reducedMotion) {
+                leftEdge.snapTo(targetLeft)
+                rightEdge.snapTo(targetRight)
+            } else if (targetLeft > currentLeft + 0.001f) {
                 // Moving forward: right edge leads with brisk spring, left edge follows with softer spring
                 launch {
                     rightEdge.animateTo(
@@ -1361,20 +1466,25 @@ fun WuppGlassNavBar(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 tabs.forEach { tab ->
-                    val selected = tab.index == currentTab
+                    val isSelected = tab.index == currentTab
+                    val selectProgress by animateFloatAsState(
+                        targetValue = if (isSelected) 1f else 0f,
+                        animationSpec = WuppMotion.orNone(WuppMotion.move(WuppMotion.MEDIUM_MS), reducedMotion),
+                        label = "glass_nav_select_${tab.index}"
+                    )
                     val tintColor by animateColorAsState(
                         targetValue = when {
-                            selected && colors.isDark -> Color.White
-                            selected -> colors.accentGreen
+                            isSelected && colors.isDark -> Color.White
+                            isSelected -> colors.accentGreen
                             colors.isDark -> Color.White.copy(alpha = 0.86f)
                             else -> Color(0xFF202B32).copy(alpha = 0.78f)
                         },
-                        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+                        animationSpec = WuppMotion.orNone(MaterialTheme.motionScheme.fastEffectsSpec(), reducedMotion),
                         label = "glass_nav_tint_${tab.index}"
                     )
                     val iconScale by animateFloatAsState(
-                        targetValue = if (selected) 1.09f else 1f,
-                        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+                        targetValue = if (isSelected && !reducedMotion) 1.09f else 1f,
+                        animationSpec = WuppMotion.orNone(MaterialTheme.motionScheme.fastSpatialSpec(), reducedMotion),
                         label = "glass_nav_scale_${tab.index}"
                     )
                     val interactionSource = remember { MutableInteractionSource() }
@@ -1383,7 +1493,10 @@ fun WuppGlassNavBar(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
-                            .semantics { contentDescription = tab.label }
+                            .semantics {
+                                contentDescription = tab.label
+                                selected = isSelected
+                            }
                             .combinedClickable(
                                 interactionSource = interactionSource,
                                 indication = null,
@@ -1422,9 +1535,10 @@ fun WuppGlassNavBar(
                                         .graphicsLayer(scaleX = iconScale, scaleY = iconScale)
                                 )
                             } else if (tab.imageVector != null) {
-                                Icon(
-                                    imageVector = tab.imageVector,
-                                    contentDescription = null,
+                                NavTabStateIcon(
+                                    filled = tab.imageVector,
+                                    outlined = tab.outlinedImageVector,
+                                    selectProgress = selectProgress,
                                     tint = tintColor,
                                     modifier = Modifier
                                         .size(21.dp)
@@ -1466,7 +1580,7 @@ fun WuppGlassNavBar(
                                 color = tintColor,
                                 fontSize = sharedLabelFontSize,
                                 lineHeight = 12.sp,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                                 maxLines = 1,
                                 softWrap = false,

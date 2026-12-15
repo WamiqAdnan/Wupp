@@ -18,6 +18,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
 import com.wa.beastclient.ui.theme.WuppRadius
 import kotlin.math.roundToInt
 
@@ -149,6 +150,23 @@ object WuppMotion {
      */
     fun <T> orNone(spec: FiniteAnimationSpec<T>, reducedMotion: Boolean): FiniteAnimationSpec<T> =
         if (reducedMotion) none() else spec
+
+    // ---- Bottom tab switch (Part C3 N4) ----
+
+    /** Tiny vertical rise when tapping a bottom tab (Material 3 nav bar switch). */
+    val TAB_SWITCH_SHIFT = 8.dp
+
+    /** Starting horizontal scale for the Material 3 bottom-bar active indicator pill as it grows in. */
+    const val TAB_INDICATOR_COLLAPSED_SCALE = 0.4f
+
+    /** Vertical offset in pixels during a bottom tab tap reveal (8 dp -> 0 dp, or 0 under reduced motion). */
+    fun tabSwitchOffsetPx(progress: Float, shiftPx: Float, reducedMotion: Boolean): Float =
+        if (reducedMotion) 0f else (1f - progress.coerceIn(0f, 1f)) * shiftPx
+
+    /** Horizontal pill scale as a Classic/Docked bottom tab becomes selected (0.4 -> 1.0, or 1.0 under reduced motion). */
+    fun tabIndicatorScaleX(progress: Float, reducedMotion: Boolean): Float =
+        if (reducedMotion) 1f
+        else TAB_INDICATOR_COLLAPSED_SCALE + (1f - TAB_INDICATOR_COLLAPSED_SCALE) * progress.coerceIn(0f, 1f)
 
     // ---- Screen changes ----
 
