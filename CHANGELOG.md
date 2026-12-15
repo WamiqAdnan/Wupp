@@ -9,6 +9,7 @@
 - Keeps chat search and storage tidy once a week while your phone is charging and idle.
 - Group members, admins, your profile, privacy settings and blocked contacts now open instantly from your phone instead of asking WhatsApp each time.
 - Photos, videos, GIFs and files now show in the chat with a clock the moment you send them, while they get ready in the background.
+- A big video sending in one chat no longer holds up your messages in other chats.
 
 ## [1.1.4-pre.4] - 2026-12-15
 

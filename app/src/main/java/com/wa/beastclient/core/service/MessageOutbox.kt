@@ -17,9 +17,12 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
@@ -251,14 +254,49 @@ sealed class OutboxSend {
  * A try that fails because the connection dropped doesn't count. One that WhatsApp turns down
  * while connected counts; after [MAX_ATTEMPTS] the message is marked [OutboxStatus.FAILED] and
  * waits for the user to tap Retry.
+ *
+ * Part A4.2: each chat has its own lane that sends its messages one at a time, in the order they
+ * were written, and at most [MAX_IN_FLIGHT] sends run at once across all chats. A big video in one
+ * chat doesn't hold up a text in another, while a backlog stays paced as one stream.
  */
 object MessageOutbox {
     private const val TAG = "MessageOutbox"
     internal const val MAX_ATTEMPTS = 3
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val flushLock = Mutex()
     @Volatile private var retryJob: Job? = null
+
+    /**
+     * Part A4.2: at most this many messages go out at once, across all chats. A big video in one
+     * chat no longer holds up a text in another, and the total stays at WhatsApp-like levels.
+     */
+    internal const val MAX_IN_FLIGHT = 2
+    private val inFlight = Semaphore(MAX_IN_FLIGHT)
+
+    /** One lane per chat: sends its messages one at a time, in the order they were written. */
+    private val lanes = HashMap<String, Job>()
+    /** Chats with something new since their lane last looked; guarded by [lanes]. */
+    private val dirtyChats = HashSet<String>()
+
+    /** Held while a chat's message is read, sent and marked, so an edit can't slip in between. */
+    private val chatLocks = ConcurrentHashMap<String, Mutex>()
+    private fun chatLock(chatJid: String): Mutex = chatLocks.getOrPut(chatJid) { Mutex() }
+
+    /**
+     * Two chats sending the same file at once (one photo sent to several chats) take turns: the
+     * photo's size and preview are handed to the bridge by file path just before its send.
+     */
+    private val fileLocks = ConcurrentHashMap<String, Mutex>()
+
+    /** Wall-clock start of the last send, for [backlogWaitMs]; guarded by [paceLock]. */
+    private var lastSendStartedAt = 0L
+    private val paceLock = Mutex()
+
+    /** Test hooks: the bridge call and the connection check. */
+    @Volatile internal var sender: suspend (Context, WaDao, String, OutboxSend) -> Unit =
+        { context, dao, messageId, send -> sendNow(context, dao, messageId, send) }
+    @Volatile internal var connectedCheck: () -> Boolean = { canSendNowReal() }
+    @Volatile internal var backlogGap: () -> Long = { backlogGapMs(Random.Default) }
 
     /** A WhatsApp-format id made on the phone; works offline. */
     fun newMessageId(): String =
@@ -275,7 +313,9 @@ object MessageOutbox {
     }
 
     /** WhatsApp is connected and the user hasn't paused it with Offline mode. */
-    fun canSendNow(): Boolean =
+    fun canSendNow(): Boolean = connectedCheck()
+
+    private fun canSendNowReal(): Boolean =
         !StealthMatrixManager.config.value.offlineMode &&
             runCatching { Whatsbridge.isConnected() && Whatsbridge.isLoggedIn() }.getOrDefault(false)
 
@@ -284,13 +324,22 @@ object MessageOutbox {
      * being converted. Kept in memory, and in [PREPARING_PREFS] so one left behind by a crash can
      * be cleaned up on the next start ([sweepAbandonedPlaceholders]).
      */
-    private val preparing: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    private val preparing = ConcurrentHashMap<String, PreparingBubble>()
+
+    private data class PreparingBubble(val chatJid: String, val timestamp: Long)
     private const val PREPARING_PREFS = "outbox_preparing"
     internal const val BUBBLE_TARGET_MS = 50L
     private const val KEY_PREPARING_IDS = "ids"
 
     /** True while [messageId] is a bubble whose file is still being prepared. */
-    fun isPreparing(messageId: String): Boolean = messageId in preparing
+    fun isPreparing(messageId: String): Boolean = preparing.containsKey(messageId)
+
+    /**
+     * Part A4.2: WhatsApp sends a chat's messages in order, so a message written after a photo
+     * or video that is still being prepared waits for it. Its preparation runs meanwhile (A4.1).
+     */
+    private fun isHeldBehindPreparing(chatJid: String, timestamp: Long): Boolean =
+        isHeldBehind(preparing.values.map { it.chatJid to it.timestamp }, chatJid, timestamp)
 
     /**
      * Part A4.1, bubble first: shows [placeholder] in the chat at once with a clock, before its
@@ -304,7 +353,7 @@ object MessageOutbox {
             deliveryStatus = OutboxStatus.PENDING,
             timestamp = orderedOutgoingTimestamp(placeholder.timestamp, latestInChat)
         )
-        preparing += pending.id
+        preparing[pending.id] = PreparingBubble(pending.chatJid, pending.timestamp)
         dao.upsertIncomingMessageAndRefreshChat(
             message = pending,
             chatNameHint = "",
@@ -334,13 +383,15 @@ object MessageOutbox {
      * Does nothing once [submit] has taken it, so it is safe to call on any way out.
      */
     suspend fun release(context: Context, messageId: String) {
-        if (!preparing.remove(messageId)) return
+        val bubble = preparing.remove(messageId) ?: return
         withContext(NonCancellable) {
             rememberPreparing(context, messageId, add = false)
             val dao = WaUiDatabase.getInstance(context).waDao()
             // The file it shows belongs to the sender, so it isn't deleted here.
             if (dao.getOutboxRow(messageId) == null) dao.deleteMessagePermanentlyFromDb(messageId)
         }
+        // Messages written after it no longer wait for it.
+        startLane(context.applicationContext, bubble.chatJid)
     }
 
     /**
@@ -350,7 +401,7 @@ object MessageOutbox {
     suspend fun sweepAbandonedPlaceholders(context: Context) {
         val prefs = runCatching { AccountManager.getScopedPreferences(context, PREPARING_PREFS) }.getOrNull() ?: return
         val saved = prefs.getStringSet(KEY_PREPARING_IDS, emptySet()).orEmpty()
-        val abandoned = saved.filterNot { it in preparing }
+        val abandoned = saved.filterNot { preparing.containsKey(it) }
         if (abandoned.isEmpty()) return
         val dao = WaUiDatabase.getInstance(context).waDao()
         for (id in abandoned) {
@@ -408,9 +459,10 @@ object MessageOutbox {
             rememberPreparing(context, message.id, add = false)
             if (!kept) {
                 cleanUp(row)
+                startLane(context.applicationContext, send.chatJid)
                 return pending
             }
-            flushDetached(context)
+            sendChatNow(context, send.chatJid)
             return dao.getMessage(pending.id) ?: pending
         }
         // #674: our clock can run behind WhatsApp's. Keep a reply below the message it answers.
@@ -430,17 +482,17 @@ object MessageOutbox {
             )
         )
         noteBubbleTime(pending.msgType, startedAtMs)
-        flushDetached(context)
+        sendChatNow(context, send.chatJid)
         return dao.getMessage(pending.id) ?: pending
     }
 
     /**
-     * Sends on the outbox's own scope and waits for it. Leaving the chat cancels the caller, not
-     * the send, so a message that went out is always marked sent.
+     * Sends [chatJid]'s waiting messages on the outbox's own scope and waits for its lane. Leaving
+     * the chat cancels the caller, not the send, so a message that went out is always marked sent.
      */
-    private suspend fun flushDetached(context: Context) {
-        val appCtx = context.applicationContext
-        scope.launch { flush(appCtx) }.join()
+    private suspend fun sendChatNow(context: Context, chatJid: String) {
+        if (!canSendNow()) return
+        startLane(context.applicationContext, chatJid).join()
     }
 
     /** Sends what's waiting, in the background. Safe to call often. */
@@ -455,7 +507,7 @@ object MessageOutbox {
         val row = dao.getOutboxRow(messageId) ?: return
         dao.updateOutboxAttempt(messageId, attempts = 0, lastError = "")
         dao.markUnsent(row.messageId, OutboxStatus.PENDING)
-        flushDetached(context)
+        sendChatNow(context, row.chatJid)
     }
 
     /** True when [messageId] hasn't gone out yet (so there is nothing to revoke or edit remotely). */
@@ -463,9 +515,10 @@ object MessageOutbox {
         isPreparing(messageId) || WaUiDatabase.getInstance(context).waDao().getOutboxRow(messageId) != null
 
     /** Changes the text of a message that hasn't gone out yet. False if it already went out. */
-    suspend fun editQueuedText(context: Context, messageId: String, newText: String): Boolean =
-        flushLock.withLock {
-            val dao = WaUiDatabase.getInstance(context).waDao()
+    suspend fun editQueuedText(context: Context, messageId: String, newText: String): Boolean {
+        val dao = WaUiDatabase.getInstance(context).waDao()
+        val chatJid = dao.getOutboxRow(messageId)?.chatJid ?: return false
+        return chatLock(chatJid).withLock {
             val row = dao.getOutboxRow(messageId) ?: return@withLock false
             val send = OutboxSend.fromJson(row.kind, row.payloadJson) as? OutboxSend.Text
                 ?: return@withLock false
@@ -475,68 +528,143 @@ object MessageOutbox {
             dao.upsertMessage(msg.copy(body = newText))
             true
         }
+    }
 
+    /** Sends everything waiting, every chat in its own lane, and waits for them. */
     suspend fun flush(context: Context) {
         if (!canSendNow()) return
+        val appCtx = context.applicationContext
+        val chats = WaUiDatabase.getInstance(appCtx).waDao().getOutboxChats()
+        chats.map { startLane(appCtx, it) }.joinAll()
+    }
+
+    /**
+     * Makes sure [chatJid]'s lane runs and looks at its queue again. Returns the lane, which ends
+     * once nothing in the chat can go out right now.
+     */
+    private fun startLane(context: Context, chatJid: String): Job {
+        // Offline: nothing can go; the reconnect starts every lane again.
+        if (!canSendNow()) return idleLane
+        return startLaneLocked(context, chatJid)
+    }
+
+    private val idleLane: Job = Job().apply { complete() }
+
+    private fun startLaneLocked(context: Context, chatJid: String): Job = synchronized(lanes) {
+        dirtyChats += chatJid
+        lanes[chatJid]?.takeIf { it.isActive }
+            ?: scope.launch { runLane(context, chatJid) }.also { lanes[chatJid] = it }
+    }
+
+    private suspend fun runLane(context: Context, chatJid: String) {
+        while (true) {
+            synchronized(lanes) {
+                if (!dirtyChats.remove(chatJid)) {
+                    lanes.remove(chatJid)
+                    return
+                }
+            }
+            drainChat(context, chatJid)
+        }
+    }
+
+    /** Sends [chatJid]'s messages in order until it is empty, waiting, or the connection is gone. */
+    private suspend fun drainChat(context: Context, chatJid: String) {
         val dao = WaUiDatabase.getInstance(context).waDao()
-        var retryAfterMs = 0L
-        flushLock.withLock {
-            // A message that failed this round holds back the later ones in its chat, so the
-            // other person never gets them out of order.
-            val blockedChats = HashSet<String>()
-            var sentThisRound = 0
-            for (row in dao.getOutbox()) {
-                if (!canSendNow()) return@withLock
-                if (row.chatJid in blockedChats) continue
-                val msg = dao.getMessage(row.messageId)
+        rows@ for (row in dao.getOutboxForChat(chatJid)) {
+            if (!canSendNow()) return
+            val step = chatLock(chatJid).withLock {
+                // Read again under the lock: an edit or a delete may have changed it.
+                val current = dao.getOutboxRow(row.messageId) ?: return@withLock LaneStep.NEXT
+                val msg = dao.getMessage(current.messageId)
                 when (resolveQueuedRowAction(msg?.deliveryStatus)) {
                     QueuedRowAction.DROP -> {
-                        dao.deleteOutboxRow(row.messageId)
-                        cleanUp(row)
-                        continue
+                        dao.deleteOutboxRow(current.messageId)
+                        cleanUp(current)
+                        return@withLock LaneStep.NEXT
                     }
                     // Like WhatsApp, a message marked not sent doesn't hold back the next ones.
-                    QueuedRowAction.WAIT_FOR_RETRY -> continue
+                    QueuedRowAction.WAIT_FOR_RETRY -> return@withLock LaneStep.NEXT
                     QueuedRowAction.SEND -> Unit
                 }
-                val send = OutboxSend.fromJson(row.kind, row.payloadJson)
+                if (msg != null && isHeldBehindPreparing(chatJid, msg.timestamp)) {
+                    return@withLock LaneStep.STOP
+                }
+                val send = OutboxSend.fromJson(current.kind, current.payloadJson)
                 if (send == null) {
-                    Log.w(TAG, "unreadable outbox row ${row.messageId} (${row.kind}); marking not sent")
-                    dao.updateOutboxAttempt(row.messageId, MAX_ATTEMPTS, "unreadable")
+                    Log.w(TAG, "unreadable outbox row ${current.messageId} (${current.kind}); marking not sent")
+                    dao.updateOutboxAttempt(current.messageId, MAX_ATTEMPTS, "unreadable")
+                    dao.markUnsent(current.messageId, OutboxStatus.FAILED)
+                    return@withLock LaneStep.NEXT
+                }
+                sendOne(context, dao, current, send)
+            }
+            when (step) {
+                LaneStep.NEXT -> continue@rows
+                LaneStep.STOP -> return
+            }
+        }
+    }
+
+    private enum class LaneStep { NEXT, STOP }
+
+    /** One send, within the global limit and the backlog pacing. Says whether the lane goes on. */
+    private suspend fun sendOne(context: Context, dao: WaDao, row: OutboxEntity, send: OutboxSend): LaneStep {
+        val error = inFlight.withPermit {
+            awaitPacing(row.createdAt)
+            runCatching { sender(context, dao, row.messageId, send) }.exceptionOrNull()
+        }
+        if (error == null) {
+            dao.markOutboxSent(row.messageId)
+            cleanUp(row)
+            return LaneStep.NEXT
+        }
+        if (error is kotlinx.coroutines.CancellationException) throw error
+        return when (val outcome = classifySendFailure(row.attempts, canSendNow())) {
+            is SendFailure.ConnectionLost -> {
+                Log.i(TAG, "connection dropped while sending ${row.messageId}; will resend under the same id")
+                LaneStep.STOP
+            }
+            is SendFailure.Rejected -> {
+                val reason = error.message.orEmpty().take(300)
+                dao.updateOutboxAttempt(row.messageId, outcome.attempts, reason)
+                if (outcome.giveUp) {
+                    AppLogManager.log("WARN", TAG, "message ${row.messageId} not sent after ${outcome.attempts} tries: $reason")
                     dao.markUnsent(row.messageId, OutboxStatus.FAILED)
-                    continue
-                }
-                // A backlog goes out a little apart rather than in one burst.
-                if (sentThisRound > 0) delay(backlogGapMs(Random.Default))
-                val error = runCatching { sendNow(context, dao, row.messageId, send) }.exceptionOrNull()
-                if (error == null) {
-                    dao.markOutboxSent(row.messageId)
-                    cleanUp(row)
-                    sentThisRound++
-                    continue
-                }
-                val stillConnected = canSendNow()
-                when (val outcome = classifySendFailure(row.attempts, stillConnected)) {
-                    is SendFailure.ConnectionLost -> {
-                        Log.i(TAG, "connection dropped while sending ${row.messageId}; will resend under the same id")
-                        return@withLock
-                    }
-                    is SendFailure.Rejected -> {
-                        val reason = error.message.orEmpty().take(300)
-                        dao.updateOutboxAttempt(row.messageId, outcome.attempts, reason)
-                        blockedChats += row.chatJid
-                        if (outcome.giveUp) {
-                            AppLogManager.log("WARN", TAG, "message ${row.messageId} not sent after ${outcome.attempts} tries: $reason")
-                            dao.markUnsent(row.messageId, OutboxStatus.FAILED)
-                        } else {
-                            val wait = retryDelayMs(outcome.attempts)
-                            retryAfterMs = if (retryAfterMs == 0L) wait else minOf(retryAfterMs, wait)
-                        }
-                    }
+                    // Marked not sent, it no longer holds back the chat's next messages.
+                    LaneStep.NEXT
+                } else {
+                    // Holds back the chat's later messages until it goes, so they stay in order.
+                    scheduleRetry(context.applicationContext, retryDelayMs(outcome.attempts))
+                    LaneStep.STOP
                 }
             }
         }
-        if (retryAfterMs > 0L) scheduleRetry(context.applicationContext, retryAfterMs)
+    }
+
+    /**
+     * A backlog goes out a little apart rather than in one burst, across all chats together, so
+     * two lanes never send faster than one did. A message written after the last send started
+     * is not a backlog and goes at once.
+     */
+    private suspend fun awaitPacing(rowCreatedAt: Long) {
+        paceLock.withLock {
+            val wait = backlogWaitMs(rowCreatedAt, lastSendStartedAt, System.currentTimeMillis(), backlogGap())
+            if (wait > 0L) delay(wait)
+            lastSendStartedAt = System.currentTimeMillis()
+        }
+    }
+
+    /** Tests: drops a waiting retry and any lane state, so nothing runs into the next test. */
+    internal fun resetForTest() {
+        retryJob?.cancel()
+        retryJob = null
+        synchronized(lanes) {
+            lanes.values.forEach { it.cancel() }
+            lanes.clear()
+            dirtyChats.clear()
+        }
+        preparing.clear()
     }
 
     private fun scheduleRetry(context: Context, delayMs: Long) {
@@ -586,7 +714,7 @@ object MessageOutbox {
                 messageId,
                 send.forwardingScore
             )
-            is OutboxSend.Media -> {
+            is OutboxSend.Media -> fileLocks.getOrPut(send.filePath) { Mutex() }.withLock {
                 check(File(send.filePath).let { it.exists() && it.length() > 0L }) {
                     "media file is gone: ${send.filePath}"
                 }
@@ -673,6 +801,24 @@ internal fun classifySendFailure(previousAttempts: Int, stillConnected: Boolean)
 
 /** Wait before trying a turned-down message again: 5 s, then 15 s. */
 internal fun retryDelayMs(attempts: Int): Long = if (attempts <= 1) 5_000L else 15_000L
+
+/**
+ * How long a send waits before it starts (Part A4.2). Only a backlog waits: a message that was
+ * already queued when the last send started goes [gapMs] after that start. A message written
+ * since then goes at once, as do the first message and any after a quiet spell.
+ */
+internal fun backlogWaitMs(rowCreatedAt: Long, lastSendStartedAt: Long, nowMs: Long, gapMs: Long): Long {
+    if (lastSendStartedAt <= 0L || rowCreatedAt > lastSendStartedAt) return 0L
+    return (lastSendStartedAt + gapMs - nowMs).coerceAtLeast(0L)
+}
+
+/**
+ * True when a message at [timestamp] in [chatJid] must wait for one written before it whose
+ * file is still being prepared ([preparing] holds chat and time of each), so the chat keeps its
+ * order (Part A4.2).
+ */
+internal fun isHeldBehind(preparing: Collection<Pair<String, Long>>, chatJid: String, timestamp: Long): Boolean =
+    preparing.any { (chat, ts) -> chat == chatJid && ts < timestamp }
 
 /** Gap between messages when a backlog goes out, so it isn't one burst. */
 internal fun backlogGapMs(random: Random): Long = 400L + random.nextLong(500L)

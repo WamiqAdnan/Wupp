@@ -44,7 +44,10 @@ class BubbleFirstTest {
     }
 
     @After
-    fun tearDown() = WaUiDatabase.closeAndResetInstance()
+    fun tearDown() {
+        MessageOutbox.resetForTest()
+        WaUiDatabase.closeAndResetInstance()
+    }
 
     private fun mine(id: String, ts: Long, type: String = "IMAGE", album: String = "") = MessageEntity(
         id = id,
