@@ -2382,19 +2382,29 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /**
-     * Sends one text to several chats (#396), at most [WaRealtimeService.MAX_FORWARD_RECIPIENTS],
-     * paced like forwarding ([WaRealtimeService.forwardGapMs]) so it doesn't go out as one burst.
+     * Sends one text to several chats (#396), at most [WaRealtimeService.MAX_FORWARD_RECIPIENTS].
+     * Every chat shows its bubble at once; the copies are marked fan-out, so the outbox spaces
+     * them out like forwarding ([WaRealtimeService.forwardGapMs]), now or after a reconnect
+     * (Part A4.6).
      */
     fun sendTextToMany(targets: List<String>, text: String) {
         val clean = text.trim()
         val jids = targets.filter { it.isNotBlank() }.distinct().take(WaRealtimeService.MAX_FORWARD_RECIPIENTS)
         if (clean.isEmpty() || jids.isEmpty()) return
-        viewModelScope.launch {
-            jids.forEachIndexed { index, jid ->
-                kotlinx.coroutines.delay(WaRealtimeService.forwardGapMs(index))
-                sendText(chatJid = jid, text = clean, quoted = null, ghostMentionEveryone = false)
+        showToast(appString(R.string.multi_send_done, jids.size))
+        for (jid in jids) {
+            viewModelScope.launch {
+                WaRealtimeService.sendTextMessage(
+                    context = appContext,
+                    chatJid = jid,
+                    text = clean,
+                    quoted = null,
+                    ghostMentionEveryone = false,
+                    fanOut = true
+                ).onFailure { err ->
+                    showToast(err.message ?: appString(R.string.main_view_model_send_failed))
+                }
             }
-            showToast(appString(R.string.multi_send_done, jids.size))
         }
     }
 
@@ -2519,19 +2529,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun forwardMessages(msgs: List<ChatMessage>, targetChatJids: List<String>) {
         if (msgs.isEmpty() || targetChatJids.isEmpty()) return
         viewModelScope.launch {
-            var forwardedCount = 0
-            var firstErr: Throwable? = null
-            msgs.forEachIndexed { index, msg ->
-                if (index > 0) kotlinx.coroutines.delay(500L)
-                val full = loadFullMessage(msg)
-                if (full == null) {
-                    if (firstErr == null) firstErr = IllegalStateException(appString(R.string.main_view_model_forward_failed))
-                    return@forEachIndexed
-                }
-                WaRealtimeService.forwardMessageToChats(appContext, full, targetChatJids)
-                    .onSuccess { forwardedCount++ }
-                    .onFailure { if (firstErr == null) firstErr = it }
+            val full = msgs.mapNotNull { loadFullMessage(it) }
+            // Part A4.6: all of them to one chat, then the next, paced by the outbox as one forward.
+            val outcome = if (full.isEmpty()) {
+                Result.failure(IllegalStateException(appString(R.string.main_view_model_forward_failed)))
+            } else {
+                WaRealtimeService.forwardMessagesToChats(appContext, full, targetChatJids)
             }
+            val forwardedCount = outcome.getOrNull()?.messages ?: 0
+            val firstErr = outcome.exceptionOrNull()
             if (forwardedCount > 0) {
                 showToast(
                     if (msgs.size == 1) appString(R.string.main_view_model_forwarded_message)

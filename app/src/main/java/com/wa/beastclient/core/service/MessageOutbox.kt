@@ -45,6 +45,13 @@ sealed class OutboxSend {
     abstract val chatJid: String
     abstract val kind: String
 
+    /**
+     * Part A4.6: one copy of something going to several chats (a forward or a multi-send). The
+     * outbox spaces these out across all chats ([MessageOutbox.FAN_OUT_QUIET_MS]), whenever they
+     * go: at once, or later from the offline queue.
+     */
+    abstract val fanOut: Boolean
+
     data class Text(
         override val chatJid: String,
         val text: String,
@@ -55,7 +62,8 @@ sealed class OutboxSend {
         val ghostTyping: Boolean = false,
         val linkPreviewJson: String = "",
         /** Forward count, or [Whatsbridge.NOT_FORWARDED]. */
-        val forwardingScore: Int = Whatsbridge.NOT_FORWARDED
+        val forwardingScore: Int = Whatsbridge.NOT_FORWARDED,
+        override val fanOut: Boolean = false
     ) : OutboxSend() {
         override val kind = KIND_TEXT
     }
@@ -67,7 +75,8 @@ sealed class OutboxSend {
         val quotedId: String = "",
         val quotedSender: String = "",
         val quotedBody: String = "",
-        val forwardingScore: Int = Whatsbridge.NOT_FORWARDED
+        val forwardingScore: Int = Whatsbridge.NOT_FORWARDED,
+        override val fanOut: Boolean = false
     ) : OutboxSend() {
         override val kind = KIND_CONTACT
     }
@@ -82,7 +91,8 @@ sealed class OutboxSend {
         val quotedId: String = "",
         val quotedSender: String = "",
         val quotedBody: String = "",
-        val forwardingScore: Int = Whatsbridge.NOT_FORWARDED
+        val forwardingScore: Int = Whatsbridge.NOT_FORWARDED,
+        override val fanOut: Boolean = false
     ) : OutboxSend() {
         override val kind = KIND_LOCATION
     }
@@ -114,13 +124,15 @@ sealed class OutboxSend {
         val albumParentId: String = "",
         /** On the album's first item only: how many photos and videos it has, so it opens the album. */
         val albumImageCount: Int = 0,
-        val albumVideoCount: Int = 0
+        val albumVideoCount: Int = 0,
+        override val fanOut: Boolean = false
     ) : OutboxSend() {
         override val kind = KIND_MEDIA
     }
 
     fun toJson(): String = JSONObject().apply {
         put("chatJid", chatJid)
+        if (fanOut) put("fanOut", true)
         when (val s = this@OutboxSend) {
             is Text -> {
                 put("text", s.text)
@@ -190,6 +202,7 @@ sealed class OutboxSend {
             val qb = o.optString("quotedBody")
             // Rows queued before forwards were marked have no count: they aren't forwards.
             val fwd = o.optInt("forwardingScore", Whatsbridge.NOT_FORWARDED)
+            val fanOut = o.optBoolean("fanOut", false)
             when (kind) {
                 KIND_TEXT -> Text(
                     chatJid = chat,
@@ -200,9 +213,10 @@ sealed class OutboxSend {
                     mentionsCsv = o.optString("mentionsCsv"),
                     ghostTyping = o.optBoolean("ghostTyping"),
                     linkPreviewJson = o.optString("linkPreviewJson"),
-                    forwardingScore = fwd
+                    forwardingScore = fwd,
+                    fanOut = fanOut
                 )
-                KIND_CONTACT -> Contact(chat, o.getString("displayName"), o.getString("vcard"), qid, qs, qb, fwd)
+                KIND_CONTACT -> Contact(chat, o.getString("displayName"), o.getString("vcard"), qid, qs, qb, fwd, fanOut)
                 KIND_LOCATION -> Location(
                     chatJid = chat,
                     latitude = o.getDouble("latitude"),
@@ -213,7 +227,8 @@ sealed class OutboxSend {
                     quotedId = qid,
                     quotedSender = qs,
                     quotedBody = qb,
-                    forwardingScore = fwd
+                    forwardingScore = fwd,
+                    fanOut = fanOut
                 )
                 KIND_MEDIA -> Media(
                     chatJid = chat,
@@ -237,7 +252,8 @@ sealed class OutboxSend {
                     soundDurationSec = o.optInt("soundDurationSec"),
                     albumParentId = o.optString("albumParentId"),
                     albumImageCount = o.optInt("albumImageCount"),
-                    albumVideoCount = o.optInt("albumVideoCount")
+                    albumVideoCount = o.optInt("albumVideoCount"),
+                    fanOut = fanOut
                 )
                 else -> null
             }
@@ -284,6 +300,27 @@ object MessageOutbox {
 
     /** Test hook: the pause before the next try. */
     @Volatile internal var retryDelay: (Int) -> Long = { retryDelayMs(it) }
+
+    /**
+     * Part A4.6: forwards and multi-sends keep #636's pacing however they go out: live, from the
+     * offline queue after a reconnect, several forwards at once, or several messages forwarded
+     * together. Each new chat in a run gets a start time [WaRealtimeService.forwardGapMs] after
+     * the run's previous new chat: the first 5 like quick taps, then a few seconds each, with a
+     * longer break every 5. More copies to a chat the run already reached go at once, like
+     * WhatsApp forwarding several messages to one chat. A run ends after [FAN_OUT_QUIET_MS]
+     * without a new chat.
+     *
+     * Start times are booked under a lock and waited out after it, outside the send slots, so
+     * only a new chat ever waits: a message typed meanwhile in any chat, or another copy to a
+     * chat already reached, never waits behind these pauses.
+     */
+    private val fanOutChats = HashSet<String>()
+    private var lastFanOutAt: Long? = null
+
+    /** Test hook: the pause before the run's [Int]th new chat (counting from 0). */
+    @Volatile internal var fanOutGap: (Int) -> Long = { WaRealtimeService.forwardGapMs(it) }
+
+    internal const val FAN_OUT_QUIET_MS = 60_000L
 
     private fun nowMs(): Long = System.nanoTime() / 1_000_000L
 
@@ -733,6 +770,14 @@ object MessageOutbox {
 
     /** One send, within the global limit and the backlog pacing. Says whether the lane goes on. */
     private suspend fun sendOne(context: Context, dao: WaDao, row: OutboxEntity, send: OutboxSend): LaneStep {
+        if (send.fanOut) {
+            awaitFanOutTurn(send.chatJid)
+            // Deleted during the pause (a delete doesn't wait for this chat's lock).
+            if (dao.getOutboxRow(row.messageId) == null) {
+                dropPreUpload(row.messageId)
+                return LaneStep.NEXT
+            }
+        }
         // Outside the slot: the upload itself holds one while it runs.
         awaitPreUpload(row.messageId)
         val error = inFlight.withPermit {
@@ -784,8 +829,34 @@ object MessageOutbox {
         }
     }
 
+    /** Books when a fan-out copy to [chatJid] may start, and waits until then. */
+    private suspend fun awaitFanOutTurn(chatJid: String) {
+        val startAt = synchronized(fanOutChats) {
+            val now = nowMs()
+            val last = lastFanOutAt
+            // A booked start can be ahead of now; that run is still going.
+            if (last == null || now - last > FAN_OUT_QUIET_MS) {
+                fanOutChats.clear()
+                lastFanOutAt = null
+            }
+            val reached = chatJid in fanOutChats
+            val at = fanOutStartAt(reached, fanOutChats.size, lastFanOutAt, now, fanOutGap)
+            if (!reached) {
+                fanOutChats += chatJid
+                lastFanOutAt = at
+            }
+            at
+        }
+        val wait = startAt - nowMs()
+        if (wait > 0L) delay(wait)
+    }
+
     /** Tests: drops a waiting retry and any lane state, so nothing runs into the next test. */
     internal fun resetForTest() {
+        synchronized(fanOutChats) {
+            fanOutChats.clear()
+            lastFanOutAt = null
+        }
         retryTimers.values.forEach { it.cancel() }
         retryTimers.clear()
         retryAt.clear()
@@ -942,6 +1013,22 @@ internal fun classifySendFailure(previousAttempts: Int, stillConnected: Boolean,
     if (!stillConnected && !permanent) return SendFailure.ConnectionLost
     val attempts = previousAttempts + 1
     return SendFailure.Rejected(attempts, giveUp = permanent || attempts >= MessageOutbox.MAX_ATTEMPTS)
+}
+
+/**
+ * Part A4.6: when a fan-out copy may start. A chat the run already reached, or the run's first,
+ * goes [now]; the run's [chatsSoFar]th new chat starts [gap] after the previous new chat's
+ * start ([lastNewChatAt]), or now if that is already past.
+ */
+internal fun fanOutStartAt(
+    alreadyReached: Boolean,
+    chatsSoFar: Int,
+    lastNewChatAt: Long?,
+    now: Long,
+    gap: (Int) -> Long
+): Long {
+    if (alreadyReached || chatsSoFar == 0 || lastNewChatAt == null) return now
+    return maxOf(now, lastNewChatAt + gap(chatsSoFar))
 }
 
 /**

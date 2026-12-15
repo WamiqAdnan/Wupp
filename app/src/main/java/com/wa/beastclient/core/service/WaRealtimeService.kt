@@ -6899,7 +6899,9 @@ class WaRealtimeService : Service() {
              * Part A4.5: the id to send it under, chosen and saved by the caller beforehand so a
              * second try after a crash can't send a second copy. Blank: a new one.
              */
-            messageId: String = ""
+            messageId: String = "",
+            /** Part A4.6: one of several copies (a forward or multi-send), paced by the outbox. */
+            fanOut: Boolean = false
         ): Result<MessageEntity> = withContext(Dispatchers.IO) {
             val startedAtMs = SystemClock.elapsedRealtime()
             runCatching {
@@ -6982,7 +6984,8 @@ class WaRealtimeService : Service() {
                         mentionsCsv = mentionsCsv,
                         ghostTyping = !privacy.sendChatPresence,
                         linkPreviewJson = linkPreview?.toBridgeJson().orEmpty(),
-                        forwardingScore = forwardingScore
+                        forwardingScore = forwardingScore,
+                        fanOut = fanOut
                     )
                 )
                 if (mentionEveryone) {
@@ -7105,7 +7108,9 @@ class WaRealtimeService : Service() {
             requireLinkedSession: Boolean = false,
             allowUnsavedColdStart: Boolean = false,
             /** Forward count, or [Whatsbridge.NOT_FORWARDED] for a new message. */
-            forwardingScore: Int = Whatsbridge.NOT_FORWARDED
+            forwardingScore: Int = Whatsbridge.NOT_FORWARDED,
+            /** Part A4.6: one of several copies (a forward or multi-send), paced by the outbox. */
+            fanOut: Boolean = false
         ): Result<MessageEntity> = withContext(Dispatchers.IO) {
             runCatching {
                 val dao = WaUiDatabase.getInstance(context).waDao()
@@ -7153,7 +7158,8 @@ class WaRealtimeService : Service() {
                         quotedId = quoted?.id.orEmpty(),
                         quotedSender = quoted?.senderJid.orEmpty(),
                         quotedBody = quoted?.body.orEmpty(),
-                        forwardingScore = forwardingScore
+                        forwardingScore = forwardingScore,
+                        fanOut = fanOut
                     )
                 )
             }
@@ -7171,7 +7177,9 @@ class WaRealtimeService : Service() {
             requireLinkedSession: Boolean = false,
             allowUnsavedColdStart: Boolean = false,
             /** Forward count, or [Whatsbridge.NOT_FORWARDED] for a new message. */
-            forwardingScore: Int = Whatsbridge.NOT_FORWARDED
+            forwardingScore: Int = Whatsbridge.NOT_FORWARDED,
+            /** Part A4.6: one of several copies (a forward or multi-send), paced by the outbox. */
+            fanOut: Boolean = false
         ): Result<MessageEntity> = withContext(Dispatchers.IO) {
             runCatching {
                 val dao = WaUiDatabase.getInstance(context).waDao()
@@ -7229,7 +7237,8 @@ class WaRealtimeService : Service() {
                         quotedId = quoted?.id.orEmpty(),
                         quotedSender = quoted?.senderJid.orEmpty(),
                         quotedBody = quoted?.body.orEmpty(),
-                        forwardingScore = forwardingScore
+                        forwardingScore = forwardingScore,
+                        fanOut = fanOut
                     )
                 )
             }
@@ -7443,181 +7452,236 @@ class WaRealtimeService : Service() {
             context: Context,
             msg: MessageEntity,
             targetChatJids: Collection<String>
-        ): Result<Int> = withContext(Dispatchers.IO) {
+        ): Result<Int> = forwardMessagesToChats(context, listOf(msg), targetChatJids).map { it.copies }
+
+        /** What a forward queued: [copies] in all, and how many of the [messages] had at least one. */
+        data class ForwardOutcome(val copies: Int, val messages: Int)
+
+        /**
+         * Forwards [msgs] to [targetChatJids], chat by chat: all of them to one chat before the
+         * next, like WhatsApp, so each chat gets them in order.
+         *
+         * Part A4.6: every copy is marked fan-out and the outbox spaces the chats out (#636's
+         * [forwardGapMs]), across every forward and multi-send at once, and the same after a
+         * reconnect as live. This loop doesn't wait on its own: it would only add to that.
+         */
+        suspend fun forwardMessagesToChats(
+            context: Context,
+            msgs: List<MessageEntity>,
+            targetChatJids: Collection<String>
+        ): Result<ForwardOutcome> = withContext(Dispatchers.IO) {
             runCatching {
                 // No connection check: each forwarded copy waits in the outbox if it has to.
-                require(isForwardableMessageType(msg)) { "This message type cannot be forwarded" }
+                require(msgs.isNotEmpty()) { appString(R.string.main_view_model_forward_failed) }
                 val targets = normalizeForwardTargetJids(targetChatJids)
                 require(targets.isNotEmpty()) { "Select at least one chat to forward to" }
-                require(targets.size <= forwardRecipientLimit(listOf(msg))) {
+                require(targets.size <= MAX_FORWARD_RECIPIENTS) {
                     appString(R.string.forward_many_times_one_chat)
                 }
-
-                val upper = msg.msgType.uppercase()
-                val sourceFile = if (upper != "TEXT" && upper != "CONTACT" && upper != "LOCATION") {
-                    msg.localMediaPath?.takeIf { it.isNotBlank() }?.let(::File)
-                        ?.takeIf { it.exists() && it.length() > 0L }
-                        ?: error(appString(R.string.wa_realtime_download_this_media_before_forwarding))
-                } else {
-                    null
-                }
-
-                // Stage documents inside mediaDir with clean filename so prepareOutboundMedia keeps the real name.
-                val preparedFile = if (upper == "DOCUMENT" && sourceFile != null) {
-                    val cleanName = com.wa.beastclient.ui.components.buildDocumentExportFileName(msg, sourceFile)
-                    val staged = File(EagerMediaVault.mediaDir(context), cleanName)
-                    if (staged.absolutePath != sourceFile.absolutePath) {
-                        sourceFile.copyTo(staged, overwrite = true)
-                    }
-                    staged
-                } else {
-                    sourceFile
-                }
-
-                // Like WhatsApp: someone else's message (or one already forwarded) goes out with the
-                // Forwarded label. "Hide Forwarded Flag" sends it as a new message instead.
-                val forwardingScore = if (StealthMatrixManager.config.value.hideForwardedFlag) {
-                    Whatsbridge.NOT_FORWARDED
-                } else {
-                    nextForwardingScore(msg)
-                }
-                val batches = chunkForwardTargets(targets, FORWARD_BATCH_SIZE)
-                var forwardedCount = 0
-                var processedCount = 0
                 var firstErr: Throwable? = null
+                // Each message checked and its file staged once, not once per chat.
+                val items = msgs.mapNotNull { msg ->
+                    runCatching { prepareForward(context, msg) }
+                        .onFailure { if (firstErr == null) firstErr = it }
+                        .getOrNull()
+                }
+                if (items.isEmpty()) throw firstErr ?: IllegalStateException(appString(R.string.main_view_model_forward_failed))
+
+                var copies = 0
+                val forwardedIds = HashSet<String>()
                 _forwardProgress.value = ForwardProgress(0, targets.size)
                 try {
-                    batches.forEachIndexed { batchIdx, batch ->
-                        batch.forEachIndexed { idx, targetJid ->
-                            delay(forwardGapMs(batchIdx * FORWARD_BATCH_SIZE + idx))
-                            val res = when (upper) {
-                                "TEXT" -> sendTextMessage(
-                                    context = context,
-                                    chatJid = targetJid,
-                                    text = msg.body.trim(),
-                                    quoted = null,
-                                    ghostMentionEveryone = false,
-                                    forwardingScore = forwardingScore
-                                ).map { Unit }
-                                "CONTACT" -> {
-                                    val bodyLines = msg.body.trim().lines()
-                                    val name = bodyLines.firstOrNull()?.trim()?.ifBlank { "Contact" } ?: "Contact"
-                                    val phone = if (bodyLines.size > 1) bodyLines[1].trim() else ""
-                                    val vcard = "BEGIN:VCARD\nVERSION:3.0\nFN:$name\nTEL;TYPE=CELL:$phone\nEND:VCARD"
-                                    sendContactMessage(
-                                        context = context,
-                                        chatJid = targetJid,
-                                        displayName = name,
-                                        phoneNumber = phone,
-                                        vcard = vcard,
-                                        quoted = null,
-                                        forwardingScore = forwardingScore
-                                    ).map { Unit }
+                    targets.forEachIndexed { chatIndex, targetJid ->
+                        for (item in items) {
+                            forwardCopy(context, item, targetJid)
+                                .onSuccess {
+                                    copies++
+                                    forwardedIds += item.msg.id
                                 }
-                                "LOCATION" -> {
-                                    val parsedLoc = com.wa.beastclient.ui.components.parseLocationPayload(msg.body, msg.mimeType)
-                                    if (parsedLoc != null) {
-                                        sendLocationMessage(
-                                            context = context,
-                                            chatJid = targetJid,
-                                            latitude = parsedLoc.latitude,
-                                            longitude = parsedLoc.longitude,
-                                            name = parsedLoc.title,
-                                            address = parsedLoc.address,
-                                            quoted = null,
-                                            forwardingScore = forwardingScore
-                                        ).map { Unit }
-                                    } else {
-                                        sendTextMessage(
-                                            context = context,
-                                            chatJid = targetJid,
-                                            text = msg.body.trim(),
-                                            quoted = null,
-                                            ghostMentionEveryone = false,
-                                            forwardingScore = forwardingScore
-                                        ).map { Unit }
-                                    }
-                                }
-                                "STICKER" -> sendMediaMessage(
-                                    context = context,
-                                    chatJid = targetJid,
-                                    sourceFile = preparedFile!!,
-                                    mimeType = "image/webp",
-                                    caption = "",
-                                    qualityMode = OutboundQualityMode.STICKER,
-                                    isVoiceNote = false,
-                                    // A sticker's sound length; the bridge sends the sound along (#403).
-                                    durationSec = msg.durationSec,
-                                    forwardingScore = forwardingScore,
-                                    reuseMediaFromId = msg.id
-                                ).map { Unit }
-                                "PTT", "AUDIO" -> sendMediaMessage(
-                                    context = context,
-                                    chatJid = targetJid,
-                                    sourceFile = preparedFile!!,
-                                    mimeType = msg.mimeType.ifBlank { "audio/ogg" },
-                                    caption = "",
-                                    // Standard keeps a music file an audio message; Original would send it as a file.
-                                    qualityMode = if (upper == "PTT") OutboundQualityMode.ORIGINAL else OutboundQualityMode.STANDARD,
-                                    isVoiceNote = (upper == "PTT"),
-                                    durationSec = msg.durationSec,
-                                    waveformCsvOverride = if (upper == "PTT") msg.waveformCsv else "",
-                                    forwardingScore = forwardingScore,
-                                    reuseMediaFromId = msg.id
-                                ).map { Unit }
-                                "IMAGE" -> sendMediaMessage(
-                                    context = context,
-                                    chatJid = targetJid,
-                                    sourceFile = preparedFile!!,
-                                    mimeType = msg.mimeType.ifBlank { "image/jpeg" },
-                                    caption = msg.body,
-                                    // The same photo, not squeezed again: like WhatsApp, and it lets the copy on
-                                    // WhatsApp's servers be reused.
-                                    qualityMode = OutboundQualityMode.ORIGINAL,
-                                    isVoiceNote = false,
-                                    durationSec = 0,
-                                    forwardingScore = forwardingScore,
-                                    reuseMediaFromId = msg.id
-                                ).map { Unit }
-                                "VIDEO" -> sendMediaMessage(
-                                    context = context,
-                                    chatJid = targetJid,
-                                    sourceFile = preparedFile!!,
-                                    mimeType = msg.mimeType.ifBlank { "video/mp4" },
-                                    caption = msg.body,
-                                    qualityMode = OutboundQualityMode.STANDARD,
-                                    isVoiceNote = false,
-                                    durationSec = msg.durationSec,
-                                    forwardingScore = forwardingScore,
-                                    reuseMediaFromId = msg.id
-                                ).map { Unit }
-                                else -> sendMediaMessage(
-                                    context = context,
-                                    chatJid = targetJid,
-                                    sourceFile = preparedFile!!,
-                                    mimeType = com.wa.beastclient.ui.components.resolveDocumentMimeType(msg, preparedFile),
-                                    caption = com.wa.beastclient.ui.components.resolveDocumentCaptionLine(msg.body),
-                                    qualityMode = OutboundQualityMode.ORIGINAL,
-                                    isVoiceNote = false,
-                                    durationSec = 0,
-                                    forwardingScore = forwardingScore,
-                                    reuseMediaFromId = msg.id
-                                ).map { Unit }
-                            }
-                            res.onSuccess { forwardedCount++ }
                                 .onFailure { err -> if (firstErr == null) firstErr = err }
-                            processedCount++
-                            _forwardProgress.value = ForwardProgress(processedCount, targets.size)
                         }
+                        _forwardProgress.value = ForwardProgress(chatIndex + 1, targets.size)
                     }
                 } finally {
                     _forwardProgress.value = null
                 }
 
-                if (forwardedCount == 0 && firstErr != null) {
+                if (copies == 0 && firstErr != null) {
                     throw firstErr!!
                 }
-                forwardedCount
+                ForwardOutcome(copies, forwardedIds.size)
+            }
+        }
+
+        /** A message ready to forward: its kind, its staged file (for media), and its forward count. */
+        private class ForwardItem(
+            val msg: MessageEntity,
+            val upper: String,
+            val file: File?,
+            val forwardingScore: Int
+        )
+
+        private fun prepareForward(context: Context, msg: MessageEntity): ForwardItem {
+            require(isForwardableMessageType(msg)) { "This message type cannot be forwarded" }
+            val upper = msg.msgType.uppercase()
+            val sourceFile = if (upper != "TEXT" && upper != "CONTACT" && upper != "LOCATION") {
+                msg.localMediaPath?.takeIf { it.isNotBlank() }?.let(::File)
+                    ?.takeIf { it.exists() && it.length() > 0L }
+                    ?: error(appString(R.string.wa_realtime_download_this_media_before_forwarding))
+            } else {
+                null
+            }
+
+            // Stage documents inside mediaDir with clean filename so prepareOutboundMedia keeps the real name.
+            val preparedFile = if (upper == "DOCUMENT" && sourceFile != null) {
+                val cleanName = com.wa.beastclient.ui.components.buildDocumentExportFileName(msg, sourceFile)
+                val staged = File(EagerMediaVault.mediaDir(context), cleanName)
+                if (staged.absolutePath != sourceFile.absolutePath) {
+                    sourceFile.copyTo(staged, overwrite = true)
+                }
+                staged
+            } else {
+                sourceFile
+            }
+
+            // Like WhatsApp: someone else's message (or one already forwarded) goes out with the
+            // Forwarded label. "Hide Forwarded Flag" sends it as a new message instead.
+            val forwardingScore = if (StealthMatrixManager.config.value.hideForwardedFlag) {
+                Whatsbridge.NOT_FORWARDED
+            } else {
+                nextForwardingScore(msg)
+            }
+            return ForwardItem(msg, upper, preparedFile, forwardingScore)
+        }
+
+        /** Queues one forwarded copy of [item] for [targetJid] and waits for its turn. */
+        private suspend fun forwardCopy(context: Context, item: ForwardItem, targetJid: String): Result<Unit> {
+            val msg = item.msg
+            val upper = item.upper
+            val preparedFile = item.file
+            val forwardingScore = item.forwardingScore
+            return when (upper) {
+                "TEXT" -> sendTextMessage(
+                    context = context,
+                    chatJid = targetJid,
+                    text = msg.body.trim(),
+                    quoted = null,
+                    ghostMentionEveryone = false,
+                    forwardingScore = forwardingScore,
+                    fanOut = true
+                ).map { Unit }
+                "CONTACT" -> {
+                    val bodyLines = msg.body.trim().lines()
+                    val name = bodyLines.firstOrNull()?.trim()?.ifBlank { "Contact" } ?: "Contact"
+                    val phone = if (bodyLines.size > 1) bodyLines[1].trim() else ""
+                    val vcard = "BEGIN:VCARD\nVERSION:3.0\nFN:$name\nTEL;TYPE=CELL:$phone\nEND:VCARD"
+                    sendContactMessage(
+                        context = context,
+                        chatJid = targetJid,
+                        displayName = name,
+                        phoneNumber = phone,
+                        vcard = vcard,
+                        quoted = null,
+                        forwardingScore = forwardingScore,
+                        fanOut = true
+                    ).map { Unit }
+                }
+                "LOCATION" -> {
+                    val parsedLoc = com.wa.beastclient.ui.components.parseLocationPayload(msg.body, msg.mimeType)
+                    if (parsedLoc != null) {
+                        sendLocationMessage(
+                            context = context,
+                            chatJid = targetJid,
+                            latitude = parsedLoc.latitude,
+                            longitude = parsedLoc.longitude,
+                            name = parsedLoc.title,
+                            address = parsedLoc.address,
+                            quoted = null,
+                            forwardingScore = forwardingScore,
+                            fanOut = true
+                        ).map { Unit }
+                    } else {
+                        sendTextMessage(
+                            context = context,
+                            chatJid = targetJid,
+                            text = msg.body.trim(),
+                            quoted = null,
+                            ghostMentionEveryone = false,
+                            forwardingScore = forwardingScore,
+                            fanOut = true
+                        ).map { Unit }
+                    }
+                }
+                "STICKER" -> sendMediaMessage(
+                    context = context,
+                    chatJid = targetJid,
+                    sourceFile = preparedFile!!,
+                    mimeType = "image/webp",
+                    caption = "",
+                    qualityMode = OutboundQualityMode.STICKER,
+                    isVoiceNote = false,
+                    // A sticker's sound length; the bridge sends the sound along (#403).
+                    durationSec = msg.durationSec,
+                    forwardingScore = forwardingScore,
+                    fanOut = true,
+                    reuseMediaFromId = msg.id
+                ).map { Unit }
+                "PTT", "AUDIO" -> sendMediaMessage(
+                    context = context,
+                    chatJid = targetJid,
+                    sourceFile = preparedFile!!,
+                    mimeType = msg.mimeType.ifBlank { "audio/ogg" },
+                    caption = "",
+                    // Standard keeps a music file an audio message; Original would send it as a file.
+                    qualityMode = if (upper == "PTT") OutboundQualityMode.ORIGINAL else OutboundQualityMode.STANDARD,
+                    isVoiceNote = (upper == "PTT"),
+                    durationSec = msg.durationSec,
+                    waveformCsvOverride = if (upper == "PTT") msg.waveformCsv else "",
+                    forwardingScore = forwardingScore,
+                    fanOut = true,
+                    reuseMediaFromId = msg.id
+                ).map { Unit }
+                "IMAGE" -> sendMediaMessage(
+                    context = context,
+                    chatJid = targetJid,
+                    sourceFile = preparedFile!!,
+                    mimeType = msg.mimeType.ifBlank { "image/jpeg" },
+                    caption = msg.body,
+                    // The same photo, not squeezed again: like WhatsApp, and it lets the copy on
+                    // WhatsApp's servers be reused.
+                    qualityMode = OutboundQualityMode.ORIGINAL,
+                    isVoiceNote = false,
+                    durationSec = 0,
+                    forwardingScore = forwardingScore,
+                    fanOut = true,
+                    reuseMediaFromId = msg.id
+                ).map { Unit }
+                "VIDEO" -> sendMediaMessage(
+                    context = context,
+                    chatJid = targetJid,
+                    sourceFile = preparedFile!!,
+                    mimeType = msg.mimeType.ifBlank { "video/mp4" },
+                    caption = msg.body,
+                    qualityMode = OutboundQualityMode.STANDARD,
+                    isVoiceNote = false,
+                    durationSec = msg.durationSec,
+                    forwardingScore = forwardingScore,
+                    fanOut = true,
+                    reuseMediaFromId = msg.id
+                ).map { Unit }
+                else -> sendMediaMessage(
+                    context = context,
+                    chatJid = targetJid,
+                    sourceFile = preparedFile!!,
+                    mimeType = com.wa.beastclient.ui.components.resolveDocumentMimeType(msg, preparedFile),
+                    caption = com.wa.beastclient.ui.components.resolveDocumentCaptionLine(msg.body),
+                    qualityMode = OutboundQualityMode.ORIGINAL,
+                    isVoiceNote = false,
+                    durationSec = 0,
+                    forwardingScore = forwardingScore,
+                    fanOut = true,
+                    reuseMediaFromId = msg.id
+                ).map { Unit }
             }
         }
 
@@ -7656,7 +7720,9 @@ class WaRealtimeService : Service() {
              * False to only queue it and return, so the caller can prepare the next item while
              * this one uploads (Part A4.3, albums). By default it waits for its turn to finish.
              */
-            waitForTurn: Boolean = true
+            waitForTurn: Boolean = true,
+            /** Part A4.6: one of several copies (a forward or multi-send), paced by the outbox. */
+            fanOut: Boolean = false
         ): Result<MessageEntity> = withContext(Dispatchers.IO) {
             val startedAtMs = SystemClock.elapsedRealtime()
             runCatching {
@@ -7814,7 +7880,8 @@ class WaRealtimeService : Service() {
                             soundDurationSec = effectiveStickerSoundDuration,
                             albumParentId = albumLink,
                             albumImageCount = if (albumLink.isNotBlank()) albumImageCount else 0,
-                            albumVideoCount = if (albumLink.isNotBlank()) albumVideoCount else 0
+                            albumVideoCount = if (albumLink.isNotBlank()) albumVideoCount else 0,
+                            fanOut = fanOut
                         )
                     )
                     if (isVoiceNote) {
