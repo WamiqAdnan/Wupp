@@ -27,9 +27,12 @@ import java.io.File
         PollVoteEntity::class,
         ContactUsernameEntity::class,
         OutboxEntity::class,
-        OrphanEventEntity::class
+        OrphanEventEntity::class,
+        GroupMemberEntity::class,
+        GroupMemberSyncEntity::class,
+        AccountCacheEntity::class
     ],
-    version = 21,
+    version = 22,
     exportSchema = true
 )
 abstract class WaUiDatabase : RoomDatabase() {
@@ -264,6 +267,42 @@ abstract class WaUiDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Room owns what screens show (Part A3.11): group members with their roles, when each
+         * group's list was last fetched, and cached account data (profile, privacy, blocklist).
+         */
+        internal val MIGRATION_21_22 = object : Migration(21, 22) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `group_members` (" +
+                        "`group_jid` TEXT NOT NULL, " +
+                        "`member_jid` TEXT NOT NULL, " +
+                        "`phone_jid` TEXT NOT NULL DEFAULT '', " +
+                        "`is_admin` INTEGER NOT NULL DEFAULT 0, " +
+                        "`is_super_admin` INTEGER NOT NULL DEFAULT 0, " +
+                        "PRIMARY KEY(`group_jid`, `member_jid`))"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_group_members_member_jid` " +
+                        "ON `group_members` (`member_jid`)"
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `group_member_sync` (" +
+                        "`group_jid` TEXT NOT NULL, " +
+                        "`refreshed_at` INTEGER NOT NULL DEFAULT 0, " +
+                        "`is_stale` INTEGER NOT NULL DEFAULT 0, " +
+                        "PRIMARY KEY(`group_jid`))"
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `account_cache` (" +
+                        "`key` TEXT NOT NULL, " +
+                        "`json` TEXT NOT NULL, " +
+                        "`updated_at` INTEGER NOT NULL DEFAULT 0, " +
+                        "PRIMARY KEY(`key`))"
+                )
+            }
+        }
+
         fun getInstance(context: Context): WaUiDatabase {
             AccountManager.init(context)
             return INSTANCE ?: synchronized(this) {
@@ -292,7 +331,8 @@ abstract class WaUiDatabase : RoomDatabase() {
                         MIGRATION_17_18,
                         MIGRATION_18_19,
                         MIGRATION_19_20,
-                        MIGRATION_20_21
+                        MIGRATION_20_21,
+                        MIGRATION_21_22
                     )
                     .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
                     .addCallback(ConnectionSetupCallback)

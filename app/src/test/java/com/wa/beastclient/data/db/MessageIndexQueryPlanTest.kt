@@ -87,7 +87,7 @@ class MessageIndexQueryPlanTest {
         }
 
         val room = Room.databaseBuilder(context, WaUiDatabase::class.java, dbFile.absolutePath)
-            .addMigrations(WaUiDatabase.MIGRATION_19_20, WaUiDatabase.MIGRATION_20_21)
+            .addMigrations(WaUiDatabase.MIGRATION_19_20, WaUiDatabase.MIGRATION_20_21, WaUiDatabase.MIGRATION_21_22)
             .allowMainThreadQueries()
             .build()
         try {

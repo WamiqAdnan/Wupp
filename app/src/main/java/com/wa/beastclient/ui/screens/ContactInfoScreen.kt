@@ -127,6 +127,7 @@ import com.wa.beastclient.data.db.MessageEntity
 import com.wa.beastclient.data.db.WaUiDatabase
 import com.wa.beastclient.domain.stealth.StealthMatrixManager
 import com.wa.beastclient.ui.MainViewModel
+import com.wa.beastclient.ui.GroupMembersUi
 import com.wa.beastclient.ui.ResolvedParticipantUi
 import com.wa.beastclient.ui.components.ChatMediaVisibilitySelector
 import com.wa.beastclient.ui.components.FullScreenMediaViewer
@@ -406,9 +407,13 @@ fun ContactInfoScreen(
     var fallbackPdfTarget by remember { mutableStateOf<Pair<File, String>?>(null) }
     var activeMemberActionTarget by remember { mutableStateOf<MemberActionTarget?>(null) }
 
-    // Group participants & admin resolution
-    var groupParticipants by remember { mutableStateOf<List<String>>(emptyList()) }
-    var groupAdmins by remember { mutableStateOf<Set<String>>(emptySet()) }
+    // Group participants & admins, read from Room (Part A3.11). Opening this screen asks
+    // WhatsApp only when the saved list is missing, stale or old.
+    val groupMembersUi by remember(chatJid, isGroup) {
+        if (isGroup) viewModel.groupMembers(chatJid) else kotlinx.coroutines.flow.flowOf(GroupMembersUi(loaded = true))
+    }.collectAsStateWithLifecycle(initialValue = GroupMembersUi())
+    val groupParticipants = groupMembersUi.members
+    val groupAdmins = groupMembersUi.admins
     var memberSearchQuery by remember { mutableStateOf("") }
     var isMemberSearchActive by remember { mutableStateOf(false) }
     val participantMeta by viewModel.participantMeta.collectAsStateWithLifecycle()
@@ -490,12 +495,11 @@ fun ContactInfoScreen(
         )
 
     LaunchedEffect(chatJid) {
-        if (isGroup) {
-            val list = viewModel.fetchGroupParticipants(chatJid)
-            groupParticipants = list
-            groupAdmins = viewModel.fetchGroupAdmins(chatJid)
-        }
+        if (isGroup) viewModel.refreshGroupMembers(chatJid)
         viewModel.requestFullProfilePicture(chatJid)
+    }
+    LaunchedEffect(groupParticipants) {
+        if (groupParticipants.isNotEmpty()) viewModel.resolveParticipantsLocally(groupParticipants)
     }
 
     val infoBackdropState = rememberWuppBackdropState()

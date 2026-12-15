@@ -789,6 +789,9 @@ async fn sync_inner(
     Ok(())
 }
 
+/// How long one unknown person's name lookup is trusted before it may be asked again (Part A3.11).
+const USER_INFO_LOOKUP_COOLDOWN_MS: i64 = 30 * 60 * 1000;
+
 pub async fn resolve_participant_names_json(runtime: &BridgeRuntime, jids_csv: &str) -> String {
     let inputs = split_csv(jids_csv);
     if inputs.is_empty() {
@@ -916,7 +919,21 @@ pub async fn resolve_participant_names_json(runtime: &BridgeRuntime, jids_csv: &
     }
 
     if let (Some(c), false, false) = (client, unresolved.is_empty(), runtime.is_rate_limited()) {
-        let batch: Vec<Jid> = unresolved.into_iter().take(40).collect();
+        // Each unknown person is asked about at most once per cooldown. The screens call this on
+        // every open, and someone WhatsApp has no name for stays unknown, so without this the
+        // same user-info query went out again and again (Part A3.11).
+        let now_ms = now_millis();
+        let batch: Vec<Jid> = unresolved
+            .into_iter()
+            .filter(|j| {
+                let key = format!("uinfo:{}", canonical_jid_str(&j.to_string()));
+                !runtime.should_throttle_peer_media_req(&key, now_ms, USER_INFO_LOOKUP_COOLDOWN_MS)
+            })
+            .take(40)
+            .collect();
+        if batch.is_empty() {
+            return Value::Object(map).to_string();
+        }
         let mut discovered_mappings: Vec<Value> = Vec::new();
         if let Ok(infos) = c.contacts().get_user_info(&batch).await {
             for (jid, ui) in infos {
@@ -1188,12 +1205,8 @@ pub async fn get_group_info_json(runtime: &BridgeRuntime, group_jid_str: &str) -
     persist_and_emit_group_participant_mappings(runtime, &raw_pairs).await;
 
     let ephem_secs = meta.ephemeral.as_ref().and_then(|e| e.expiration).unwrap_or(0);
-    let invite_link = client
-        .groups()
-        .get_invite_link(&gjid, false)
-        .await
-        .ok()
-        .unwrap_or_default();
+    // No invite-link request here: nothing shows it, and for members who are not admins the
+    // server refuses it anyway, so it was one wasted request per group-info read (Part A3.11).
 
     let participants: Vec<Value> = meta
         .participants
@@ -1218,7 +1231,6 @@ pub async fn get_group_info_json(runtime: &BridgeRuntime, group_jid_str: &str) -
         "parentJid": meta.parent_group_jid.map(|j| canonical_jid_str(&j.to_string())).unwrap_or_default(),
         "participantCount": meta.participant_count.unwrap_or(participants.len() as u32),
         "ephemeralSeconds": ephem_secs,
-        "inviteLink": invite_link,
         "participants": participants,
     })
     .to_string())
