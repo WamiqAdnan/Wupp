@@ -73,4 +73,6 @@ object WuppFixedColors {
     val Control = Color(0xFF212A30)
     /** End call, recording, offline and not-sent. */
     val Danger = Color(0xFFE53935)
+    /** The disc behind a music file's headphones in a chat, like WhatsApp's orange. */
+    val MusicFile = Color(0xFFF5A623)
 }

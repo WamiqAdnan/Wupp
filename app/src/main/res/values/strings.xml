@@ -1026,6 +1026,8 @@
     <string name="voice_note_bubble_pause_voice_message">Pause voice message</string>
     <string name="voice_note_bubble_downloading_voice_message">Downloading voice message</string>
     <string name="voice_note_bubble_playback_speed_tap_to_change">Playback speed. Tap to change.</string>
+    <string name="voice_note_bubble_played">Played</string>
+    <string name="voice_note_bubble_not_played">Not played yet</string>
     <!-- Moved out of ForwardMessageDialog.kt -->
     <string name="forward_message_send">Send (%1$s)</string>
     <string name="forward_message_current_chat">Current chat</string>

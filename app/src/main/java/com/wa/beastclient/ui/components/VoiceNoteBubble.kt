@@ -3,18 +3,9 @@ package com.wa.beastclient.ui.components
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.wa.beastclient.core.i18n.appString
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -24,6 +15,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -34,8 +26,10 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Subtitles
@@ -47,22 +41,24 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
@@ -75,6 +71,7 @@ import androidx.compose.ui.unit.sp
 import com.wa.beastclient.R
 import com.wa.beastclient.data.db.ChatMessage
 import com.wa.beastclient.data.media.VoiceNotePlaybackManager
+import com.wa.beastclient.ui.motion.WuppMotion
 import com.wa.beastclient.ui.screens.ContactAvatar
 import com.wa.beastclient.ui.theme.LocalWaColors
 import com.wa.beastclient.ui.theme.LocalWaMonoFamily
@@ -85,6 +82,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.math.max
+import com.wa.beastclient.ui.theme.WuppFixedColors
 import com.wa.beastclient.ui.theme.WuppTextSize
 import com.wa.beastclient.data.db.WaUiDatabase
 import com.wa.beastclient.data.media.VoiceWaveform
@@ -94,11 +92,23 @@ private const val VOICE_WAVEFORM_BARS = 42
 /** Shown until a real waveform is known: an even row of dots, never a made-up shape. */
 private val FLAT_WAVEFORM = List(VOICE_WAVEFORM_BARS) { 0f }
 
+// One 46 dp row, like WhatsApp's: picture, play button and waveform side by side, with the
+// length and the time tucked under the waveform. The middle of the wave sits 21 dp from the top.
+private val VOICE_ROW_HEIGHT = 46.dp
+private val VOICE_AVATAR_SIZE = 46.dp
+private val VOICE_PLAY_SIZE = 34.dp
+private val VOICE_WAVE_TOP = 6.dp
+private val VOICE_WAVE_HEIGHT = 30.dp
+private val VOICE_PLAY_TOP = VOICE_WAVE_TOP + VOICE_WAVE_HEIGHT / 2 - VOICE_PLAY_SIZE / 2
+
 /**
- * Interactive Voice Note (PTT) bubble with mirrored incoming/outgoing layout:
- * - Mirrored layout: outgoing places Avatar/Speed on the left; incoming places Play on the left & Avatar/Speed on the right
- * - Avatar smoothly morphs into the 1×/1.5×/2× speed pill during playback so the waveform stays wide and uncluttered
- * - Tap & drag waveform scrubbing with active thumb dot + Ghost Audio receipt guard
+ * Voice message bubble, laid out like WhatsApp's:
+ * - Sent: your picture with a mic badge, then play, then the waveform. Received: play, the
+ *   waveform, then the sender's picture. A music file shows a headphones disc instead.
+ * - While the note plays, the picture turns into the 1×/1.5×/2× speed pill.
+ * - The mic and the dot turn blue once the note is played. Until then they are green on a note
+ *   you got and grey on a note you sent.
+ * - The dot moves on every screen frame. Tap or drag the waveform to seek.
  */
 @Composable
 fun VoiceNoteBubble(
@@ -109,7 +119,11 @@ fun VoiceNoteBubble(
     isDownloadingMedia: Boolean = false,
     mediaDownloadError: String? = null,
     modifier: Modifier = Modifier,
+    /** Whose picture to show: yours on a note you sent, the sender's on one you got. */
+    avatarJid: String = "",
     avatarPath: String? = null,
+    /** Stealth "hide profile pictures": show the plain placeholder instead. */
+    hideAvatar: Boolean = false,
     onClickAvatar: (() -> Unit)? = null,
     resolvedSenderLabel: String? = null,
     transcriptEnabled: Boolean = false,
@@ -256,18 +270,58 @@ fun VoiceNoteBubble(
     val showSeconds = LocalWuppShowSeconds.current
     val bubbleSurfaceColor = if (msg.isFromMe) colors.outgoingBubble else colors.incomingBubble
     val showSpeedPill = isPlaying || isScrubbing || playbackFraction > 0.005f
+    val isMusicFile = msg.msgType == "AUDIO"
+    val isPlayed = msg.deliveryStatus.equals("PLAYED", ignoreCase = true)
+    val onDarkOutgoing = msg.isFromMe && colors.isDark
+    val neutralTint = if (onDarkOutgoing) Color.White.copy(alpha = 0.66f) else colors.textSecondary
+    // Blue once played. Before that, green on a note you got (not played yet, or Ghost mode held
+    // the receipt back) and grey on a note you sent.
+    val playedTint = when {
+        isPlayed -> colors.blueTick
+        msg.isFromMe -> neutralTint
+        else -> colors.accentGreen
+    }
 
-    // Compact layout: no avatar or colored mic badge, just play, waveform and a small speed pill
-    // that appears while the note is playing.
-    val speedSlot: @Composable () -> Unit = {
+    // Where the dot is while this note plays, moved on every screen frame instead of 25 jumps a
+    // second. Only the drawing reads it, so each frame redraws the waveform and nothing else.
+    val liveDotMs = remember(msg.id) { mutableDoubleStateOf(-1.0) }
+    val dotDurationMs = if (isThisActive && playbackState.durationMs > 0L) {
+        playbackState.durationMs
+    } else {
+        totalDurationSec * 1000L
+    }
+    val latestDotDurationMs by rememberUpdatedState(dotDurationMs)
+    val runFrameClock = isPlaying && !isScrubbing
+    LaunchedEffect(msg.id, runFrameClock, playbackState.seekSerial) {
+        liveDotMs.doubleValue = -1.0
+        if (!runFrameClock) return@LaunchedEffect
+        var lastFrameNanos = 0L
+        var shownMs = -1.0
+        while (true) {
+            val frameNanos = withFrameNanos { it }
+            val playerMs = VoiceNotePlaybackManager.livePositionMs(msg.id) ?: break
+            val frameDeltaMs = if (lastFrameNanos == 0L) 0.0 else (frameNanos - lastFrameNanos) / 1_000_000.0
+            lastFrameNanos = frameNanos
+            shownMs = VoiceNotePlaybackManager.nextDotPositionMs(
+                previousMs = shownMs,
+                frameDeltaMs = frameDeltaMs,
+                speed = VoiceNotePlaybackManager.speedForIndex(VoiceNotePlaybackManager.state.value.speedIndex),
+                playerMs = playerMs,
+                durationMs = latestDotDurationMs
+            )
+            liveDotMs.doubleValue = shownMs
+        }
+    }
+
+    val speedPill: @Composable (Modifier) -> Unit = { pillModifier ->
         val speedInteraction = remember { MutableInteractionSource() }
         Box(
-            modifier = Modifier
+            modifier = pillModifier
                 .expressivePressScale(speedInteraction, pressedScale = 0.90f)
                 .clip(CircleShape)
                 .background(if (colors.isDark) Color.Black.copy(alpha = 0.28f) else Color.Black.copy(alpha = 0.08f))
-                .height(22.dp)
-                .width(36.dp)
+                .height(26.dp)
+                .width(42.dp)
                 .clickable(
                     interactionSource = speedInteraction,
                     indication = null
@@ -286,8 +340,88 @@ fun VoiceNoteBubble(
                 fontSize = WuppTextSize.Label,
                 fontWeight = FontWeight.SemiBold,
                 fontFamily = mono,
-                color = colors.textPrimary
+                color = colors.textPrimary,
+                maxLines = 1
             )
+        }
+    }
+
+    // The picture (or the headphones disc for a music file) with its mic badge. While the note
+    // plays it fades into the speed pill. The slot keeps its size, so nothing around it moves.
+    val avatarSlot: @Composable () -> Unit = {
+        val morph by animateFloatAsState(
+            targetValue = if (showSpeedPill) 1f else 0f,
+            animationSpec = WuppMotion.fade(WuppMotion.MEDIUM_SHORT_MS),
+            label = "voiceAvatarToSpeed"
+        )
+        Box(modifier = Modifier.size(VOICE_AVATAR_SIZE), contentAlignment = Alignment.Center) {
+            if (morph < 1f) {
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .graphicsLayer {
+                            alpha = 1f - morph
+                            val scale = 1f - 0.25f * morph
+                            scaleX = scale
+                            scaleY = scale
+                        }
+                ) {
+                    if (isMusicFile) {
+                        Box(
+                            modifier = Modifier
+                                .matchParentSize()
+                                .clip(CircleShape)
+                                .background(WuppFixedColors.MusicFile),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            androidx.compose.material3.Icon(
+                                imageVector = Icons.Rounded.Headphones,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
+                    } else {
+                        val canOpenProfile = onClickAvatar != null && !hideAvatar && !showSpeedPill
+                        ContactAvatar(
+                            jid = avatarJid,
+                            avatarPath = if (hideAvatar) null else avatarPath,
+                            isGroup = false,
+                            size = VOICE_AVATAR_SIZE,
+                            hideAvatar = hideAvatar,
+                            modifier = if (canOpenProfile) {
+                                Modifier
+                                    .clip(CircleShape)
+                                    .clickable { onClickAvatar?.invoke() }
+                            } else {
+                                Modifier
+                            }
+                        )
+                        // Filled whatever icon pack is picked, like WhatsApp's badge.
+                        androidx.compose.material3.Icon(
+                            imageVector = Icons.Rounded.Mic,
+                            contentDescription = appString(
+                                if (isPlayed) R.string.voice_note_bubble_played else R.string.voice_note_bubble_not_played
+                            ),
+                            tint = playedTint,
+                            modifier = Modifier
+                                .align(if (msg.isFromMe) Alignment.BottomEnd else Alignment.BottomStart)
+                                .offset(x = if (msg.isFromMe) 5.dp else (-5).dp, y = 2.dp)
+                                .size(20.dp)
+                        )
+                    }
+                }
+            }
+            if (morph > 0f) {
+                speedPill(
+                    Modifier.graphicsLayer {
+                        alpha = morph
+                        val scale = 0.7f + 0.3f * morph
+                        scaleX = scale
+                        scaleY = scale
+                    }
+                )
+            }
         }
     }
 
@@ -295,7 +429,8 @@ fun VoiceNoteBubble(
         val playInteraction = remember { MutableInteractionSource() }
         Box(
             modifier = Modifier
-                .size(34.dp)
+                .padding(top = VOICE_PLAY_TOP)
+                .size(VOICE_PLAY_SIZE)
                 .expressivePressScale(playInteraction, pressedScale = 0.86f)
                 .clip(CircleShape)
                 .clickable(
@@ -340,55 +475,66 @@ fun VoiceNoteBubble(
                     color = colors.textPrimary
                 )
             } else {
-                Icon(
+                // A solid triangle like WhatsApp's, drawn filled whatever icon pack is picked.
+                androidx.compose.material3.Icon(
                     imageVector = when {
                         isPlaying -> Icons.Rounded.Pause
                         !mediaFileExists -> Icons.Rounded.Download
                         else -> Icons.Rounded.PlayArrow
                     },
                     contentDescription = null,
-                    tint = if (msg.isFromMe && colors.isDark) {
+                    tint = if (onDarkOutgoing) {
                         Color.White.copy(alpha = 0.90f)
                     } else {
                         colors.textSecondary.copy(alpha = 0.95f)
                     },
-                    modifier = Modifier.size(if (!mediaFileExists) 22.dp else 30.dp)
+                    modifier = Modifier.size(if (!mediaFileExists) 24.dp else 32.dp)
                 )
             }
         }
     }
 
+    val activeBarColor = if (onDarkOutgoing) {
+        Color.White.copy(alpha = 0.94f)
+    } else {
+        colors.textPrimary.copy(alpha = 0.85f)
+    }
+    val inactiveBarColor = if (onDarkOutgoing) {
+        Color.White.copy(alpha = 0.34f)
+    } else {
+        colors.textSecondary.copy(alpha = 0.38f)
+    }
+
     Column(
         modifier = modifier
-            .widthIn(min = 196.dp, max = 250.dp)
+            .widthIn(min = 240.dp, max = 290.dp)
             .fillMaxWidth()
             .padding(vertical = 1.dp)
     ) {
         Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth()
+            verticalAlignment = Alignment.Top,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(VOICE_ROW_HEIGHT)
         ) {
+            if (msg.isFromMe) {
+                avatarSlot()
+                Spacer(modifier = Modifier.width(6.dp))
+            }
             playButtonSlot()
-            Spacer(modifier = Modifier.width(4.dp))
+            Spacer(modifier = Modifier.width(2.dp))
 
-            // Wide 42-Bar Organic Speech Waveform + Scrubber Thumb Dot + Duration/Meta Row
-            Column(modifier = Modifier.weight(1f)) {
-                val activeBarColor = if (msg.isFromMe && colors.isDark) {
-                    Color.White.copy(alpha = 0.94f)
-                } else {
-                    colors.textPrimary.copy(alpha = 0.85f)
-                }
-                val inactiveBarColor = if (msg.isFromMe && colors.isDark) {
-                    Color.White.copy(alpha = 0.34f)
-                } else {
-                    colors.textSecondary.copy(alpha = 0.38f)
-                }
-                val thumbColor = activeBarColor
-
+            // Waveform with the dot, and under it the length (start) and the time and ticks (end).
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+            ) {
                 Canvas(
                     modifier = Modifier
+                        .padding(top = VOICE_WAVE_TOP)
                         .fillMaxWidth()
-                        .height(26.dp)
+                        .height(VOICE_WAVE_HEIGHT)
                         .semantics {
                             contentDescription = appString(R.string.voice_note_bubble_voice_message_playback_position)
                             progressBarRangeInfo = ProgressBarRangeInfo(playbackFraction, 0f..1f)
@@ -434,14 +580,21 @@ fun VoiceNoteBubble(
                             )
                         }
                 ) {
-                    val thumbRadius = (if (isScrubbing) 5.5.dp else 4.5.dp).toPx()
+                    val liveMs = liveDotMs.doubleValue
+                    val fraction = when {
+                        isScrubbing -> scrubFraction
+                        liveMs >= 0.0 && dotDurationMs > 0L ->
+                            (liveMs / dotDurationMs.toDouble()).toFloat().coerceIn(0f, 1f)
+                        else -> playbackFraction
+                    }
+                    val thumbRadius = (if (isScrubbing) 7.dp else 6.dp).toPx()
                     val padH = thumbRadius
                     val trackW = (size.width - padH * 2f).coerceAtLeast(1f)
                     val barCount = peaks.size.coerceAtLeast(1)
                     val slotW = trackW / barCount
                     val barW = (slotW * 0.52f).coerceIn(1.9.dp.toPx(), 2.6.dp.toPx())
                     val minBarH = 2.6.dp.toPx()
-                    val maxBarH = (size.height * 0.84f).coerceAtLeast(minBarH)
+                    val maxBarH = (size.height * 0.70f).coerceAtLeast(minBarH)
                     val centerY = size.height / 2f
 
                     peaks.forEachIndexed { idx, normAmp ->
@@ -449,7 +602,7 @@ fun VoiceNoteBubble(
                         val clamped = normAmp.coerceIn(0f, 1f)
                         val barH = minBarH + clamped * (maxBarH - minBarH)
                         val x = padH + idx * slotW + (slotW - barW) / 2f
-                        val active = ratio <= playbackFraction && (playbackFraction > 0f || isPlaying || isScrubbing)
+                        val active = ratio <= fraction && (fraction > 0f || isPlaying || isScrubbing)
                         drawRoundRect(
                             color = if (active) activeBarColor else inactiveBarColor,
                             topLeft = Offset(x, centerY - barH / 2f),
@@ -458,67 +611,59 @@ fun VoiceNoteBubble(
                         )
                     }
 
-                    // Active Scrubber Thumb Dot riding cleanly on the waveform
-                    val thumbX = (padH + trackW * playbackFraction).coerceIn(padH, size.width - padH)
+                    val thumbX = (padH + trackW * fraction).coerceIn(padH, size.width - padH)
                     drawCircle(
                         color = bubbleSurfaceColor,
                         radius = thumbRadius + 1.dp.toPx(),
                         center = Offset(thumbX, centerY)
                     )
                     drawCircle(
-                        color = thumbColor,
+                        color = playedTint,
                         radius = thumbRadius,
                         center = Offset(thumbX, centerY)
                     )
                 }
 
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .fillMaxWidth()
+                        .padding(start = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    val shownSec = if (isPlaying || isScrubbing || currentSec > 0) currentSec else totalDurationSec
+                    Text(
+                        text = "%d:%02d".format(shownSec / 60, shownSec % 60),
+                        fontSize = WuppTextSize.Caption,
+                        lineHeight = WuppTextSize.Caption,
+                        color = if (isScrubbing) colors.textPrimary else neutralTint,
+                        fontWeight = if (isScrubbing) FontWeight.SemiBold else FontWeight.Normal,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    MessageMetaCluster(
+                        timeText = formatMessageClock(
+                            msg.timestamp,
+                            includeSeconds = showSeconds,
+                            use24Hour = LocalWuppUse24Hour.current
+                        ),
+                        isEdited = msg.isEdited,
+                        isEphemeral = msg.isEphemeral,
+                        isDeleted = msg.isDeletedBySender,
+                        deletedAtMs = msg.deletedAt,
+                        isFromMe = msg.isFromMe,
+                        deliveryStatus = msg.deliveryStatus
+                    )
+                }
             }
 
-            if (showSpeedPill) {
-                Spacer(modifier = Modifier.width(6.dp))
-                speedSlot()
+            if (!msg.isFromMe) {
+                // Wider here: the mic badge sits on this side of the picture, next to the time.
+                Spacer(modifier = Modifier.width(14.dp))
+                avatarSlot()
             }
-        }
-
-        // Duration + delivery meta sit on their own row, lined up under the waveform so the
-        // play button and the waveform bar stay centered on the same line.
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 38.dp, top = 0.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            val shownSec = if (isPlaying || isScrubbing || currentSec > 0) currentSec else totalDurationSec
-            val durationText = "%d:%02d".format(shownSec / 60, shownSec % 60)
-            Text(
-                text = durationText,
-                fontSize = WuppTextSize.BodySmall,
-                color = if (isScrubbing) {
-                    colors.textPrimary
-                } else if (msg.isFromMe && colors.isDark) {
-                    Color.White.copy(alpha = 0.78f)
-                } else {
-                    colors.textSecondary
-                },
-                fontWeight = if (isScrubbing) FontWeight.SemiBold else FontWeight.Normal,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-            MessageMetaCluster(
-                timeText = formatMessageClock(
-                    msg.timestamp,
-                    includeSeconds = showSeconds,
-                    use24Hour = LocalWuppUse24Hour.current
-                ),
-                isEdited = msg.isEdited,
-                isEphemeral = msg.isEphemeral,
-                isDeleted = msg.isDeletedBySender,
-                deletedAtMs = msg.deletedAt,
-                isFromMe = msg.isFromMe,
-                deliveryStatus = msg.deliveryStatus
-            )
         }
 
         // Official-WhatsApp-style inline voice note transcript below the waveform row.

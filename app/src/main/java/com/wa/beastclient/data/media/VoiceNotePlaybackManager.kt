@@ -53,7 +53,9 @@ data class VoiceNotePlaybackState(
     val currentPositionMs: Long = 0L,
     val durationMs: Long = 0L,
     val speedIndex: Int = 0,
-    val isEarpieceActive: Boolean = false
+    val isEarpieceActive: Boolean = false,
+    /** Goes up on every jump in the note (a seek, a rewind, a restart), so the dot follows it at once. */
+    val seekSerial: Int = 0
 )
 
 /**
@@ -156,7 +158,8 @@ object VoiceNotePlaybackManager {
                     isEnded = true,
                     currentPositionMs = 0L,
                     durationMs = resolveDurationMs(player),
-                    isEarpieceActive = false
+                    isEarpieceActive = false,
+                    seekSerial = _state.value.seekSerial + 1
                 )
                 appContext?.let { cancelPlaybackNotification(it) }
             }
@@ -195,7 +198,10 @@ object VoiceNotePlaybackManager {
                     currentPositionMs = pos,
                     durationMs = dur
                 )
-                delay(40L)
+                // The dot reads the player on every frame by itself (see [livePositionMs]). This
+                // only moves the time text, so it wakes just after each whole second of the note
+                // instead of 25 times a second, which redrew every voice bubble on screen.
+                delay(nextTickDelayMs(pos, speedForIndex(_state.value.speedIndex)))
             }
         }
     }
@@ -203,6 +209,18 @@ object VoiceNotePlaybackManager {
     private fun stopTicker() {
         tickerJob?.cancel()
         tickerJob = null
+    }
+
+    /**
+     * Where [messageId] is right now, read straight from the player, for drawing its dot on every
+     * screen frame. Null when that note isn't the one playing. Main thread only, like every other
+     * call on the player.
+     */
+    fun livePositionMs(messageId: String): Long? {
+        if (_state.value.activeMessageId != messageId) return null
+        val player = exoPlayer ?: return null
+        if (!player.isPlaying) return null
+        return player.currentPosition.coerceAtLeast(0L)
     }
 
     /**
@@ -304,7 +322,8 @@ object VoiceNotePlaybackManager {
             isEnded = false,
             currentPositionMs = startPosMs,
             durationMs = hintMs,
-            speedIndex = speedIdx
+            speedIndex = speedIdx,
+            seekSerial = _state.value.seekSerial + 1
         )
         player.stop()
         player.setMediaItem(MediaItem.fromUri(Uri.fromFile(file)))
@@ -328,7 +347,8 @@ object VoiceNotePlaybackManager {
             _state.value = _state.value.copy(
                 currentPositionMs = targetMs,
                 durationMs = dur,
-                isEnded = false
+                isEnded = false,
+                seekSerial = _state.value.seekSerial + 1
             )
         }
     }
@@ -386,7 +406,10 @@ object VoiceNotePlaybackManager {
             stopTicker()
             stopProximityMonitoringAndRestoreAudio(ctx)
             exoPlayer?.stop()
-            _state.value = VoiceNotePlaybackState(speedIndex = _state.value.speedIndex)
+            _state.value = VoiceNotePlaybackState(
+                speedIndex = _state.value.speedIndex,
+                seekSerial = _state.value.seekSerial + 1
+            )
             cancelPlaybackNotification(ctx)
         }
     }
@@ -481,7 +504,12 @@ object VoiceNotePlaybackManager {
         }
         acquireProximityWakeLock(context)
         isEarpieceRouted = true
-        _state.value = _state.value.copy(isEarpieceActive = true)
+        _state.value = _state.value.copy(
+            isEarpieceActive = true,
+            currentPositionMs = runCatching { player.currentPosition.coerceAtLeast(0L) }
+                .getOrDefault(_state.value.currentPositionMs),
+            seekSerial = _state.value.seekSerial + 1
+        )
     }
 
     @Suppress("DEPRECATION")
@@ -668,6 +696,53 @@ object VoiceNotePlaybackManager {
         if (durationMs <= 0L) return 0f
         return (positionMs.coerceAtLeast(0L).toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
     }
+
+    /**
+     * How long the time-text ticker sleeps: until just after the next whole second of the note
+     * (so "0:07" turns into "0:08" on time at any speed), but never longer than 250 ms or shorter
+     * than 50 ms.
+     */
+    internal fun nextTickDelayMs(positionMs: Long, speed: Float): Long {
+        val untilNextSecondMs = 1_000L - (positionMs.coerceAtLeast(0L) % 1_000L)
+        val wallMs = (untilNextSecondMs / speed.coerceAtLeast(0.25f)).toLong() + TICK_LATE_MS
+        return wallMs.coerceIn(MIN_TICK_MS, MAX_TICK_MS)
+    }
+
+    /**
+     * Where to draw the dot on this frame. It moves on by the frame's own time (times the speed),
+     * so it glides at the screen's refresh rate instead of jumping when the player reports. Each
+     * frame it leans a little toward the player's real position to stay in step, never steps
+     * backwards for small wobbles, and jumps straight there after a stall or a seek.
+     *
+     * [previousMs] is what the last frame drew, or below 0 on the first frame.
+     */
+    internal fun nextDotPositionMs(
+        previousMs: Double,
+        frameDeltaMs: Double,
+        speed: Float,
+        playerMs: Long,
+        durationMs: Long
+    ): Double {
+        val maxMs = if (durationMs > 0L) durationMs.toDouble() else Double.MAX_VALUE
+        val real = playerMs.coerceAtLeast(0L).toDouble()
+        if (previousMs < 0.0) return real.coerceIn(0.0, maxMs)
+        val step = frameDeltaMs.coerceIn(0.0, MAX_FRAME_STEP_MS) * speed.coerceAtLeast(0.25f)
+        val predicted = previousMs + step
+        val error = real - predicted
+        if (kotlin.math.abs(error) > DOT_SNAP_MS) return real.coerceIn(0.0, maxMs)
+        val corrected = predicted + error * DOT_CATCH_UP
+        return corrected.coerceAtLeast(previousMs).coerceIn(0.0, maxMs)
+    }
+
+    private const val TICK_LATE_MS = 15L
+    private const val MIN_TICK_MS = 50L
+    private const val MAX_TICK_MS = 250L
+    /** A frame longer than this (the app was paused, a long jank) doesn't push the dot further. */
+    private const val MAX_FRAME_STEP_MS = 100.0
+    /** Further than this from the player, the dot jumps to it: a seek or a stall, not a wobble. */
+    private const val DOT_SNAP_MS = 250.0
+    /** Share of the gap to the player closed on each frame. */
+    private const val DOT_CATCH_UP = 0.12
 
     internal fun computeSeekPositionMs(fraction: Float, durationMs: Long): Long {
         if (durationMs <= 0L) return 0L

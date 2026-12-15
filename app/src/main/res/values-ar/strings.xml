@@ -960,6 +960,8 @@
     <string name="voice_note_bubble_pause_voice_message">إيقاف الرسالة الصوتية مؤقتًا</string>
     <string name="voice_note_bubble_downloading_voice_message">جارٍ تنزيل الرسالة الصوتية</string>
     <string name="voice_note_bubble_playback_speed_tap_to_change">سرعة التشغيل. انقر للتغيير.</string>
+    <string name="voice_note_bubble_played">تم التشغيل</string>
+    <string name="voice_note_bubble_not_played">لم يتم التشغيل بعد</string>
     <string name="forward_message_send">إرسال (%1$s)</string>
     <string name="forward_message_current_chat">الدردشة الحالية</string>
     <string name="chat_context_selection_menu_info">معلومات</string>

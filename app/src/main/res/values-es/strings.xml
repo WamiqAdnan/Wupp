@@ -978,6 +978,8 @@
     <string name="voice_note_bubble_pause_voice_message">Pausar mensaje de voz</string>
     <string name="voice_note_bubble_downloading_voice_message">Descargando mensaje de voz</string>
     <string name="voice_note_bubble_playback_speed_tap_to_change">Velocidad de reproducción. Toca para cambiarla.</string>
+    <string name="voice_note_bubble_played">Reproducido</string>
+    <string name="voice_note_bubble_not_played">Aún no reproducido</string>
     <string name="forward_message_send">Enviar (%1$s)</string>
     <string name="forward_message_current_chat">Chat actual</string>
     <string name="chat_context_selection_menu_info">Info</string>
