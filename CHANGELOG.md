@@ -10,6 +10,7 @@
 - Group members, admins, your profile, privacy settings and blocked contacts now open instantly from your phone instead of asking WhatsApp each time.
 - Photos, videos, GIFs and files now show in the chat with a clock the moment you send them, while they get ready in the background.
 - A big video sending in one chat no longer holds up your messages in other chats.
+- Photos and videos now start uploading as soon as you tap Send, and videos start getting ready while you look at the preview.
 
 ## [1.1.4-pre.4] - 2026-12-15
 

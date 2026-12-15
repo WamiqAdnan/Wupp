@@ -12,10 +12,12 @@ import com.wa.beastclient.domain.accounts.AccountManager
 import com.wa.beastclient.domain.stealth.StealthMatrixManager
 import com.wa.bridge.whatsbridge.Whatsbridge
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
@@ -27,6 +29,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.random.Random
 
 /** Delivery states of a message that hasn't reached WhatsApp yet. */
@@ -297,6 +300,71 @@ object MessageOutbox {
         { context, dao, messageId, send -> sendNow(context, dao, messageId, send) }
     @Volatile internal var connectedCheck: () -> Boolean = { canSendNowReal() }
     @Volatile internal var backlogGap: () -> Long = { backlogGapMs(Random.Default) }
+    @Volatile internal var preUploader: suspend (String, OutboxSend.Media) -> Boolean = { messageId, send ->
+        Whatsbridge.preUploadMedia(
+            messageId,
+            send.filePath,
+            send.mimeType,
+            send.caption,
+            send.wireMode,
+            send.isVoiceNote
+        )
+    }
+    @Volatile internal var preUploadDropper: (String) -> Unit = { Whatsbridge.dropPreUpload(it) }
+
+    /**
+     * Part A4.3: uploads started when a photo or video is queued, by message id. They run while
+     * the message waits for its turn in its chat, so its turn is only the final send.
+     *
+     * One runs at a time ([preUploadGate]) and takes one of the [MAX_IN_FLIGHT] slots, so the
+     * other slot stays free for final sends: in an album, photo 2 uploads while photo 1 is sent.
+     * A message whose turn comes before its early upload started just uploads in its own send,
+     * as before, so nothing waits behind an upload that hasn't begun.
+     */
+    private class PreUpload(val claimed: AtomicBoolean, val job: Deferred<Boolean>)
+    private val preUploads = ConcurrentHashMap<String, PreUpload>()
+    private val preUploadGate = Semaphore(1)
+
+    /** Starts uploading [send]'s file for [messageId], unless it can't or needn't be. */
+    private fun startPreUpload(messageId: String, send: OutboxSend) {
+        if (send !is OutboxSend.Media || !shouldPreUpload(send, canSendNow())) return
+        val claimed = AtomicBoolean(false)
+        val job = scope.async {
+            preUploadGate.withPermit {
+                inFlight.withPermit {
+                    // Its turn came first: the send uploads it instead.
+                    if (!claimed.compareAndSet(false, true)) return@async false
+                    runCatching { preUploader(messageId, send) }.getOrDefault(false)
+                }
+            }
+        }
+        preUploads[messageId] = PreUpload(claimed, job)
+    }
+
+    /** Forgets [messageId]'s early upload: its message went, or won't. */
+    private fun dropPreUpload(messageId: String) {
+        val pending = preUploads.remove(messageId) ?: return
+        pending.claimed.set(true)
+        pending.job.cancel()
+        // An upload already under way finishes first; forget it once it has.
+        pending.job.invokeOnCompletion { runCatching { preUploadDropper(messageId) } }
+    }
+
+    /** The user deleted [messageId] before it went out: forget its early upload, if any. */
+    fun forgetEarlyUpload(messageId: String) = dropPreUpload(messageId)
+
+    /**
+     * Before [messageId]'s send: waits for its early upload if that is under way, so the send can
+     * use it. One that hasn't started is called off, and the send uploads as usual.
+     */
+    private suspend fun awaitPreUpload(messageId: String) {
+        val pending = preUploads.remove(messageId) ?: return
+        if (pending.claimed.compareAndSet(false, true)) {
+            pending.job.cancel()
+            return
+        }
+        runCatching { pending.job.await() }
+    }
 
     /** A WhatsApp-format id made on the phone; works offline. */
     fun newMessageId(): String =
@@ -441,7 +509,12 @@ object MessageOutbox {
         send: OutboxSend,
         reserved: Boolean = false,
         /** [SystemClock.elapsedRealtime] when the send started, to check [BUBBLE_TARGET_MS]; 0 skips it. */
-        startedAtMs: Long = 0L
+        startedAtMs: Long = 0L,
+        /**
+         * Wait until the chat's lane has sent it (the default, which paces forwards), or only
+         * queue it, so the caller can prepare the next photo meanwhile (Part A4.3).
+         */
+        waitForTurn: Boolean = true
     ): MessageEntity {
         val dao = WaUiDatabase.getInstance(context).waDao()
         if (reserved) {
@@ -453,8 +526,15 @@ object MessageOutbox {
                 createdAt = System.currentTimeMillis()
             )
             val pending = message.copy(deliveryStatus = OutboxStatus.PENDING)
+            // Before the row exists, so its lane can't start a second upload of the same file.
+            startPreUpload(message.id, send)
             // If this throws, the bubble is still "preparing", so the sender's release() removes it.
-            val kept = dao.enqueueReservedOutgoingMessage(pending, row)
+            val kept = try {
+                dao.enqueueReservedOutgoingMessage(pending, row)
+            } catch (t: Throwable) {
+                dropPreUpload(message.id)
+                throw t
+            }
             preparing.remove(message.id)
             rememberPreparing(context, message.id, add = false)
             if (!kept) {
@@ -462,7 +542,7 @@ object MessageOutbox {
                 startLane(context.applicationContext, send.chatJid)
                 return pending
             }
-            sendChatNow(context, send.chatJid)
+            if (waitForTurn) sendChatNow(context, send.chatJid) else startLane(context.applicationContext, send.chatJid)
             return dao.getMessage(pending.id) ?: pending
         }
         // #674: our clock can run behind WhatsApp's. Keep a reply below the message it answers.
@@ -471,18 +551,24 @@ object MessageOutbox {
             deliveryStatus = OutboxStatus.PENDING,
             timestamp = orderedOutgoingTimestamp(message.timestamp, latestInChat)
         )
-        dao.enqueueOutgoingMessage(
-            message = pending,
-            row = OutboxEntity(
-                messageId = pending.id,
-                chatJid = send.chatJid,
-                kind = send.kind,
-                payloadJson = send.toJson(),
-                createdAt = System.currentTimeMillis()
+        startPreUpload(pending.id, send)
+        try {
+            dao.enqueueOutgoingMessage(
+                message = pending,
+                row = OutboxEntity(
+                    messageId = pending.id,
+                    chatJid = send.chatJid,
+                    kind = send.kind,
+                    payloadJson = send.toJson(),
+                    createdAt = System.currentTimeMillis()
+                )
             )
-        )
+        } catch (t: Throwable) {
+            dropPreUpload(pending.id)
+            throw t
+        }
         noteBubbleTime(pending.msgType, startedAtMs)
-        sendChatNow(context, send.chatJid)
+        if (waitForTurn) sendChatNow(context, send.chatJid) else startLane(context.applicationContext, send.chatJid)
         return dao.getMessage(pending.id) ?: pending
     }
 
@@ -575,7 +661,11 @@ object MessageOutbox {
             if (!canSendNow()) return
             val step = chatLock(chatJid).withLock {
                 // Read again under the lock: an edit or a delete may have changed it.
-                val current = dao.getOutboxRow(row.messageId) ?: return@withLock LaneStep.NEXT
+                val current = dao.getOutboxRow(row.messageId) ?: run {
+                    // Deleted before it went out.
+                    dropPreUpload(row.messageId)
+                    return@withLock LaneStep.NEXT
+                }
                 val msg = dao.getMessage(current.messageId)
                 when (resolveQueuedRowAction(msg?.deliveryStatus)) {
                     QueuedRowAction.DROP -> {
@@ -610,6 +700,8 @@ object MessageOutbox {
 
     /** One send, within the global limit and the backlog pacing. Says whether the lane goes on. */
     private suspend fun sendOne(context: Context, dao: WaDao, row: OutboxEntity, send: OutboxSend): LaneStep {
+        // Outside the slot: the upload itself holds one while it runs.
+        awaitPreUpload(row.messageId)
         val error = inFlight.withPermit {
             awaitPacing(row.createdAt)
             runCatching { sender(context, dao, row.messageId, send) }.exceptionOrNull()
@@ -665,6 +757,8 @@ object MessageOutbox {
             dirtyChats.clear()
         }
         preparing.clear()
+        preUploads.values.forEach { it.job.cancel() }
+        preUploads.clear()
     }
 
     private fun scheduleRetry(context: Context, delayMs: Long) {
@@ -770,6 +864,7 @@ object MessageOutbox {
 
     private fun cleanUp(row: OutboxEntity) {
         if (row.kind != OutboxSend.KIND_MEDIA) return
+        dropPreUpload(row.messageId)
         val thumb = (OutboxSend.fromJson(row.kind, row.payloadJson) as? OutboxSend.Media)?.thumbnailPath
         if (!thumb.isNullOrBlank()) runCatching { File(thumb).delete() }
     }
@@ -819,6 +914,13 @@ internal fun backlogWaitMs(rowCreatedAt: Long, lastSendStartedAt: Long, nowMs: L
  */
 internal fun isHeldBehind(preparing: Collection<Pair<String, Long>>, chatJid: String, timestamp: Long): Boolean =
     preparing.any { (chat, ts) -> chat == chatJid && ts < timestamp }
+
+/**
+ * Part A4.3: whether a queued photo or video uploads early. Not while offline (it uploads at its
+ * turn), and not a forward that points at the copy already on WhatsApp's servers.
+ */
+internal fun shouldPreUpload(send: OutboxSend.Media, connected: Boolean): Boolean =
+    connected && send.reuseMediaFromId.isBlank() && send.filePath.isNotBlank()
 
 /** Gap between messages when a backlog goes out, so it isn't one burst. */
 internal fun backlogGapMs(random: Random): Long = 400L + random.nextLong(500L)

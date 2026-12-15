@@ -7646,7 +7646,12 @@ class WaRealtimeService : Service() {
              * The bubble [reserveOutboundMedia] already showed for this send (Part A4.1). Without
              * one, the bubble is shown here, before the file is prepared.
              */
-            reservation: OutboundReservation? = null
+            reservation: OutboundReservation? = null,
+            /**
+             * False to only queue it and return, so the caller can prepare the next item while
+             * this one uploads (Part A4.3, albums). By default it waits for its turn to finish.
+             */
+            waitForTurn: Boolean = true
         ): Result<MessageEntity> = withContext(Dispatchers.IO) {
             val startedAtMs = SystemClock.elapsedRealtime()
             runCatching {
@@ -7781,6 +7786,7 @@ class WaRealtimeService : Service() {
                         context = context,
                         message = entity,
                         reserved = true,
+                        waitForTurn = waitForTurn,
                         send = OutboxSend.Media(
                             chatJid = effectiveChatJid,
                             filePath = prepared.file.absolutePath,
@@ -8045,6 +8051,7 @@ class WaRealtimeService : Service() {
             messageId: String
         ) {
             val orphanMediaPath = dao.deleteMessagePermanentlyFromDb(messageId)
+            MessageOutbox.forgetEarlyUpload(messageId)
             if (!orphanMediaPath.isNullOrBlank()) {
                 runCatching {
                     val file = File(orphanMediaPath)

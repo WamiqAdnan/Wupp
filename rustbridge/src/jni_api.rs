@@ -519,6 +519,54 @@ pub extern "system" fn Java_com_wa_bridge_whatsbridge_Whatsbridge_nativeSendMedi
     }
 }
 
+/// Part A4.3: uploads a file for its message before the message's turn. True when uploaded.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_wa_bridge_whatsbridge_Whatsbridge_nativePreUploadMedia<'a>(
+    mut env: JNIEnv<'a>,
+    _cls: JClass<'a>,
+    message_id: JString<'a>,
+    file_path: JString<'a>,
+    mime_type: JString<'a>,
+    caption: JString<'a>,
+    quality_mode: JString<'a>,
+    is_voice_note: jboolean,
+) -> jboolean {
+    let mid = jstr(&mut env, &message_id);
+    let fp = jstr(&mut env, &file_path);
+    let mime = jstr(&mut env, &mime_type);
+    let cap = jstr(&mut env, &caption);
+    let qmode = jstr(&mut env, &quality_mode);
+    let Some(rt) = get_rt(&mut env) else {
+        return JNI_FALSE;
+    };
+    match rt.rt.block_on(messaging::pre_upload_media(
+        &rt,
+        &mid,
+        &fp,
+        &mime,
+        &cap,
+        &qmode,
+        is_voice_note != JNI_FALSE,
+    )) {
+        Ok(()) => JNI_TRUE,
+        Err(e) => {
+            log::warn!("pre-upload for {mid} failed, its send will upload: {e}");
+            JNI_FALSE
+        }
+    }
+}
+
+/// Forgets a pre-upload whose message won't be sent.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_wa_bridge_whatsbridge_Whatsbridge_nativeDropPreUpload<'a>(
+    mut env: JNIEnv<'a>,
+    _cls: JClass<'a>,
+    message_id: JString<'a>,
+) {
+    let mid = jstr(&mut env, &message_id);
+    messaging::drop_pre_upload(&mid);
+}
+
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_com_wa_bridge_whatsbridge_Whatsbridge_nativeSendGifMessage<'a>(
     mut env: JNIEnv<'a>,

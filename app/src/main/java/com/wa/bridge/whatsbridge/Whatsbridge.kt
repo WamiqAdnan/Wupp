@@ -284,6 +284,28 @@ object Whatsbridge {
         reuseMediaFromId
     ).orEmpty()
 
+    /**
+     * Part A4.3: uploads [filePath] for message [messageId] before the message's turn, so its
+     * [sendMediaMessage] (same id, file and kind) only sends the message. True when uploaded;
+     * on false the send uploads as usual.
+     */
+    @JvmStatic
+    fun preUploadMedia(
+        messageId: String,
+        filePath: String,
+        mimeType: String,
+        caption: String,
+        qualityMode: String,
+        isVoiceNote: Boolean
+    ): Boolean = isNativeLoaded &&
+        nativePreUploadMedia(messageId, filePath, mimeType, caption, qualityMode, isVoiceNote)
+
+    /** Forgets the upload made for [messageId] (its send was dropped). */
+    @JvmStatic
+    fun dropPreUpload(messageId: String) {
+        if (isNativeLoaded) nativeDropPreUpload(messageId)
+    }
+
     @JvmStatic
     fun sendGifMessage(
         chatJid: String,
@@ -665,6 +687,15 @@ object Whatsbridge {
         forwardingScore: Int,
         reuseMediaFromId: String
     ): String?
+    private external fun nativePreUploadMedia(
+        messageId: String,
+        filePath: String,
+        mimeType: String,
+        caption: String,
+        qualityMode: String,
+        isVoiceNote: Boolean
+    ): Boolean
+    private external fun nativeDropPreUpload(messageId: String)
     private external fun nativeSendGifMessage(
         chatJid: String,
         filePath: String,
