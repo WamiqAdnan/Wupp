@@ -120,6 +120,9 @@ data class UnreadDividerState(
     val firstUnreadMessageId: String
 )
 
+/** A media bubble shown before its file was ready (Part A4.1). */
+data class OutboundReservation(val messageId: String, val chatJid: String)
+
 /**
  * Resolves the UI message type and bridge upload wire mode for outbound attachments.
  * Images and videos remain native IMAGE/VIDEO messages even when [OutboundQualityMode.ORIGINAL]
@@ -702,6 +705,8 @@ class WaRealtimeService : Service() {
     private fun launchStartupMaintenance() {
         serviceScope.launch {
             reloadGroupLocks(applicationContext)
+            // Part A4.1: bubbles a crash left while their file was being prepared.
+            runCatching { MessageOutbox.sweepAbandonedPlaceholders(applicationContext) }
             runCatching {
                 dao.clearAllChatPresence()
                 dao.clearFakeTranscripts()
@@ -6891,6 +6896,7 @@ class WaRealtimeService : Service() {
             /** Forward count, or [Whatsbridge.NOT_FORWARDED] for a new message. */
             forwardingScore: Int = Whatsbridge.NOT_FORWARDED
         ): Result<MessageEntity> = withContext(Dispatchers.IO) {
+            val startedAtMs = SystemClock.elapsedRealtime()
             runCatching {
                 val dao = WaUiDatabase.getInstance(context).waDao()
                 requireLinkedForOutbound(requireLinkedSession, R.string.wa_realtime_open_wupp_and_reconnect_before_replying)
@@ -6914,16 +6920,24 @@ class WaRealtimeService : Service() {
                     val cleanM = m.trim()
                     if (cleanM.isNotBlank()) mentionSet.add(cleanM)
                 }
-                if (ghostMentionEveryone && effectiveChatJid.endsWith("@g.us")) {
+                val mentionEveryone = ghostMentionEveryone && effectiveChatJid.endsWith("@g.us")
+                if (mentionEveryone) {
                     val ownUser = _bridgeStatus.value.ownJid.substringBefore("@").substringBefore(":")
+                    val ownLidUser = _bridgeStatus.value.ownLid.substringBefore("@").substringBefore(":")
                     runCatching {
-                        // Members from Room (Part A3.11); WhatsApp is asked only if that list
-                        // is missing, stale or old.
-                        GroupMemberSync.refreshIfNeeded(context, effectiveChatJid)
-                        for (row in dao.getGroupMembersOnce(effectiveChatJid)) {
-                            val participant = row.displayJid().trim()
+                        // Part A4.1: the bubble never waits on WhatsApp. Members come from Room
+                        // (Part A3.11), or from who has written here when none are saved yet; the
+                        // saved list is refreshed after the message is queued.
+                        val saved = dao.getGroupMembersOnce(effectiveChatJid).map { it.displayJid() }
+                        val members = saved.ifEmpty { dao.getDistinctSenders(effectiveChatJid) }
+                        for (member in members) {
+                            val participant = member.trim()
                             val participantUser = participant.substringBefore("@").substringBefore(":")
-                            if (participant.isNotBlank() && (ownUser.isBlank() || participantUser != ownUser)) {
+                            if (participant.isNotBlank() &&
+                                !participant.endsWith("@g.us", ignoreCase = true) &&
+                                (ownUser.isBlank() || participantUser != ownUser) &&
+                                (ownLidUser.isBlank() || participantUser != ownLidUser)
+                            ) {
                                 mentionSet.add(participant)
                             }
                         }
@@ -6950,10 +6964,11 @@ class WaRealtimeService : Service() {
                     forwardingScore = forwardingScore.coerceAtLeast(0)
                 ).withLinkPreview(context, linkPreview)
                 SoundPoolManager.playSend()
-                MessageOutbox.submit(
-                    context,
-                    entity,
-                    OutboxSend.Text(
+                val stored = MessageOutbox.submit(
+                    context = context,
+                    message = entity,
+                    startedAtMs = startedAtMs,
+                    send = OutboxSend.Text(
                         chatJid = effectiveChatJid,
                         text = text,
                         quotedId = quoted?.id.orEmpty(),
@@ -6965,6 +6980,11 @@ class WaRealtimeService : Service() {
                         forwardingScore = forwardingScore
                     )
                 )
+                if (mentionEveryone) {
+                    val appCtx = context.applicationContext
+                    companionScope.launch { GroupMemberSync.refreshIfNeeded(appCtx, effectiveChatJid) }
+                }
+                stored
             }
         }
 
@@ -7621,168 +7641,324 @@ class WaRealtimeService : Service() {
             /** Photos and videos sent together (#622): see [OutboxSend.Media.albumParentId]. */
             albumParentId: String = "",
             albumImageCount: Int = 0,
-            albumVideoCount: Int = 0
+            albumVideoCount: Int = 0,
+            /**
+             * The bubble [reserveOutboundMedia] already showed for this send (Part A4.1). Without
+             * one, the bubble is shown here, before the file is prepared.
+             */
+            reservation: OutboundReservation? = null
         ): Result<MessageEntity> = withContext(Dispatchers.IO) {
+            val startedAtMs = SystemClock.elapsedRealtime()
+            runCatching {
+                var reservedId: String? = reservation?.messageId
+                try {
+                    val dao = WaUiDatabase.getInstance(context).waDao()
+                    val effectiveChatJid = reservation?.chatJid
+                        ?: resolveCanonicalOutboundChatJid(context, dao, chatJid)
+                    requireOutboundMediaAllowed(context, dao, effectiveChatJid, allowUnsavedColdStart)
+
+                    val effectiveQuality = outboundMediaQuality(qualityMode, isViewOnce)
+                    // Part A4.1: the bubble shows with a clock now; copying, compressing and hashing
+                    // the file come after it.
+                    if (reservedId == null) {
+                        reservedId = reserveOutboundMediaBubble(
+                            context = context,
+                            chatJid = effectiveChatJid,
+                            sourceFile = sourceFile,
+                            mimeType = mimeType,
+                            caption = caption,
+                            qualityMode = qualityMode,
+                            isVoiceNote = isVoiceNote,
+                            durationSec = durationSec,
+                            isViewOnce = isViewOnce,
+                            forceDocument = forceDocument,
+                            quoted = quoted,
+                            forwardingScore = forwardingScore,
+                            albumParentId = albumParentId,
+                            startedAtMs = startedAtMs
+                        ).messageId
+                    }
+                    val prepared = EagerMediaVault.prepareOutboundMedia(context, sourceFile, mimeType, effectiveQuality)
+                    val (msgType, wireQualityMode) = if (forceDocument) {
+                        "DOCUMENT" to "forcedocument"
+                    } else {
+                        resolveOutboundMediaDispatch(
+                            mimeType = prepared.mimeType,
+                            qualityMode = effectiveQuality,
+                            isVoiceNote = isVoiceNote
+                        )
+                    }
+                    val srcSoundFile = soundPath.takeIf { it.isNotBlank() }?.let { File(it) }?.takeIf { it.exists() && it.length() > 0L }
+                    val (effectiveSoundPath, effectiveSoundMime, effectiveStickerSoundDuration) =
+                        if (msgType == "STICKER" && srcSoundFile != null) {
+                            val mediaDir = EagerMediaVault.mediaDir(context)
+                            val stagedSound = if (srcSoundFile.parentFile == mediaDir) {
+                                srcSoundFile
+                            } else {
+                                val ext = srcSoundFile.extension.ifBlank { "ogg" }
+                                val dest = File(mediaDir, "sticker_sound_${System.currentTimeMillis()}.$ext")
+                                runCatching { srcSoundFile.copyTo(dest, overwrite = true) }.getOrElse { srcSoundFile }
+                            }
+                            val dur = if (soundDurationSec > 0) {
+                                soundDurationSec
+                            } else {
+                                probeOutboundVideoDurationSec(stagedSound).coerceAtLeast(1)
+                            }
+                            Triple(
+                                stagedSound.absolutePath,
+                                soundMimeType.ifBlank { "audio/ogg; codecs=opus" },
+                                dur.coerceAtLeast(1)
+                            )
+                        } else {
+                            Triple("", "", 0)
+                        }
+                    val effectiveDurationSec = when {
+                        effectiveSoundPath.isNotBlank() -> effectiveStickerSoundDuration
+                        msgType == "VIDEO" && durationSec <= 0 -> probeOutboundVideoDurationSec(prepared.file)
+                        else -> durationSec
+                    }
+                    val waveformCsv = if (isVoiceNote) {
+                        waveformCsvOverride.trim().ifBlank {
+                            VoiceWaveform.fromFileCsv(prepared.file)
+                        }
+                    } else ""
+                    val voActive = isViewOnce && isViewOnceSupportedForMediaType(
+                        msgType = msgType,
+                        isGif = effectiveQuality == OutboundQualityMode.GIF
+                    )
+                    val wireModeWithVo = if (voActive) {
+                        "${wireQualityMode}:viewonce"
+                    } else {
+                        wireQualityMode
+                    }
+                    val resolvedOutMime = if (effectiveQuality == OutboundQualityMode.GIF && !prepared.mimeType.startsWith("video/", ignoreCase = true)) {
+                        "video/mp4"
+                    } else {
+                        prepared.mimeType
+                    }
+
+                    // Photos and videos carry their size and a tiny preview, like WhatsApp's own (#285).
+                    // The preview file stays until the message has gone out.
+                    val outMeta = if (!isVoiceNote && (msgType == "IMAGE" || msgType == "VIDEO")) {
+                        com.wa.beastclient.data.media.OutboundMediaMeta.build(prepared.file, isVideo = msgType == "VIDEO", cacheDir = context.applicationContext.cacheDir)
+                    } else {
+                        null
+                    }
+
+                    // Only a plain photo or video joins an album; anything that went out another way
+                    // (a document, view once) stays on its own.
+                    val albumLink = if (!voActive && (msgType == "IMAGE" || msgType == "VIDEO")) albumParentId else ""
+                    val entity = MessageEntity(
+                        id = checkNotNull(reservedId),
+                        chatJid = effectiveChatJid,
+                        senderJid = _bridgeStatus.value.ownJid.ifBlank { "me@s.whatsapp.net" },
+                        senderName = "You",
+                        isFromMe = true,
+                        timestamp = System.currentTimeMillis(),
+                        body = formatOutboundMediaBody(msgType, caption, prepared.file.name),
+                        msgType = msgType,
+                        mimeType = resolvedOutMime,
+                        localMediaPath = prepared.file.absolutePath,
+                        mediaSha256 = prepared.sha256,
+                        fileSize = prepared.fileSize,
+                        durationSec = effectiveDurationSec,
+                        waveformCsv = waveformCsv,
+                        isViewOnce = voActive,
+                        viewOnceState = if (voActive) "AVAILABLE" else "NONE",
+                        quotedId = quoted?.id,
+                        quotedSender = quoted?.senderName ?: quoted?.senderJid,
+                        quotedBody = quoted?.body?.ifBlank { WaDao.previewTextFor(quoted) },
+                        quotedType = quoted?.msgType.orEmpty(),
+                        isForwarded = forwardingScore >= 0,
+                        forwardingScore = forwardingScore.coerceAtLeast(0),
+                        albumParentId = albumLink
+                    )
+                    if (effectiveSoundPath.isNotBlank()) {
+                        rememberStickerSoundPath(entity.id, effectiveSoundPath)
+                    }
+                    if (isVoiceNote) SoundPoolManager.playPttSent() else SoundPoolManager.playSend()
+                    val stored = MessageOutbox.submit(
+                        context = context,
+                        message = entity,
+                        reserved = true,
+                        send = OutboxSend.Media(
+                            chatJid = effectiveChatJid,
+                            filePath = prepared.file.absolutePath,
+                            mimeType = resolvedOutMime,
+                            caption = caption,
+                            wireMode = wireModeWithVo,
+                            isVoiceNote = isVoiceNote,
+                            durationSec = effectiveDurationSec.toLong(),
+                            waveformCsv = waveformCsv,
+                            quotedId = quoted?.id.orEmpty(),
+                            quotedSender = quoted?.senderJid.orEmpty(),
+                            quotedBody = quoted?.body.orEmpty(),
+                            width = outMeta?.width ?: 0,
+                            height = outMeta?.height ?: 0,
+                            thumbnailPath = outMeta?.thumbnail?.absolutePath.orEmpty(),
+                            forwardingScore = forwardingScore,
+                            reuseMediaFromId = if (voActive || effectiveSoundPath.isNotBlank()) "" else reuseMediaFromId,
+                            soundPath = effectiveSoundPath,
+                            soundMimeType = effectiveSoundMime,
+                            soundDurationSec = effectiveStickerSoundDuration,
+                            albumParentId = albumLink,
+                            albumImageCount = if (albumLink.isNotBlank()) albumImageCount else 0,
+                            albumVideoCount = if (albumLink.isNotBlank()) albumVideoCount else 0
+                        )
+                    )
+                    if (isVoiceNote) {
+                        EagerMediaVault.transcribeAndExtractWaveformAsync(
+                            context = context,
+                            dao = dao,
+                            messageId = entity.id,
+                            localPath = prepared.file.absolutePath,
+                            durationSec = durationSec,
+                            existingWaveformCsv = waveformCsv
+                        )
+                    }
+                    stored
+                } catch (t: Throwable) {
+                    // The file never got ready: take the bubble away again. No-op once queued.
+                    reservedId?.let { MessageOutbox.release(context, it) }
+                    throw t
+                }
+            }
+        }
+
+        /** Photos and videos sent as view once go in HD, never as the untouched original. */
+        private fun outboundMediaQuality(qualityMode: OutboundQualityMode, isViewOnce: Boolean): OutboundQualityMode =
+            if (isViewOnce && qualityMode == OutboundQualityMode.ORIGINAL) OutboundQualityMode.HD else qualityMode
+
+        /** The checks every media send makes first. Local only. */
+        private suspend fun requireOutboundMediaAllowed(
+            context: Context,
+            dao: WaDao,
+            effectiveChatJid: String,
+            allowUnsavedColdStart: Boolean
+        ) {
+            if (allowUnsavedColdStart) return
+            val aliases = findKnownAliasesFor(context, effectiveChatJid)
+            if (!StealthMatrixManager.canInitiateOutboundMessage(
+                    dao = dao,
+                    chatJid = effectiveChatJid,
+                    ownJid = _bridgeStatus.value.ownJid,
+                    context = context,
+                    aliasJids = aliases
+                )
+            ) {
+                error("ERROR_463_GUARD: First message to unsaved contact blocked to protect account reputation.")
+            }
+        }
+
+        /**
+         * Part A4.1, bubble first: makes the same checks as [sendMediaMessage], then shows the
+         * bubble with a clock at once, before a photo is compressed or a video converted. Hand the
+         * result to [sendMediaMessage]; if the send is dropped before that, call
+         * [releaseOutboundReservation]. Local only: nothing goes to WhatsApp here.
+         */
+        suspend fun reserveOutboundMedia(
+            context: Context,
+            chatJid: String,
+            sourceFile: File,
+            mimeType: String,
+            caption: String,
+            qualityMode: OutboundQualityMode,
+            isViewOnce: Boolean = false,
+            durationSec: Int = 0,
+            allowUnsavedColdStart: Boolean = false,
+            quoted: MessageEntity? = null,
+            albumParentId: String = ""
+        ): Result<OutboundReservation> = withContext(Dispatchers.IO) {
+            val startedAtMs = SystemClock.elapsedRealtime()
             runCatching {
                 val dao = WaUiDatabase.getInstance(context).waDao()
                 val effectiveChatJid = resolveCanonicalOutboundChatJid(context, dao, chatJid)
-                val aliases = findKnownAliasesFor(context, effectiveChatJid)
-                if (!allowUnsavedColdStart &&
-                    !StealthMatrixManager.canInitiateOutboundMessage(
-                        dao = dao,
-                        chatJid = effectiveChatJid,
-                        ownJid = _bridgeStatus.value.ownJid,
-                        context = context,
-                        aliasJids = aliases
-                    )
-                ) {
-                    error("ERROR_463_GUARD: First message to unsaved contact blocked to protect account reputation.")
-                }
-
-                val effectiveQuality = if (isViewOnce && qualityMode == OutboundQualityMode.ORIGINAL) {
-                    OutboundQualityMode.HD
-                } else {
-                    qualityMode
-                }
-                val prepared = EagerMediaVault.prepareOutboundMedia(context, sourceFile, mimeType, effectiveQuality)
-                val (msgType, wireQualityMode) = if (forceDocument) {
-                    "DOCUMENT" to "forcedocument"
-                } else {
-                    resolveOutboundMediaDispatch(
-                        mimeType = prepared.mimeType,
-                        qualityMode = effectiveQuality,
-                        isVoiceNote = isVoiceNote
-                    )
-                }
-                val srcSoundFile = soundPath.takeIf { it.isNotBlank() }?.let { File(it) }?.takeIf { it.exists() && it.length() > 0L }
-                val (effectiveSoundPath, effectiveSoundMime, effectiveStickerSoundDuration) =
-                    if (msgType == "STICKER" && srcSoundFile != null) {
-                        val mediaDir = EagerMediaVault.mediaDir(context)
-                        val stagedSound = if (srcSoundFile.parentFile == mediaDir) {
-                            srcSoundFile
-                        } else {
-                            val ext = srcSoundFile.extension.ifBlank { "ogg" }
-                            val dest = File(mediaDir, "sticker_sound_${System.currentTimeMillis()}.$ext")
-                            runCatching { srcSoundFile.copyTo(dest, overwrite = true) }.getOrElse { srcSoundFile }
-                        }
-                        val dur = if (soundDurationSec > 0) {
-                            soundDurationSec
-                        } else {
-                            probeOutboundVideoDurationSec(stagedSound).coerceAtLeast(1)
-                        }
-                        Triple(
-                            stagedSound.absolutePath,
-                            soundMimeType.ifBlank { "audio/ogg; codecs=opus" },
-                            dur.coerceAtLeast(1)
-                        )
-                    } else {
-                        Triple("", "", 0)
-                    }
-                val effectiveDurationSec = when {
-                    effectiveSoundPath.isNotBlank() -> effectiveStickerSoundDuration
-                    msgType == "VIDEO" && durationSec <= 0 -> probeOutboundVideoDurationSec(prepared.file)
-                    else -> durationSec
-                }
-                val waveformCsv = if (isVoiceNote) {
-                    waveformCsvOverride.trim().ifBlank {
-                        VoiceWaveform.fromFileCsv(prepared.file)
-                    }
-                } else ""
-                val voActive = isViewOnce && isViewOnceSupportedForMediaType(
-                    msgType = msgType,
-                    isGif = effectiveQuality == OutboundQualityMode.GIF
+                requireOutboundMediaAllowed(context, dao, effectiveChatJid, allowUnsavedColdStart)
+                reserveOutboundMediaBubble(
+                    context = context,
+                    chatJid = effectiveChatJid,
+                    sourceFile = sourceFile,
+                    mimeType = mimeType,
+                    caption = caption,
+                    qualityMode = qualityMode,
+                    isVoiceNote = false,
+                    durationSec = durationSec,
+                    isViewOnce = isViewOnce,
+                    forceDocument = false,
+                    quoted = quoted,
+                    forwardingScore = Whatsbridge.NOT_FORWARDED,
+                    albumParentId = albumParentId,
+                    startedAtMs = startedAtMs
                 )
-                val wireModeWithVo = if (voActive) {
-                    "${wireQualityMode}:viewonce"
-                } else {
-                    wireQualityMode
-                }
-                val resolvedOutMime = if (effectiveQuality == OutboundQualityMode.GIF && !prepared.mimeType.startsWith("video/", ignoreCase = true)) {
+            }
+        }
+
+        /** Takes away a bubble from [reserveOutboundMedia] whose send was dropped. */
+        suspend fun releaseOutboundReservation(context: Context, reservation: OutboundReservation) {
+            MessageOutbox.release(context.applicationContext, reservation.messageId)
+        }
+
+        /**
+         * The bubble shown while the file is prepared: its type, caption, reply and album as far
+         * as they are known now, showing the file as picked. [sendMediaMessage] replaces it with
+         * the finished message under the same id and at the same place in the chat.
+         */
+        private suspend fun reserveOutboundMediaBubble(
+            context: Context,
+            chatJid: String,
+            sourceFile: File,
+            mimeType: String,
+            caption: String,
+            qualityMode: OutboundQualityMode,
+            isVoiceNote: Boolean,
+            durationSec: Int,
+            isViewOnce: Boolean,
+            forceDocument: Boolean,
+            quoted: MessageEntity?,
+            forwardingScore: Int,
+            albumParentId: String,
+            startedAtMs: Long
+        ): OutboundReservation {
+            val effectiveQuality = outboundMediaQuality(qualityMode, isViewOnce)
+            val msgType = if (forceDocument) {
+                "DOCUMENT"
+            } else {
+                resolveOutboundMediaDispatch(mimeType = mimeType, qualityMode = effectiveQuality, isVoiceNote = isVoiceNote).first
+            }
+            val voActive = isViewOnce && isViewOnceSupportedForMediaType(
+                msgType = msgType,
+                isGif = effectiveQuality == OutboundQualityMode.GIF
+            )
+            val albumLink = if (!voActive && (msgType == "IMAGE" || msgType == "VIDEO")) albumParentId else ""
+            val placeholder = MessageEntity(
+                id = MessageOutbox.newMessageId(),
+                chatJid = chatJid,
+                senderJid = _bridgeStatus.value.ownJid.ifBlank { "me@s.whatsapp.net" },
+                senderName = "You",
+                isFromMe = true,
+                timestamp = System.currentTimeMillis(),
+                body = formatOutboundMediaBody(msgType, caption, sourceFile.name),
+                msgType = msgType,
+                mimeType = if (effectiveQuality == OutboundQualityMode.GIF && !mimeType.startsWith("video/", ignoreCase = true)) {
                     "video/mp4"
                 } else {
-                    prepared.mimeType
-                }
-
-                // Photos and videos carry their size and a tiny preview, like WhatsApp's own (#285).
-                // The preview file stays until the message has gone out.
-                val outMeta = if (!isVoiceNote && (msgType == "IMAGE" || msgType == "VIDEO")) {
-                    com.wa.beastclient.data.media.OutboundMediaMeta.build(prepared.file, isVideo = msgType == "VIDEO", cacheDir = context.applicationContext.cacheDir)
-                } else {
-                    null
-                }
-
-                // Only a plain photo or video joins an album; anything that went out another way
-                // (a document, view once) stays on its own.
-                val albumLink = if (!voActive && (msgType == "IMAGE" || msgType == "VIDEO")) albumParentId else ""
-                val entity = MessageEntity(
-                    id = MessageOutbox.newMessageId(),
-                    chatJid = effectiveChatJid,
-                    senderJid = _bridgeStatus.value.ownJid.ifBlank { "me@s.whatsapp.net" },
-                    senderName = "You",
-                    isFromMe = true,
-                    timestamp = System.currentTimeMillis(),
-                    body = formatOutboundMediaBody(msgType, caption, prepared.file.name),
-                    msgType = msgType,
-                    mimeType = resolvedOutMime,
-                    localMediaPath = prepared.file.absolutePath,
-                    mediaSha256 = prepared.sha256,
-                    fileSize = prepared.fileSize,
-                    durationSec = effectiveDurationSec,
-                    waveformCsv = waveformCsv,
-                    isViewOnce = voActive,
-                    viewOnceState = if (voActive) "AVAILABLE" else "NONE",
-                    quotedId = quoted?.id,
-                    quotedSender = quoted?.senderName ?: quoted?.senderJid,
-                    quotedBody = quoted?.body?.ifBlank { WaDao.previewTextFor(quoted) },
-                    quotedType = quoted?.msgType.orEmpty(),
-                    isForwarded = forwardingScore >= 0,
-                    forwardingScore = forwardingScore.coerceAtLeast(0),
-                    albumParentId = albumLink
-                )
-                if (effectiveSoundPath.isNotBlank()) {
-                    rememberStickerSoundPath(entity.id, effectiveSoundPath)
-                }
-                if (isVoiceNote) SoundPoolManager.playPttSent() else SoundPoolManager.playSend()
-                val stored = MessageOutbox.submit(
-                    context,
-                    entity,
-                    OutboxSend.Media(
-                        chatJid = effectiveChatJid,
-                        filePath = prepared.file.absolutePath,
-                        mimeType = resolvedOutMime,
-                        caption = caption,
-                        wireMode = wireModeWithVo,
-                        isVoiceNote = isVoiceNote,
-                        durationSec = effectiveDurationSec.toLong(),
-                        waveformCsv = waveformCsv,
-                        quotedId = quoted?.id.orEmpty(),
-                        quotedSender = quoted?.senderJid.orEmpty(),
-                        quotedBody = quoted?.body.orEmpty(),
-                        width = outMeta?.width ?: 0,
-                        height = outMeta?.height ?: 0,
-                        thumbnailPath = outMeta?.thumbnail?.absolutePath.orEmpty(),
-                        forwardingScore = forwardingScore,
-                        reuseMediaFromId = if (voActive || effectiveSoundPath.isNotBlank()) "" else reuseMediaFromId,
-                        soundPath = effectiveSoundPath,
-                        soundMimeType = effectiveSoundMime,
-                        soundDurationSec = effectiveStickerSoundDuration,
-                        albumParentId = albumLink,
-                        albumImageCount = if (albumLink.isNotBlank()) albumImageCount else 0,
-                        albumVideoCount = if (albumLink.isNotBlank()) albumVideoCount else 0
-                    )
-                )
-                if (isVoiceNote) {
-                    EagerMediaVault.transcribeAndExtractWaveformAsync(
-                        context = context,
-                        dao = dao,
-                        messageId = entity.id,
-                        localPath = prepared.file.absolutePath,
-                        durationSec = durationSec,
-                        existingWaveformCsv = waveformCsv
-                    )
-                }
-                stored
-            }
+                    mimeType
+                },
+                localMediaPath = sourceFile.absolutePath,
+                fileSize = sourceFile.length(),
+                durationSec = durationSec,
+                isViewOnce = voActive,
+                viewOnceState = if (voActive) "AVAILABLE" else "NONE",
+                quotedId = quoted?.id,
+                quotedSender = quoted?.senderName ?: quoted?.senderJid,
+                quotedBody = quoted?.body?.ifBlank { WaDao.previewTextFor(quoted) },
+                quotedType = quoted?.msgType.orEmpty(),
+                isForwarded = forwardingScore >= 0,
+                forwardingScore = forwardingScore.coerceAtLeast(0),
+                albumParentId = albumLink
+            )
+            val shown = MessageOutbox.reserve(context.applicationContext, placeholder, startedAtMs)
+            return OutboundReservation(messageId = shown.id, chatJid = chatJid)
         }
 
         private fun probeOutboundVideoDurationSec(file: File): Int {
