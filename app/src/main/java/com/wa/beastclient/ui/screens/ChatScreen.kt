@@ -8245,8 +8245,16 @@ internal fun MessageBubbleRow(
                         }
                         val origW = previewMeta?.origWidth?.takeIf { it > 0 } ?: (loadedBmp?.width ?: 0)
                         val origH = previewMeta?.origHeight?.takeIf { it > 0 } ?: (loadedBmp?.height ?: 0)
-                        val mediaRatio = if (origW > 0 && origH > 0) {
-                            (origW.toFloat() / origH.toFloat()).coerceIn(0.45f, 2.2f)
+                        // Shape for the box, best first: the decoded file, the size the sender
+                        // reported, then the embedded preview (same shape, just tiny). The last one
+                        // covers messages that came without a size, so their box doesn't jump (A6.1).
+                        val (shapeW, shapeH) = inlineMediaShape(
+                            decodedW = origW, decodedH = origH,
+                            reportedW = msg.mediaWidth, reportedH = msg.mediaHeight,
+                            thumbW = previewThumb?.width ?: 0, thumbH = previewThumb?.height ?: 0
+                        )
+                        val mediaRatio = if (shapeW > 0 && shapeH > 0) {
+                            (shapeW.toFloat() / shapeH.toFloat()).coerceIn(0.45f, 2.2f)
                         } else {
                             null
                         }
@@ -8270,11 +8278,9 @@ internal fun MessageBubbleRow(
                         val (mediaWidthDp, mediaHeightDp) = if (isChannel) {
                             null to (mediaRatio?.let { (340f / it).coerceIn(170f, 340f).dp } ?: 220.dp)
                         } else {
-                            val knownW = if (origW > 0 && origH > 0) origW else msg.mediaWidth
-                            val knownH = if (origW > 0 && origH > 0) origH else msg.mediaHeight
                             val fitted = MediaBubbleSizing.fit(
-                                mediaWidth = knownW,
-                                mediaHeight = knownH,
+                                mediaWidth = shapeW,
+                                mediaHeight = shapeH,
                                 maxWidthDp = MediaBubbleSizing.maxWidthFor(mediaScreenWidthDp)
                             )
                             fitted.widthDp.dp to fitted.heightDp.dp
@@ -8319,11 +8325,32 @@ internal fun MessageBubbleRow(
                                         modifier = Modifier.fillMaxSize()
                                     )
                                 } else if (loadedBmp != null) {
+                                    // The real picture fades in over the blurred preview, like
+                                    // WhatsApp. One already in memory (scrolling back) shows at once.
+                                    val sharpAlpha = remember(msg.id) {
+                                        androidx.compose.animation.core.Animatable(if (previewThumb == null) 1f else 0f)
+                                    }
+                                    LaunchedEffect(msg.id) {
+                                        sharpAlpha.animateTo(
+                                            1f,
+                                            tween(durationMillis = WuppMotion.MEDIUM_MS, easing = WuppMotion.StandardEasing)
+                                        )
+                                    }
+                                    if (sharpAlpha.value < 1f) {
+                                        previewThumb?.let { thumb ->
+                                            Image(
+                                                bitmap = thumb,
+                                                contentDescription = null,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.fillMaxSize()
+                                            )
+                                        }
+                                    }
                                     Image(
                                         bitmap = loadedBmp,
                                         contentDescription = msg.body,
                                         contentScale = ContentScale.Crop,
-                                        modifier = Modifier.fillMaxSize()
+                                        modifier = Modifier.fillMaxSize().graphicsLayer { alpha = sharpAlpha.value }
                                     )
                                 } else if (previewThumb != null) {
                                     Image(
@@ -11097,3 +11124,22 @@ internal fun editTextDirection(mode: com.wa.beastclient.domain.stealth.ChatTextD
         com.wa.beastclient.domain.stealth.ChatTextDirection.LTR -> TextDirection.Ltr
         else -> TextDirection.Content
     }
+
+/**
+ * Width and height to shape a photo or video bubble by (A6.1): the decoded file when there is
+ * one, else the size the sender reported, else the small preview that came inside the message.
+ * (0, 0) when none is known.
+ */
+internal fun inlineMediaShape(
+    decodedW: Int,
+    decodedH: Int,
+    reportedW: Int,
+    reportedH: Int,
+    thumbW: Int,
+    thumbH: Int
+): Pair<Int, Int> = when {
+    decodedW > 0 && decodedH > 0 -> decodedW to decodedH
+    reportedW > 0 && reportedH > 0 -> reportedW to reportedH
+    thumbW > 0 && thumbH > 0 -> thumbW to thumbH
+    else -> 0 to 0
+}
