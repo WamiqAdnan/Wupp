@@ -437,7 +437,14 @@ data class OutboxEntity(
     @ColumnInfo(name = "attempts", defaultValue = "0")
     val attempts: Int = 0,
     @ColumnInfo(name = "last_error", defaultValue = "")
-    val lastError: String = ""
+    val lastError: String = "",
+    /**
+     * When the message first went out to WhatsApp (0 = never). The row stays until WhatsApp
+     * confirms it has the message, so a message that went out is never treated as unsent: it can
+     * only be deleted for everyone, and edits go out as edits.
+     */
+    @ColumnInfo(name = "sent_at", defaultValue = "0")
+    val sentAt: Long = 0L
 )
 
 /** A contact's WhatsApp @username (#98), learned from the normal contact sync. */

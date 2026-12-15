@@ -1631,6 +1631,8 @@ class WaRealtimeService : Service() {
                     noteSelfIdentityAndDropMixedAliases(applicationContext, ownPn = own, ownLid = ownLid)
                     rememberAndPersistAlias(applicationContext, lidJid = ownLid, pnJid = own)
                 }
+                // Gone: no ack comes for what went out on it; those messages go out again later.
+                if (st != "CONNECTED") MessageOutbox.onConnectionLost()
                 when (st) {
                     "CONNECTED" -> {
                         terminalSyncHalted = false
@@ -1834,6 +1836,8 @@ class WaRealtimeService : Service() {
             "MEDIA_DOWNLOADED" -> handleMediaDownloaded(json)
             "MEDIA_DOWNLOAD_STATUS" -> handleMediaDownloadStatus(json)
             "RECEIPT" -> handleReceipt(json)
+            // WhatsApp has (or turned down) a message this phone sent: the clock becomes a tick.
+            "SERVER_ACK" -> MessageOutbox.onServerAck(applicationContext, json.optString("id"), json.optString("error"))
             "PRESENCE" -> handlePresence(json)
             "CHAT_PRESENCE" -> handleChatPresence(json)
             "CHAT_META_UPDATE" -> handleChatMetaUpdate(json)

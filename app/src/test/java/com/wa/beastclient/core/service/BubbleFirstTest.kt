@@ -34,6 +34,8 @@ class BubbleFirstTest {
 
     @Before
     fun setUp() {
+        // These tests are about other parts of sending; ServerAckTickTest covers the ack.
+        MessageOutbox.waitForServerAck = false
         app = RuntimeEnvironment.getApplication()
         WaUiDatabase.closeAndResetInstance()
         AccountManager.init(app)

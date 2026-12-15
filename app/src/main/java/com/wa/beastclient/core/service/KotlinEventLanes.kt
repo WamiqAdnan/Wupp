@@ -38,6 +38,7 @@ internal fun resolveEventChannelRoute(eventType: String): RealtimeEventRoute = w
     "MESSAGE_UPSERT",
     "STATUS_UPSERT",
     "RECEIPT",
+    "SERVER_ACK",
     "MESSAGE_EDIT",
     "MESSAGE_REVOKE",
     "MESSAGE_REACTION",
