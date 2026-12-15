@@ -236,6 +236,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.onVisibilityChanged
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalConfiguration
@@ -284,7 +285,11 @@ import com.wa.beastclient.core.calling.isColdCallBlocked
 import com.wa.beastclient.core.linkpreview.LinkPreviewData
 import com.wa.beastclient.core.linkpreview.LinkPreviewFetcher
 import com.wa.beastclient.core.service.OutboxStatus
+import com.wa.beastclient.core.service.READ_RECEIPT_MIN_VISIBLE_FRACTION
+import com.wa.beastclient.core.service.READ_RECEIPT_MIN_VISIBLE_MS
+import com.wa.beastclient.core.service.ReadReceiptBatcher
 import com.wa.beastclient.core.service.WaRealtimeService
+import com.wa.beastclient.core.service.needsReadReceipt
 import com.wa.beastclient.ui.components.NotSentRed
 import com.wa.beastclient.data.db.ChatEntity
 import com.wa.beastclient.data.db.ContactEntity
@@ -2800,10 +2805,28 @@ fun ChatScreen(
                             animationSpec = WuppMotion.fade(WuppMotion.LONG_MS),
                             label = "msg_row_highlight_bg"
                         )
+                        // Someone else's message not read yet owes a read receipt. It goes out once
+                        // the row has been on screen a moment with the app in front (Part A5).
+                        val owedReadReceipts = albumItems.ifEmpty { listOf(msg) }.filter {
+                            needsReadReceipt(it.isFromMe, it.id, it.deliveryStatus, it.msgType)
+                        }
 
                         Column(
                             modifier = Modifier
                                 .reportRowHeight(readingKeeper, msg.id, index)
+                                .then(
+                                    if (owedReadReceipts.isEmpty()) Modifier
+                                    else Modifier.onVisibilityChanged(
+                                        minDurationMs = READ_RECEIPT_MIN_VISIBLE_MS,
+                                        minFractionVisible = READ_RECEIPT_MIN_VISIBLE_FRACTION
+                                    ) { visible ->
+                                        if (visible) {
+                                            owedReadReceipts.forEach {
+                                                ReadReceiptBatcher.onMessageSeen(context, chatJid, it.id, it.senderJid)
+                                            }
+                                        }
+                                    }
+                                )
                                 // Lists animate placement only: no per-item fade-ins while scrolling (Part C2.7).
                                 .then(
                                     if (chatReducedMotion) Modifier

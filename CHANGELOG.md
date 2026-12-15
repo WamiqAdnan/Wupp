@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### ⚡ Improvements
+- Blue ticks now go out only for messages you actually saw on screen, a few at a time, instead of for the whole chat the moment you open it.
+
 ## [1.1.4-pre.5] - 2026-12-15
 
 ### ⚡ Improvements

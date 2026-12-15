@@ -1401,6 +1401,29 @@ interface WaDao {
     )
     suspend fun markIncomingLocallyRead(chatJid: String): Int
 
+    /** Of [ids], the messages from others not read yet (Part A5 read receipts). */
+    @Query(
+        """
+        SELECT id FROM messages
+        WHERE id IN (:ids) AND is_from_me = 0
+          AND delivery_status != 'READ' AND delivery_status != 'PLAYED'
+        LIMIT 1000
+        """
+    )
+    suspend fun filterUnreadIncomingIds(ids: List<String>): List<String>
+
+    /** Marks these messages from others read once their read receipt went out (Part A5). */
+    @Query(
+        """
+        UPDATE messages
+        SET delivery_status = 'READ',
+            read_at = CASE WHEN read_at = 0 THEN :readTs ELSE read_at END
+        WHERE id IN (:ids) AND is_from_me = 0
+          AND delivery_status != 'READ' AND delivery_status != 'PLAYED'
+        """
+    )
+    suspend fun markIncomingReadByIds(ids: List<String>, readTs: Long): Int
+
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertMessagesIgnore(messages: List<MessageEntity>)
 

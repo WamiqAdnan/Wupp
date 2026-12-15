@@ -2655,11 +2655,8 @@ class WaRealtimeService : Service() {
             if (altSender.isNotBlank()) rememberPushname(altSender, trimmedSenderName)
         }
         val isActiveChat = isChatActivelyVisible(msg.chatJid)
-        val shouldAutoRead = !isSync && isActiveChat && !msg.isFromMe &&
-            StealthMatrixManager.getEffectivePrivacy(dao, msg.chatJid).sendReadReceipts
-        if (shouldAutoRead) {
-            msg = msg.copy(deliveryStatus = "READ")
-        }
+        // A message landing in the open chat isn't read yet: the chat screen sends its read
+        // receipt once it has actually been on screen (ReadReceiptBatcher, Part A5).
         val usableSender = msg.senderName.takeIf {
             !DeviceContactFallbackResolver.isGroupJidLikeIdentifier(it, msg.chatJid) &&
                 DeviceContactFallbackResolver.isUsableDisplayName(
@@ -2764,11 +2761,6 @@ class WaRealtimeService : Service() {
                 UnreadMentionManager.markMentionsSeenUpTo(msg.chatJid, msg.timestamp)
                 val mgr = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
                 runCatching { mgr?.cancel(notificationIdForChat(msg.chatJid)) }; refreshMessageGroupSummary(mgr)
-            }
-            if (isActiveChat && shouldAutoRead && runCatching { Whatsbridge.isLoggedIn() }.getOrDefault(false)) {
-                val senderParam = if (isGrp) msg.senderJid else ""
-                runCatching { Whatsbridge.markReadManual(msg.chatJid, senderParam, msg.id) }
-                    .onFailure { Log.w(TAG, "Auto markRead failed for ${msg.id}: ${it.message}") }
             }
         }
         val targetChat = dao.getChat(msg.chatJid)
@@ -6330,12 +6322,9 @@ class WaRealtimeService : Service() {
                     _activeUnreadDivider.value = null
                 }
                 val offline = StealthMatrixManager.config.value.offlineMode
-                val privacy = StealthMatrixManager.getEffectivePrivacy(dao, chatJid)
-                if (privacy.sendReadReceipts && !offline) {
-                    markChatReadExplicitly(appCtx, chatJid, clearUnreadMentions = false)
-                } else {
-                    dao.clearLocalUnread(chatJid)
-                }
+                // Opening a chat clears its count. Read receipts go out per message once each has
+                // been on screen (ReadReceiptBatcher, Part A5), not for the last 25 all at once.
+                dao.clearLocalUnread(chatJid)
                 if (!offline && runCatching { Whatsbridge.isConnected() }.getOrDefault(false)) {
                     if (chatJid.endsWith("@newsletter")) {
                         runCatching {
