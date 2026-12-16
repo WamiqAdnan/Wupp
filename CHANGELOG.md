@@ -2,8 +2,38 @@
 
 ## [Unreleased]
 
+## [1.1.4] - 2026-12-17
+
+Everything from the 1.1.4 test builds, now stable.
+
+### ✨ New
+- Hold the mic to record a voice message. Slide to cancel, or slide up to keep recording hands-free.
+- Read voice messages as text. Transcripts are made offline on your phone (Settings > Chats).
+- A real @all in groups that mentions everyone on WhatsApp too.
+- "Mark read up to here" sends blue ticks up to the message you pick and leaves newer ones unread.
+- New Dark theme with WhatsApp's dark colors and a redrawn chat doodle.
+- Upload progress on photos and videos, with buttons to stop or resend.
+
+### ⚡ Improvements
+- Messages, photos and videos show in the chat the moment you tap Send, and uploads start right away.
+- One grey tick now means WhatsApp really has your message, and a refused message shows "Not sent".
+- Switching between Wi-Fi and mobile data reconnects in seconds instead of getting stuck on "Linking".
+- Big chats open and scroll faster and use less memory, and new messages arrive right away even during a big sync.
+- Blue ticks go out only for messages you actually saw, and "typing…" shows and clears almost instantly.
+- Group members, admins, your profile and privacy settings open instantly from your phone.
+- Voice messages look like WhatsApp's, with the profile picture and a dot that glides smoothly.
+- Notifications match WhatsApp: voice length, Reply / Mark as read / Mute, and your saved names.
+- Tidier menus with no repeated buttons. Per-chat wallpaper and privacy stay in each chat's menu.
+- An incoming call rings as a banner while you use another app, and calls hold up better on weak connections.
+- The photo send screen and the @mention list look and work like WhatsApp's.
+
 ### 🐛 Fixes
-- Voice messages now switch to the earpiece when you hold the phone to your ear on more phones, including Samsung models with a light-based proximity sensor.
+- Replies to photos, voice messages and other media show the quoted message on WhatsApp too.
+- Fixed a crash when a call started or switched to video.
+- Fixed out-of-memory crashes and lag with large contact lists or huge messages.
+- Voice messages switch to the earpiece at your ear on more phones, including Samsung.
+- Fewer messages stuck on "Waiting for this message", and fewer failed group sends.
+- An HD status no longer shows up twice.
 
 ## [1.1.4-pre.12] - 2026-12-16
 
