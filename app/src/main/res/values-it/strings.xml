@@ -1453,6 +1453,7 @@
     <string name="main_view_model_message_history_cleared">Cronologia messaggi cancellata</string>
     <string name="main_view_model_removed_from_message_history">Rimosso dalla cronologia messaggi</string>
     <string name="main_view_model_sent_manual_played_receipt">Conferma di ascolto inviata</string>
+    <string name="main_view_model_marked_read_up_to_here">Segnato come letto fino a qui</string>
     <string name="main_view_model_sent_manual_read_receipts_msgs">Conferme di lettura inviate (%1$s messaggi)</string>
     <string name="main_view_model_delete_for_everyone_failed">Eliminazione per tutti non riuscita</string>
     <string name="main_view_model_deleted_for_everyone_local_copies_kept">%1$s eliminati per tutti · Copie locali conservate</string>
@@ -2108,8 +2109,11 @@
     <string name="settings_composer_swap_camera_subtitle">Scambia i pulsanti fotocamera e allega (+) nella barra dei messaggi.</string>
     <string name="settings_composer_attach_inside_title">Allega nella casella del messaggio</string>
     <string name="settings_composer_attach_inside_subtitle">Sposta il pulsante allega (+) nella casella del messaggio, accanto al pulsante sticker.</string>
+    <string name="settings_privacy_in_attach_title">Privacy nel menu allega</string>
+    <string name="settings_privacy_in_attach_subtitle">Aggiunge un pulsante Privacy al menu allega che apre la privacy di questa chat.</string>
     <string name="home_open_locked_chats">Apri chat bloccate</string>
     <string name="chat_select_text">Seleziona testo</string>
+    <string name="chat_mark_read_up_to_here">Segna come letto fino a qui</string>
     <string name="chat_select_text_hint">Tieni premuto per scegliere le parole, poi copiale o condividile.</string>
     <string name="chat_copy_all_text">Copia tutto</string>
     <string name="ui_theme_picker_tail_on_top">Punta in alto</string>

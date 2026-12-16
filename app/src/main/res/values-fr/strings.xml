@@ -1453,6 +1453,7 @@
     <string name="main_view_model_message_history_cleared">Historique des messages effacé</string>
     <string name="main_view_model_removed_from_message_history">Retiré de l’historique des messages</string>
     <string name="main_view_model_sent_manual_played_receipt">Confirmation d’écoute envoyée</string>
+    <string name="main_view_model_marked_read_up_to_here">Marqué comme lu jusqu\'ici</string>
     <string name="main_view_model_sent_manual_read_receipts_msgs">Confirmations de lecture envoyées (%1$s messages)</string>
     <string name="main_view_model_delete_for_everyone_failed">Échec de la suppression pour tout le monde</string>
     <string name="main_view_model_deleted_for_everyone_local_copies_kept">%1$s supprimés pour tout le monde · Copies locales conservées</string>
@@ -2108,8 +2109,11 @@
     <string name="settings_composer_swap_camera_subtitle">Inverse les boutons appareil photo et joindre (+) dans la barre de message.</string>
     <string name="settings_composer_attach_inside_title">Joindre dans la zone de message</string>
     <string name="settings_composer_attach_inside_subtitle">Place le bouton joindre (+) dans la zone de message, à côté du bouton stickers.</string>
+    <string name="settings_privacy_in_attach_title">Confidentialité dans le menu joindre</string>
+    <string name="settings_privacy_in_attach_subtitle">Ajoute un bouton Confidentialité au menu joindre qui ouvre la confidentialité de cette discussion.</string>
     <string name="home_open_locked_chats">Ouvrir les discussions verrouillées</string>
     <string name="chat_select_text">Sélectionner le texte</string>
+    <string name="chat_mark_read_up_to_here">Marquer comme lu jusqu\'ici</string>
     <string name="chat_select_text_hint">Appuyez longuement pour choisir des mots, puis copiez-les ou partagez-les.</string>
     <string name="chat_copy_all_text">Tout copier</string>
     <string name="ui_theme_picker_tail_on_top">Pointe en haut</string>

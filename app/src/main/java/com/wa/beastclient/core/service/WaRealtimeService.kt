@@ -48,6 +48,7 @@ import com.wa.beastclient.data.db.PollVoteEntity
 import com.wa.beastclient.data.db.GroupReceiptEntity
 import com.wa.beastclient.data.db.MessageEditEntity
 import com.wa.beastclient.data.db.ChatMessage
+import com.wa.beastclient.data.db.UnreadMessageSenderTuple
 import com.wa.beastclient.data.db.MessageEntity
 import com.wa.beastclient.data.db.MessageReactionEntity
 import com.wa.beastclient.data.db.PresenceLogEntity
@@ -8363,6 +8364,44 @@ class WaRealtimeService : Service() {
                         Log.i(TAG, "markChatReadExplicitly($chatJid): no outgoing MarkRead sent (count=${combinedTuples.size})")
                     }
                     combinedTuples.size
+                }
+            }
+
+        /**
+         * "Mark read up to here" (#768): marks [msg] and everything before it as read, and
+         * sends read receipts for them. Messages after it stay unread. Offline mode only
+         * marks them here. Returns how many messages got a receipt.
+         */
+        suspend fun markReadUpToExplicitly(context: Context, msg: ChatMessage): Result<Int> =
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    if (msg.isFromMe || msg.id.isBlank()) return@runCatching 0
+                    val chatJid = msg.chatJid
+                    val dao = WaUiDatabase.getInstance(context).waDao()
+                    val unreadBefore = dao.getUnreadIncomingTuplesUpTo(chatJid, msg.timestamp, READ_UP_TO_MAX_RECEIPTS)
+                    val recentBefore = dao.getRecentIncomingTuplesUpTo(chatJid, msg.timestamp, READ_UP_TO_BATCH_SIZE)
+                    dao.markChatReadUpTo(chatJid, msg.timestamp, System.currentTimeMillis())
+                    if (StealthMatrixManager.config.value.offlineMode ||
+                        !runCatching { Whatsbridge.isLoggedIn() }.getOrDefault(false)
+                    ) {
+                        Log.i(TAG, "markReadUpToExplicitly($chatJid): marked here only, no receipt sent")
+                        return@runCatching 0
+                    }
+                    val batches = planReadUpToReceipts(
+                        target = UnreadMessageSenderTuple(msg.id, msg.senderJid),
+                        unreadBefore = unreadBefore,
+                        recentBefore = recentBefore,
+                        isGroup = chatJid.endsWith("@g.us")
+                    )
+                    var sent = 0
+                    batches.forEachIndexed { index, batch ->
+                        if (index > 0) delay(READ_UP_TO_BATCH_GAP_MS)
+                        runCatching { Whatsbridge.markReadManual(chatJid, batch.senderJid, batch.ids.joinToString(",")) }
+                            .onSuccess { sent += batch.ids.size }
+                            .onFailure { Log.w(TAG, "markReadUpToExplicitly($chatJid) failed (sender=${batch.senderJid}): ${it.message}") }
+                    }
+                    Log.i(TAG, "markReadUpToExplicitly($chatJid): sent receipts for $sent msgs in ${batches.size} batches")
+                    sent
                 }
             }
 

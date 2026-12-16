@@ -416,6 +416,10 @@ object WuppGlyphs {
         "AttachLocation", "M12 13.5s-4.5-3.9-4.5-7.5a4.5 4.5 0 0 1 9 0c0 3.6-4.5 7.5-4.5 7.5z", c(12f, 6f, 1.5f),
         "M7 14.5L3.5 16v4.5l5-2l7 2l5-2V14l-3.5 1"
     )
+    /** Optional attach-menu shortcut to this chat's privacy controls (#768). */
+    val AttachPrivacy = glyph(
+        "AttachPrivacy", SHIELD, "M9 10.5h6", "M9 14h6", c(10.5f, 10.5f, .9f), c(13.5f, 14f, .9f)
+    )
     val AttachSticker = glyph(
         "AttachSticker", "M12 3.5a8.5 8.5 0 1 0 8.5 8.5", "M12 3.5v5a3.5 3.5 0 0 0 3.5 3.5h5",
         "M8.5 15a4 4 0 0 0 6 .5", c(9f, 10f, .7f)

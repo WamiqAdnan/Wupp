@@ -8577,6 +8577,19 @@ private fun ToolsVaultTab(
                             }
                         )
                         ExpressiveSegmentedSwitchRow(
+                            icon = WuppGlyphs.AttachPrivacy,
+                            title = stringResource(R.string.settings_privacy_in_attach_title),
+                            checked = stealth.privacyInAttachMenu,
+                            position = ExpressiveSegmentPosition.MIDDLE,
+                            onInfoClick = {
+                                infoDialogContent = context.getString(R.string.settings_privacy_in_attach_title) to
+                                    context.getString(R.string.settings_privacy_in_attach_subtitle)
+                            },
+                            onCheckedChange = {
+                                viewModel.updateGlobalStealth { c -> c.copy(privacyInAttachMenu = it) }
+                            }
+                        )
+                        ExpressiveSegmentedSwitchRow(
                             icon = WuppGlyphs.StickerCheck,
                             title = stringResource(R.string.settings_confirm_sticker_title),
                             checked = stealth.confirmStickerSend,

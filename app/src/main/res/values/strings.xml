@@ -1514,6 +1514,7 @@
     <string name="main_view_model_message_history_cleared">Message history cleared</string>
     <string name="main_view_model_removed_from_message_history">Removed from message history</string>
     <string name="main_view_model_sent_manual_played_receipt">Sent manual Played receipt</string>
+    <string name="main_view_model_marked_read_up_to_here">Marked read up to here</string>
     <string name="main_view_model_sent_manual_read_receipts_msgs">Sent manual Read receipts (%1$s msgs)</string>
     <string name="main_view_model_delete_for_everyone_failed">Delete for everyone failed</string>
     <string name="main_view_model_deleted_for_everyone_local_copies_kept">Deleted %1$s for everyone · Local copies kept</string>
@@ -2206,8 +2207,11 @@
     <string name="settings_composer_swap_camera_subtitle">Swap the camera and attach (+) buttons in the message bar.</string>
     <string name="settings_composer_attach_inside_title">Attach button in the message box</string>
     <string name="settings_composer_attach_inside_subtitle">Move the attach (+) button into the message box, next to the sticker button.</string>
+    <string name="settings_privacy_in_attach_title">Privacy in attach menu</string>
+    <string name="settings_privacy_in_attach_subtitle">Add a Privacy button to the attach menu that opens this chat\'s privacy controls.</string>
     <string name="home_open_locked_chats">Open locked chats</string>
     <string name="chat_select_text">Select text</string>
+    <string name="chat_mark_read_up_to_here">Mark read up to here</string>
     <string name="chat_select_text_hint">Press and hold to pick words, then copy or share them.</string>
     <string name="chat_copy_all_text">Copy all</string>
     <string name="ui_theme_picker_tail_on_top">Tail at the top</string>
