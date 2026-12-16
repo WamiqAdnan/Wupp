@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [1.1.4-pre.11] - 2026-12-16
+
 ### ⚡ Improvements
 - In groups, typing @ shows an "all" option that mentions everyone the same way WhatsApp's @all does, and the member list now sits on top of the message box like WhatsApp's.
 - Calls should hold up better on weak connections: the engine now keeps telling the other side how well the call is coming through, so quality can adjust.
