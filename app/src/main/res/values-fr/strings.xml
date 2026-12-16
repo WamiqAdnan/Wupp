@@ -196,10 +196,6 @@
     <string name="settings_look_hide_camera_subtitle">Allège la barre du haut de l’onglet Discussions</string>
     <string name="settings_look_hide_badges_title">Masquer les badges du mode furtif</string>
     <string name="settings_look_hide_badges_subtitle">Masque les badges Fantôme / En ligne de l’accueil pour un look plus sobre</string>
-    <string name="settings_look_separate_groups_title">Séparer Discussions et Groupes</string>
-    <string name="settings_look_separate_groups_subtitle">Affiche un onglet Groupes dédié au lieu de mélanger les groupes aux discussions</string>
-    <string name="settings_look_separate_channels_title">Onglet Chaînes séparé</string>
-    <string name="settings_look_separate_channels_subtitle">Sort les chaînes suivies de l’onglet Actualités pour leur donner leur propre onglet</string>
     <string name="settings_look_hide_channels_title">Masquer les chaînes</string>
     <string name="settings_look_hide_channels_subtitle">Masque les chaînes suivies dans l’onglet Actualités</string>
 
@@ -463,7 +459,6 @@
     <string name="ui_theme_picker_bubble_corner_roundness">Arrondi des bulles</string>
     <string name="ui_theme_picker_bubble_tails">Pointes des bulles</string>
     <string name="ui_theme_picker_point_the_last_bubble_in">La dernière bulle d’une série pointe vers son expéditeur</string>
-    <string name="ui_theme_picker_themes_oled_fonts">Thèmes, OLED et polices</string>
     <string name="ui_theme_picker_from_gallery">Depuis la galerie</string>
     <string name="ui_theme_picker_presets">Préréglages</string>
     <string name="ui_theme_picker_show_doodle_overlay">Afficher le motif</string>
@@ -552,11 +547,6 @@
     <string name="ui_home_linked_devices">Appareils associés</string>
     <string name="ui_home_switch_account">Changer de compte</string>
     <string name="ui_home_starred_messages">Messages importants</string>
-    <string name="ui_home_check_for_updates">Rechercher des mises à jour</string>
-    <string name="ui_home_report_bug_feedback">Signaler un bug / donner son avis</string>
-    <string name="ui_home_message_history">Historique des messages</string>
-    <string name="ui_home_media_vault">Coffre de médias</string>
-    <string name="ui_home_sticker_studio">Atelier de stickers</string>
     <string name="ui_home_crash_log_captured">Journal de plantage enregistré</string>
     <string name="ui_home_wupp_saved_a_crash_report">Wupp a enregistré un rapport de plantage de votre session précédente pour que vous puissiez l’enregistrer ou le partager avec les développeurs.</string>
     <string name="ui_home_view_share_logs">Voir / partager les journaux</string>
@@ -1239,12 +1229,8 @@
     <string name="home_save_or_share_app_and_runtime">Enregistrer ou partager les journaux de l’app</string>
     <string name="home_view_once_mode_active_save_logs">Mode Vue unique actif · Enregistrez les journaux ou réglez la version</string>
     <string name="home_crash_report_available_save_or_share">Rapport de plantage disponible : enregistrez-le ou partagez-le avec les développeurs</string>
-    <string name="home_share_thoughts_on_github">Donnez votre avis sur GitHub</string>
     <string name="home_give_feedback">Donner son avis</string>
-    <string name="home_suggest_improvements_on_github">Proposez des améliorations sur GitHub</string>
-    <string name="home_request_a_feature">Demander une fonction</string>
-    <string name="home_open_a_pre_filled_bug_report">Ouvre un rapport de bug prérempli sur GitHub</string>
-    <string name="home_report_a_bug_issue">Signaler un bug</string>
+    <string name="settings_help_feedback_sub">Signalez un bug, demandez une fonction ou partagez une idée sur GitHub</string>
     <string name="home_tester_channel_fetches_github_pre_releases">Canal de test : récupère les préversions GitHub avant leur sortie publique.</string>
     <string name="settings_update_popup_title">Fenêtre de mise à jour</string>
     <string name="settings_update_popup_subtitle">Affiche une fenêtre quand une nouvelle version sort. Désactivée, les nouvelles versions n\'apparaissent qu\'ici.</string>
@@ -1286,10 +1272,6 @@
     <string name="settings_group_incoming_calls">Appels entrants</string>
     <string name="settings_group_during_call">Pendant un appel</string>
     <string name="settings_group_gallery">Galerie</string>
-    <string name="settings_tile_starred">Favoris</string>
-    <string name="settings_tile_history">Historique</string>
-    <string name="settings_tile_vault">Coffre</string>
-    <string name="settings_tile_stickers">Stickers</string>
     <plurals name="settings_page_stealth_count">
         <item quantity="one">%d option activée</item>
         <item quantity="many">%d options activées</item>
@@ -1360,7 +1342,6 @@
     <string name="home_hide_profile_pictures_dps_in_chats">Masquer les photos de profil dans les discussions</string>
     <string name="home_replaces_contact_group_and_sender_names">Remplace les noms de contacts, groupes et expéditeurs par des libellés neutres dans les discussions ouvertes.</string>
     <string name="home_hide_contact_names_in_chats">Masquer les noms des contacts dans les discussions</string>
-    <string name="home_turns_on_both_contact_name_masking">Active à la fois le masquage des noms et des photos de profil dans les conversations.</string>
     <string name="home_prevents_ephemeral_timers_from_expiring_messages">Garde les messages éphémères après la fin de leur minuteur. Désactivez-le pour qu’ils disparaissent à temps, même ceux gardés dans l’historique.</string>
     <string name="home_disappearing_message_immunity">Immunité aux messages éphémères</string>
     <string name="home_receives_opens_and_saves_view_once">Reçoit, ouvre et enregistre les photos, vidéos et notes vocales à vue unique. L’activer ou le désactiver nécessite de réassocier votre compte.</string>
@@ -1420,7 +1401,6 @@
     <string name="home_edit_profile">Modifier le profil</string>
     <string name="home_new_call">Nouvel appel</string>
     <string name="home_new_chat">Nouvelle discussion</string>
-    <string name="home_theme">Thème · %1$s</string>
     <string name="home_home_appearance">Apparence de l’accueil · %1$s</string>
     <string name="home_menu">Menu</string>
     <string name="home_more_actions">Plus d’actions</string>

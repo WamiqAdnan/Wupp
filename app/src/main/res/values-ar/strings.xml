@@ -181,10 +181,6 @@
     <string name="settings_look_hide_camera_subtitle">تبسيط الشريط العلوي في تبويب الدردشات</string>
     <string name="settings_look_hide_badges_title">إخفاء شارات حالة التخفي</string>
     <string name="settings_look_hide_badges_subtitle">إخفاء شارات الشبح / متصل من الرئيسية لشكل أقرب للأصلي</string>
-    <string name="settings_look_separate_groups_title">فصل تبويبي الدردشات والمجموعات</string>
-    <string name="settings_look_separate_groups_subtitle">إظهار تبويب خاص بالمجموعات في الرئيسية بدلًا من دمجها مع الدردشات</string>
-    <string name="settings_look_separate_channels_title">تبويب مستقل للقنوات</string>
-    <string name="settings_look_separate_channels_subtitle">نقل القنوات المشترك بها من المستجدات إلى تبويب خاص بها</string>
     <string name="settings_look_hide_channels_title">إخفاء القنوات</string>
     <string name="settings_look_hide_channels_subtitle">إخفاء القنوات المشترك بها من تبويب المستجدات</string>
     <string name="wallpaper_reset_fit">إعادة الضبط</string>
@@ -437,7 +433,6 @@
     <string name="ui_theme_picker_bubble_corner_roundness">استدارة زوايا الفقاعة</string>
     <string name="ui_theme_picker_bubble_tails">ذيول الفقاعات</string>
     <string name="ui_theme_picker_point_the_last_bubble_in">توجيه آخر فقاعة في السلسلة نحو مرسلها</string>
-    <string name="ui_theme_picker_themes_oled_fonts">السمات وOLED والخطوط</string>
     <string name="ui_theme_picker_from_gallery">من المعرض</string>
     <string name="ui_theme_picker_presets">الإعدادات الجاهزة</string>
     <string name="ui_theme_picker_show_doodle_overlay">إظهار طبقة الرسومات</string>
@@ -526,11 +521,6 @@
     <string name="ui_home_linked_devices">الأجهزة المرتبطة</string>
     <string name="ui_home_switch_account">تبديل الحساب</string>
     <string name="ui_home_starred_messages">الرسائل المميزة بنجمة</string>
-    <string name="ui_home_check_for_updates">البحث عن تحديثات</string>
-    <string name="ui_home_report_bug_feedback">الإبلاغ عن خطأ / ملاحظات</string>
-    <string name="ui_home_message_history">سجل الرسائل</string>
-    <string name="ui_home_media_vault">خزنة الوسائط</string>
-    <string name="ui_home_sticker_studio">استوديو الملصقات</string>
     <string name="ui_home_crash_log_captured">تم حفظ سجل عطل</string>
     <string name="ui_home_wupp_saved_a_crash_report">حفظ Wupp تقرير عطل من جلستك السابقة لتتمكن من حفظه أو مشاركته مع المطورين.</string>
     <string name="ui_home_view_share_logs">عرض / مشاركة السجلات</string>
@@ -1220,12 +1210,8 @@
     <string name="home_save_or_share_app_and_runtime">حفظ أو مشاركة ملفات سجلات التطبيق والتشغيل</string>
     <string name="home_view_once_mode_active_save_logs">وضع العرض لمرة واحدة نشط · احفظ السجلات أو اضبط الإصدار</string>
     <string name="home_crash_report_available_save_or_share">يتوفر تقرير عطل — احفظه أو شاركه مع المطورين</string>
-    <string name="home_share_thoughts_on_github">شارك آراءك على GitHub</string>
     <string name="home_give_feedback">إرسال ملاحظات</string>
-    <string name="home_suggest_improvements_on_github">اقترح تحسينات على GitHub</string>
-    <string name="home_request_a_feature">طلب ميزة</string>
-    <string name="home_open_a_pre_filled_bug_report">افتح تقرير خطأ معبأ مسبقًا على GitHub</string>
-    <string name="home_report_a_bug_issue">الإبلاغ عن خطأ / مشكلة</string>
+    <string name="settings_help_feedback_sub">أبلغ عن خطأ أو اطلب ميزة أو شارك فكرة على GitHub</string>
     <string name="home_tester_channel_fetches_github_pre_releases">قناة المختبرين — تجلب الإصدارات التجريبية من GitHub قبل الإطلاق العام.</string>
     <string name="settings_update_popup_title">نافذة التحديث</string>
     <string name="settings_update_popup_subtitle">إظهار نافذة عند صدور إصدار جديد. عند الإيقاف، تظهر الإصدارات الجديدة هنا فقط.</string>
@@ -1267,10 +1253,6 @@
     <string name="settings_group_incoming_calls">المكالمات الواردة</string>
     <string name="settings_group_during_call">أثناء المكالمة</string>
     <string name="settings_group_gallery">المعرض</string>
-    <string name="settings_tile_starred">المميزة بنجمة</string>
-    <string name="settings_tile_history">السجل</string>
-    <string name="settings_tile_vault">الخزنة</string>
-    <string name="settings_tile_stickers">الملصقات</string>
     <plurals name="settings_page_stealth_count">
         <item quantity="zero">%d خيار مفعّل</item>
         <item quantity="one">خيار واحد مفعّل</item>
@@ -1344,7 +1326,6 @@
     <string name="home_hide_profile_pictures_dps_in_chats">إخفاء صور الملفات الشخصية في الدردشات</string>
     <string name="home_replaces_contact_group_and_sender_names">يستبدل أسماء جهات الاتصال والمجموعات والمرسلين بتسميات محايدة داخل شاشات الدردشة المفتوحة.</string>
     <string name="home_hide_contact_names_in_chats">إخفاء أسماء جهات الاتصال في الدردشات</string>
-    <string name="home_turns_on_both_contact_name_masking">يفعّل إخفاء أسماء جهات الاتصال وصور الملفات الشخصية معًا داخل المحادثات.</string>
     <string name="home_prevents_ephemeral_timers_from_expiring_messages">يحتفظ بالرسائل ذاتية الاختفاء بعد انتهاء مؤقتها. أوقفه لتختفي في وقتها، حتى المحفوظة في سجل الرسائل.</string>
     <string name="home_disappearing_message_immunity">الحماية من الرسائل ذاتية الاختفاء</string>
     <string name="home_receives_opens_and_saves_view_once">يستلم ويفتح ويحفظ الصور والفيديوهات والرسائل الصوتية للعرض لمرة واحدة. تفعيله أو إيقافه يتطلب إعادة ربط حسابك.</string>
@@ -1404,7 +1385,6 @@
     <string name="home_edit_profile">تعديل الملف الشخصي</string>
     <string name="home_new_call">مكالمة جديدة</string>
     <string name="home_new_chat">دردشة جديدة</string>
-    <string name="home_theme">السمة · %1$s</string>
     <string name="home_home_appearance">مظهر الرئيسية · %1$s</string>
     <string name="home_menu">القائمة</string>
     <string name="home_more_actions">إجراءات أخرى</string>

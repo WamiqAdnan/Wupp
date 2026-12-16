@@ -143,7 +143,6 @@ import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material.icons.rounded.Visibility
-import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.AlertDialog
@@ -5253,21 +5252,9 @@ fun ChatScreen(
                                 showAttachTray = false
                                 AppLockManager.suspendNextBackgroundLock()
                                 pickAudioLauncher.launch("audio/*")
-                            },
-                            ComposerAttachItem(WuppGlyphs.AttachSticker, appString(R.string.chat_sticker_panel_title), AttachTint.Sticker) {
-                                showAttachTray = false
-                                holdDockForIme = false
-                                keyboardController?.hide()
-                                showEmojiPicker = true
-                            },
-                            ComposerAttachItem(WuppGlyphs.AttachWallpaper, appString(R.string.ui_per_chat_quick_controls_wallpaper), AttachTint.Wallpaper) {
-                                showAttachTray = false
-                                showWallpaperDialog = true
-                            },
-                            ComposerAttachItem(WuppGlyphs.AttachPrivacy, appString(R.string.chat_privacy), AttachTint.Privacy) {
-                                showAttachTray = false
-                                showGhostOverrideSheet = true
                             }
+                            // Stickers open from the emoji button; this chat's wallpaper and privacy
+                            // live in the chat menu (and the chat list's long-press), like WhatsApp.
                         )
                         attachItems.chunked(ATTACH_TILES_PER_ROW).forEach { rowItems ->
                             Row(modifier = Modifier.fillMaxWidth()) {
@@ -9309,9 +9296,6 @@ private object AttachTint {
     val Contact = Color(0xFF0EA5E9)
     val Poll = Color(0xFFF59E0B)
     val Audio = Color(0xFFF97316)
-    val Sticker = Color(0xFFEC4899)
-    val Wallpaper = Color(0xFF06B6D4)
-    val Privacy = Color(0xFF6366F1)
     val Schedule = Color(0xFF6366F1)
     val Quality = Color(0xFF22C55E)
     val Scheduled = Color(0xFF0EA5E9)

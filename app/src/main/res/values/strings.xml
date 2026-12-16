@@ -197,10 +197,6 @@
     <string name="settings_look_hide_camera_subtitle">Clean up the top bar on Chats tab</string>
     <string name="settings_look_hide_badges_title">Hide Stealth Status Badges</string>
     <string name="settings_look_hide_badges_subtitle">Hide Ghost / Online pill badges from Home for a stock look</string>
-    <string name="settings_look_separate_groups_title">Separate Chats &amp; Groups Tabs</string>
-    <string name="settings_look_separate_groups_subtitle">Show a dedicated Groups tab on Home instead of mixing groups into Chats</string>
-    <string name="settings_look_separate_channels_title">Separate Channels Tab</string>
-    <string name="settings_look_separate_channels_subtitle">Move subscribed Channels out of Updates into their own tab</string>
     <string name="settings_look_hide_channels_title">Hide Channels</string>
     <string name="settings_look_hide_channels_subtitle">Hide subscribed Channels from the Updates tab</string>
 
@@ -466,7 +462,6 @@
     <string name="ui_theme_picker_bubble_corner_roundness">Bubble Corner Roundness</string>
     <string name="ui_theme_picker_bubble_tails">Bubble tails</string>
     <string name="ui_theme_picker_point_the_last_bubble_in">Point the last bubble in a row at its sender</string>
-    <string name="ui_theme_picker_themes_oled_fonts">Themes, OLED &amp; Fonts</string>
     <string name="ui_theme_picker_from_gallery">From gallery</string>
     <string name="ui_theme_picker_presets">Presets</string>
     <string name="ui_theme_picker_show_doodle_overlay">Show doodle overlay</string>
@@ -558,11 +553,6 @@
     <string name="ui_home_linked_devices">Linked devices</string>
     <string name="ui_home_switch_account">Switch account</string>
     <string name="ui_home_starred_messages">Starred messages</string>
-    <string name="ui_home_check_for_updates">Check for updates</string>
-    <string name="ui_home_report_bug_feedback">Report bug / Feedback</string>
-    <string name="ui_home_message_history">Message history</string>
-    <string name="ui_home_media_vault">Media vault</string>
-    <string name="ui_home_sticker_studio">Sticker studio</string>
     <string name="ui_home_crash_log_captured">Crash log captured</string>
     <string name="ui_home_wupp_saved_a_crash_report">Wupp saved a crash report from your previous session so you can save or share it with developers.</string>
     <string name="ui_home_view_share_logs">View / Share Logs</string>
@@ -1300,12 +1290,8 @@
     <string name="home_save_or_share_app_and_runtime">Save or share app and runtime log files</string>
     <string name="home_view_once_mode_active_save_logs">View Once mode active · Save logs or adjust version</string>
     <string name="home_crash_report_available_save_or_share">Crash report available — save or share with developers</string>
-    <string name="home_share_thoughts_on_github">Share thoughts on GitHub</string>
     <string name="home_give_feedback">Give Feedback</string>
-    <string name="home_suggest_improvements_on_github">Suggest improvements on GitHub</string>
-    <string name="home_request_a_feature">Request a Feature</string>
-    <string name="home_open_a_pre_filled_bug_report">Open a pre-filled bug report on GitHub</string>
-    <string name="home_report_a_bug_issue">Report a Bug / Issue</string>
+    <string name="settings_help_feedback_sub">Report a bug, ask for a feature or share an idea on GitHub</string>
     <string name="home_tester_channel_fetches_github_pre_releases">Tester channel — fetches GitHub pre-releases before public rollout.</string>
     <string name="settings_update_popup_title">Update popup</string>
     <string name="settings_update_popup_subtitle">Show a popup when a new version is out. When off, new versions only show here.</string>
@@ -1347,10 +1333,6 @@
     <string name="settings_group_incoming_calls">Incoming calls</string>
     <string name="settings_group_during_call">During a call</string>
     <string name="settings_group_gallery">Gallery</string>
-    <string name="settings_tile_starred">Starred</string>
-    <string name="settings_tile_history">History</string>
-    <string name="settings_tile_vault">Vault</string>
-    <string name="settings_tile_stickers">Stickers</string>
     <plurals name="settings_page_stealth_count">
         <item quantity="one">%d switch on</item>
         <item quantity="other">%d switches on</item>
@@ -1420,7 +1402,6 @@
     <string name="home_hide_profile_pictures_dps_in_chats">Hide Profile Pictures (DPs) in Chats</string>
     <string name="home_replaces_contact_group_and_sender_names">Replaces contact, group, and sender names with neutral labels inside open chat screens.</string>
     <string name="home_hide_contact_names_in_chats">Hide Contact Names in Chats</string>
-    <string name="home_turns_on_both_contact_name_masking">Turns on both contact name masking and profile picture hiding inside chat conversations.</string>
     <string name="home_prevents_ephemeral_timers_from_expiring_messages">Keeps disappearing messages after their timer runs out. Turn it off to let them disappear on time, even ones kept in Message History.</string>
     <string name="home_disappearing_message_immunity">Disappearing Message Immunity</string>
     <string name="home_receives_opens_and_saves_view_once">Receives, opens, and saves View Once photos, videos, and voice notes. Turning this on or off requires re-linking your account.</string>
@@ -1480,7 +1461,6 @@
     <string name="home_edit_profile">Edit profile</string>
     <string name="home_new_call">New Call</string>
     <string name="home_new_chat">New Chat</string>
-    <string name="home_theme">Theme · %1$s</string>
     <string name="home_home_appearance">Home appearance · %1$s</string>
     <string name="home_menu">Menu</string>
     <string name="home_more_actions">More actions</string>

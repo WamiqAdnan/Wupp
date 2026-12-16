@@ -104,10 +104,20 @@ internal fun navTabLabel(tabId: Int): String = when (tabId) {
 
 /**
  * Shows or hides one bottom bar tab. The Groups tab only exists while chats and groups are
- * split, so showing or hiding it also flips that setting through [onSetSeparateGroups].
+ * split, and the Channels tab only while channels have their own tab, so showing or hiding
+ * those also flips that setting through [onSetSeparateGroups] or [onSetSeparateChannels].
+ * A hidden Channels tab puts channels back under Updates, like WhatsApp.
  */
-fun setNavTabVisible(tabId: Int, visible: Boolean, onSetSeparateGroups: (Boolean) -> Unit) {
-    if (tabId == 4) onSetSeparateGroups(visible)
+fun setNavTabVisible(
+    tabId: Int,
+    visible: Boolean,
+    onSetSeparateGroups: (Boolean) -> Unit,
+    onSetSeparateChannels: (Boolean) -> Unit
+) {
+    when (tabId) {
+        4 -> onSetSeparateGroups(visible)
+        6 -> onSetSeparateChannels(visible)
+    }
     HomeAppearanceManager.update { cfg ->
         cfg.copy(hiddenNavTabs = if (visible) cfg.hiddenNavTabs - tabId else cfg.hiddenNavTabs + tabId)
     }
@@ -119,12 +129,16 @@ private val EditorRowGap = 4.dp
 /**
  * Editor for the bottom navigation bar: drag the handle on the left of a row to reorder
  * tabs, and use the switch to show or hide a tab. Changes apply to the bar right away.
+ * It is the one place to choose tabs: Groups and Channels are switched on here too.
+ * [channelsAvailable] is false only while channels are hidden altogether.
  */
 @Composable
 fun NavBarEditorDialog(
     separateGroupsAndChats: Boolean,
+    separateChannelsTab: Boolean,
     channelsAvailable: Boolean,
     onSetSeparateGroups: (Boolean) -> Unit,
+    onSetSeparateChannels: (Boolean) -> Unit,
     onDismiss: () -> Unit
 ) {
     val colors = LocalWaColors.current
@@ -138,8 +152,11 @@ fun NavBarEditorDialog(
         if (!dragging) rows = savedRows
     }
 
-    fun isVisible(tabId: Int): Boolean =
-        if (tabId == 4) separateGroupsAndChats && 4 !in appearance.hiddenNavTabs else tabId !in appearance.hiddenNavTabs
+    fun isVisible(tabId: Int): Boolean = when (tabId) {
+        4 -> separateGroupsAndChats && 4 !in appearance.hiddenNavTabs
+        6 -> separateChannelsTab && 6 !in appearance.hiddenNavTabs
+        else -> tabId !in appearance.hiddenNavTabs
+    }
 
     val visibleCount = rows.count { isVisible(it) }
 
@@ -242,7 +259,7 @@ fun NavBarEditorDialog(
                                         enabled = !(visible && visibleCount <= 1),
                                         role = Role.Switch,
                                         onValueChange = { checked ->
-                                            setNavTabVisible(tabId, checked, onSetSeparateGroups)
+                                            setNavTabVisible(tabId, checked, onSetSeparateGroups, onSetSeparateChannels)
                                         }
                                     )
                                     .padding(end = 8.dp),

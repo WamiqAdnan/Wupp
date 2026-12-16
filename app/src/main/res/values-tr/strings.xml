@@ -173,10 +173,6 @@
     <string name="settings_look_hide_camera_subtitle">Sohbetler sekmesindeki üst çubuğu sadeleştirir</string>
     <string name="settings_look_hide_badges_title">Gizlilik Durum Rozetlerini Gizle</string>
     <string name="settings_look_hide_badges_subtitle">Stok görünüm için Ana Ekrandaki Hayalet / Çevrimiçi rozetlerini gizler</string>
-    <string name="settings_look_separate_groups_title">Sohbet ve Grupları Ayır</string>
-    <string name="settings_look_separate_groups_subtitle">Grupları Sohbetler ile karıştırmak yerine Ana Ekranda ayrı Gruplar sekmesi gösterir</string>
-    <string name="settings_look_separate_channels_title">Ayrı Kanallar Sekmesi</string>
-    <string name="settings_look_separate_channels_subtitle">Takip edilen Kanalları Güncellemeler sekmesinden ayrı bir sekmeye taşır</string>
     <string name="settings_look_hide_channels_title">Kanalları Gizle</string>
     <string name="settings_look_hide_channels_subtitle">Güncellemeler sekmesinde Kanallar bölümünü gizler</string>
 
@@ -887,12 +883,8 @@
     <string name="home_save_or_share_app_and_runtime">Uygulama ve çalışma zamanı günlüklerini kaydedin veya paylaşın</string>
     <string name="home_view_once_mode_active_save_logs">Tek Seferlik modu etkin · Günlükleri kaydedin veya sürümü ayarlayın</string>
     <string name="home_crash_report_available_save_or_share">Çökme raporu mevcut: kaydedin veya geliştiricilerle paylaşın</string>
-    <string name="home_share_thoughts_on_github">Düşüncelerinizi GitHub\'da paylaşın</string>
     <string name="home_give_feedback">Geri bildirim ver</string>
-    <string name="home_suggest_improvements_on_github">GitHub\'da iyileştirme önerin</string>
-    <string name="home_request_a_feature">Özellik iste</string>
-    <string name="home_open_a_pre_filled_bug_report">GitHub\'da önceden doldurulmuş bir hata raporu açın</string>
-    <string name="home_report_a_bug_issue">Hata bildir</string>
+    <string name="settings_help_feedback_sub">GitHub\'da hata bildir, özellik iste veya fikir paylaş</string>
     <string name="home_tester_channel_fetches_github_pre_releases">Test kanalı: GitHub ön sürümlerini herkese açık yayından önce alır.</string>
     <string name="settings_update_popup_title">Güncelleme penceresi</string>
     <string name="settings_update_popup_subtitle">Yeni sürüm çıktığında bir pencere gösterir. Kapalıyken yeni sürümler yalnızca burada görünür.</string>
@@ -934,10 +926,6 @@
     <string name="settings_group_incoming_calls">Gelen aramalar</string>
     <string name="settings_group_during_call">Arama sırasında</string>
     <string name="settings_group_gallery">Galeri</string>
-    <string name="settings_tile_starred">Yıldızlı</string>
-    <string name="settings_tile_history">Geçmiş</string>
-    <string name="settings_tile_vault">Kasa</string>
-    <string name="settings_tile_stickers">Çıkartmalar</string>
     <plurals name="settings_page_stealth_count">
         <item quantity="one">%d ayar açık</item>
         <item quantity="other">%d ayar açık</item>
@@ -1007,7 +995,6 @@
     <string name="home_hide_profile_pictures_dps_in_chats">Sohbetlerde profil fotoğraflarını gizle</string>
     <string name="home_replaces_contact_group_and_sender_names">Açık sohbet ekranlarında kişi, grup ve gönderen adlarını nötr etiketlerle değiştirir.</string>
     <string name="home_hide_contact_names_in_chats">Sohbetlerde kişi adlarını gizle</string>
-    <string name="home_turns_on_both_contact_name_masking">Sohbetlerde hem ad gizlemeyi hem de profil fotoğrafı gizlemeyi açar.</string>
     <string name="home_prevents_ephemeral_timers_from_expiring_messages">Süreli mesajları sayaç bittikten sonra da saklar. Kapatırsanız, mesaj geçmişinde tutulanlar dahil zamanında kaybolurlar.</string>
     <string name="home_disappearing_message_immunity">Süreli mesaj bağışıklığı</string>
     <string name="home_receives_opens_and_saves_view_once">Tek seferlik fotoğraf, video ve sesli notları alır, açar ve kaydeder. Açıp kapatmak hesabınızı yeniden bağlamayı gerektirir.</string>
@@ -1067,7 +1054,6 @@
     <string name="home_edit_profile">Profili düzenle</string>
     <string name="home_new_call">Yeni arama</string>
     <string name="home_new_chat">Yeni sohbet</string>
-    <string name="home_theme">Tema · %1$s</string>
     <string name="home_home_appearance">Ana sayfa görünümü · %1$s</string>
     <string name="home_menu">Menü</string>
     <string name="home_more_actions">Diğer işlemler</string>
@@ -1684,7 +1670,6 @@
     <string name="ui_theme_picker_bubble_corner_roundness">Balon köşe yuvarlaklığı</string>
     <string name="ui_theme_picker_bubble_tails">Balon kuyrukları</string>
     <string name="ui_theme_picker_point_the_last_bubble_in">Bir dizideki son balonu göndereninin tarafına doğru yönlendir</string>
-    <string name="ui_theme_picker_themes_oled_fonts">Temalar, OLED ve yazı tipleri</string>
     <string name="ui_theme_picker_from_gallery">Galeriden</string>
     <string name="ui_theme_picker_presets">Hazır ayarlar</string>
     <string name="ui_theme_picker_show_doodle_overlay">Desen katmanını göster</string>
@@ -1773,11 +1758,6 @@
     <string name="ui_home_linked_devices">Bağlı cihazlar</string>
     <string name="ui_home_switch_account">Hesap değiştir</string>
     <string name="ui_home_starred_messages">Yıldızlı mesajlar</string>
-    <string name="ui_home_check_for_updates">Güncellemeleri denetle</string>
-    <string name="ui_home_report_bug_feedback">Hata bildir / Geri bildirim</string>
-    <string name="ui_home_message_history">Mesaj geçmişi</string>
-    <string name="ui_home_media_vault">Medya kasası</string>
-    <string name="ui_home_sticker_studio">Çıkartma stüdyosu</string>
     <string name="ui_home_crash_log_captured">Çökme günlüğü kaydedildi</string>
     <string name="ui_home_wupp_saved_a_crash_report">Wupp önceki oturumunuzdan bir çökme raporu kaydetti; kaydedebilir veya geliştiricilerle paylaşabilirsiniz.</string>
     <string name="ui_home_view_share_logs">Günlükleri görüntüle / paylaş</string>

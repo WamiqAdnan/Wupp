@@ -104,8 +104,6 @@ import androidx.compose.material.icons.automirrored.rounded.Forward
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AlternateEmail
 import androidx.compose.material.icons.rounded.Archive
-import androidx.compose.material.icons.rounded.AutoFixHigh
-import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
@@ -120,7 +118,6 @@ import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Flight
 import androidx.compose.material.icons.rounded.Groups
-import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
@@ -128,7 +125,6 @@ import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.NotificationsOff
-import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.PushPin
@@ -136,9 +132,7 @@ import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.StarOutline
-import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Unarchive
 import androidx.compose.material.icons.rounded.SwapVert
@@ -306,11 +300,9 @@ import com.wa.beastclient.ui.components.ExpressiveSegmentedSwitchRow
 import com.wa.beastclient.ui.components.SettingsGroupRadius
 import com.wa.beastclient.ui.components.SettingsIconDisc
 import com.wa.beastclient.ui.components.SettingsSwitch
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
 import com.wa.beastclient.ui.components.FullScreenMediaViewer
 import com.wa.beastclient.ui.components.FullScreenStatusViewer
 import com.wa.beastclient.ui.components.GalleryVisibilityContactsDialog
@@ -329,7 +321,6 @@ import com.wa.beastclient.ui.components.buildContactStatusSummaries
 import com.wa.beastclient.ui.components.formatFontScaleLabel
 import com.wa.beastclient.ui.components.isOwnStatusSender
 import com.wa.beastclient.ui.components.partitionOwnAndContactStatuses
-import androidx.compose.material.icons.rounded.ManageAccounts
 import com.wa.beastclient.ui.components.AccountSwitcherSheet
 import com.wa.beastclient.ui.components.GitHubFeedbackDialog
 import com.wa.beastclient.ui.components.GitHubFeedbackType
@@ -354,7 +345,6 @@ import com.wa.beastclient.ui.components.PerChatQuickControlsSheet
 import com.wa.beastclient.ui.components.QuickContactDialog
 import com.wa.beastclient.ui.components.ReactionEmojiCustomizerDialog
 import com.wa.beastclient.ui.components.StickerStudioDialog
-import com.wa.beastclient.ui.components.ThemePickerDialog
 import com.wa.beastclient.ui.components.ThemeSelectorGrid
 import com.wa.beastclient.ui.components.WallpaperPickerDialog
 import com.wa.beastclient.ui.components.WuppGlassNavBar
@@ -599,6 +589,15 @@ fun HomeScreen(
     val unreadGroupsCount = homeUnreadCounts.groups
 
     val showChannelsTab = stealth.separateChannelsTab && !stealth.hideChannels
+    // The tab editor (and hiding a tab from the bar) is where Groups and Channels get their own tabs.
+    val setSeparateGroups: (Boolean) -> Unit = { split ->
+        viewModel.updateGlobalStealth { c -> c.copy(separateGroupsAndChats = split) }
+    }
+    val setSeparateChannels: (Boolean) -> Unit = { on ->
+        viewModel.updateGlobalStealth { c ->
+            c.copy(separateChannelsTab = on, hideChannels = if (on) false else c.hideChannels)
+        }
+    }
 
     var editProfileRequestNonce by remember { mutableIntStateOf(0) }
     var overflowExpanded by remember { mutableStateOf(false) }
@@ -617,7 +616,6 @@ fun HomeScreen(
     var statusComposerInitialMode by remember { mutableStateOf<StatusComposerMode?>(null) }
     var activeVaultViewer by remember { mutableStateOf<MessageEntity?>(null) }
     var activeFeedbackType by remember { mutableStateOf<GitHubFeedbackType?>(null) }
-    var showThemePickerDialog by remember { mutableStateOf(false) }
     var showAccountSwitcherSheet by remember { mutableStateOf(false) }
     var showMediaVaultSheet by remember { mutableStateOf(false) }
     var showScheduledSheet by remember { mutableStateOf(false) }
@@ -967,10 +965,10 @@ fun HomeScreen(
     if (showNavBarEditor) {
         NavBarEditorDialog(
             separateGroupsAndChats = stealth.separateGroupsAndChats,
-            channelsAvailable = showChannelsTab,
-            onSetSeparateGroups = { split ->
-                viewModel.updateGlobalStealth { c -> c.copy(separateGroupsAndChats = split) }
-            },
+            separateChannelsTab = stealth.separateChannelsTab,
+            channelsAvailable = !stealth.hideChannels,
+            onSetSeparateGroups = setSeparateGroups,
+            onSetSeparateChannels = setSeparateChannels,
             onDismiss = { showNavBarEditor = false }
         )
     }
@@ -1319,23 +1317,8 @@ fun HomeScreen(
                     ) {
                         // Left circular control
                         Box(modifier = Modifier.align(Alignment.CenterStart)) {
-                            if (chromeTab == 3) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(34.dp)
-                                        .clip(CircleShape)
-                                        .background(iosCircleBg)
-                                        .clickable { showThemePickerDialog = true },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Palette,
-                                        contentDescription = appString(R.string.theme_picker_theme),
-                                        tint = colors.textPrimary,
-                                        modifier = Modifier.size(19.dp)
-                                    )
-                                }
-                            } else {
+                            // The Settings tab has no menu: theme and everything else live in Settings.
+                            if (chromeTab != 3) {
                                 Box(
                                     modifier = Modifier
                                         .size(34.dp)
@@ -1356,27 +1339,11 @@ fun HomeScreen(
                                     onDismissRequest = { overflowExpanded = false }
                                 ) {
                                     DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.ui_home_appearance_new_chat)) },
-                                        leadingIcon = { Icon(Icons.Rounded.ChatBubbleOutline, null) },
-                                        onClick = {
-                                            overflowExpanded = false
-                                            showQuickContactPicker = true
-                                        }
-                                    )
-                                    DropdownMenuItem(
                                         text = { Text(stringResource(R.string.ui_home_linked_devices)) },
                                         leadingIcon = { Icon(Icons.Rounded.QrCode2, null) },
                                         onClick = {
                                             overflowExpanded = false
                                             showPairingDialog = true
-                                        }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.ui_home_switch_account)) },
-                                        leadingIcon = { Icon(Icons.Rounded.ManageAccounts, null) },
-                                        onClick = {
-                                            overflowExpanded = false
-                                            showAccountSwitcherSheet = true
                                         }
                                     )
                                     DropdownMenuItem(
@@ -1418,44 +1385,11 @@ fun HomeScreen(
                                         }
                                     )
                                     DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.ui_home_check_for_updates)) },
-                                        leadingIcon = { Icon(Icons.Rounded.SystemUpdate, null) },
-                                        onClick = {
-                                            overflowExpanded = false
-                                            viewModel.checkForUpdates(silent = false)
-                                        }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.ui_home_report_bug_feedback)) },
-                                        leadingIcon = { Icon(Icons.Rounded.BugReport, null) },
-                                        onClick = {
-                                            overflowExpanded = false
-                                            activeFeedbackType = GitHubFeedbackType.BUG
-                                        }
-                                    )
-                                    DropdownMenuItem(
                                         text = { Text(appString(R.string.home_home_appearance, homeAppearance.layoutPreset.label)) },
                                         leadingIcon = { Icon(Icons.Rounded.Tune, null) },
                                         onClick = {
                                             overflowExpanded = false
                                             showHomeAppearanceSheet = true
-                                        }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text(appString(R.string.home_theme, stealth.themeMode.label)) },
-                                        leadingIcon = { Icon(Icons.Rounded.Palette, null) },
-                                        onClick = {
-                                            overflowExpanded = false
-                                            showThemePickerDialog = true
-                                        }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.ui_home_message_history)) },
-                                        leadingIcon = { Icon(Icons.Rounded.History, null) },
-                                        onClick = {
-                                            overflowExpanded = false
-                                            messageHistoryChatFilter = null
-                                            showMessageHistorySheet = true
                                         }
                                     )
                                     DropdownMenuItem(
@@ -1472,22 +1406,6 @@ fun HomeScreen(
                                         onClick = {
                                             overflowExpanded = false
                                             showScheduledSheet = true
-                                        }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.ui_home_media_vault)) },
-                                        leadingIcon = { Icon(Icons.Rounded.Shield, null) },
-                                        onClick = {
-                                            overflowExpanded = false
-                                            showMediaVaultSheet = true
-                                        }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.ui_home_sticker_studio)) },
-                                        leadingIcon = { Icon(Icons.Rounded.AutoFixHigh, null) },
-                                        onClick = {
-                                            overflowExpanded = false
-                                            showStickerStudioDialog = true
                                         }
                                     )
                                 }
@@ -1852,9 +1770,12 @@ fun HomeScreen(
                     }
                 },
                 onHideTab = { tabId ->
-                    setNavTabVisible(tabId, visible = false) { split ->
-                        viewModel.updateGlobalStealth { c -> c.copy(separateGroupsAndChats = split) }
-                    }
+                    setNavTabVisible(
+                        tabId,
+                        visible = false,
+                        onSetSeparateGroups = setSeparateGroups,
+                        onSetSeparateChannels = setSeparateChannels
+                    )
                 },
                 onEditTabs = { showNavBarEditor = true },
                 separateGroupsAndChats = stealth.separateGroupsAndChats,
@@ -1931,11 +1852,6 @@ fun HomeScreen(
                 isTabActive = isActive,
                 highlightTelegramInSettings = highlightTelegramInSettings,
                 onTelegramHighlightConsumed = onTelegramSettingsHighlightConsumed,
-                onOpenStarredChats = {
-                    settingsScreenOpen = false
-                    viewModel.selectFilter(HomeFilterChip.FAVORITES)
-                    onSelectTab(0)
-                },
                 onOpenMessageHistory = {
                     messageHistoryChatFilter = null
                     showMessageHistorySheet = true
@@ -2551,46 +2467,6 @@ fun HomeScreen(
                 showContactQrSheet = false
                 onOpenChat(jid)
             }
-        )
-    }
-
-    if (showThemePickerDialog) {
-        ThemePickerDialog(
-            selectedTheme = stealth.themeMode,
-            onSelectTheme = { viewModel.setThemeMode(it) },
-            extraContent = {
-                com.wa.beastclient.ui.components.StyleStudioSection(
-                    iconPack = stealth.iconPack,
-                    onSelectIconPack = { viewModel.setIconPack(it) },
-                    tickStyle = stealth.tickStyle,
-                    onSelectTickStyle = { viewModel.setTickStyle(it) },
-                    bubbleStyle = stealth.bubbleStyle,
-                    onSelectBubbleStyle = { viewModel.setBubbleStyle(it) },
-                    themeMode = stealth.themeMode
-                )
-            },
-            onDismiss = { showThemePickerDialog = false },
-            selectedAccent = stealth.accentColor,
-            onSelectAccent = { viewModel.setAccentColor(it) },
-            followSystemTheme = stealth.followSystemTheme,
-            onToggleFollowSystemTheme = { viewModel.setFollowSystemTheme(it) },
-            pureBlackOled = stealth.pureBlackOled,
-            onTogglePureBlackOled = { viewModel.setPureBlackOled(it) },
-            dynamicMaterialYou = stealth.dynamicMaterialYou,
-            onToggleDynamicMaterialYou = { viewModel.setDynamicMaterialYou(it) },
-            bubbleCornerRadiusDp = stealth.bubbleCornerRadiusDp,
-            onBubbleCornerRadiusChange = { viewModel.setBubbleCornerRadiusDp(it) },
-            bubbleTails = stealth.bubbleTails,
-            onToggleBubbleTails = { viewModel.setBubbleTails(it) },
-            bubbleTailOnTop = stealth.bubbleTailOnTop,
-            onToggleBubbleTailOnTop = { on -> viewModel.updateGlobalStealth { c -> c.copy(bubbleTailOnTop = on) } },
-            customOutgoingBubbleArgb = stealth.customOutgoingBubbleArgb,
-            customIncomingBubbleArgb = stealth.customIncomingBubbleArgb,
-            onCustomBubbleColorsChange = { outArgb, inArgb -> viewModel.setCustomBubbleColors(outArgb, inArgb) },
-            selectedFontStyle = stealth.fontStyle,
-            hasImportedFont = stealth.customFontPath.isNotBlank(),
-            onSelectFontStyle = { viewModel.setFontStyle(it) },
-            onImportCustomFontUri = { viewModel.importCustomFontFromUri(it) }
         )
     }
 
@@ -7448,43 +7324,6 @@ internal fun SettingsProfileRow(
     }
 }
 
-/** One of the four shortcut tiles under the profile: starred, history, vault and stickers. */
-@Composable
-internal fun SettingsQuickTile(
-    icon: ImageVector,
-    label: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val colors = LocalWaColors.current
-    Surface(
-        shape = RoundedCornerShape(WuppRadius.XLarge),
-        color = colors.elevatedBar,
-        modifier = modifier
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .clickable(role = Role.Button, onClick = onClick)
-                .padding(horizontal = 4.dp, vertical = 14.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
-        ) {
-            SettingsIconDisc(icon = icon)
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = label,
-                color = colors.textPrimary,
-                fontSize = WuppTextSize.BodySmall,
-                fontWeight = FontWeight.Medium,
-                textAlign = TextAlign.Center,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-    }
-}
-
 /** The big Offline mode switch at the top of the Stealth page. It lights up while it's on. */
 @Composable
 internal fun StealthOfflineHero(
@@ -7556,7 +7395,6 @@ private fun ToolsVaultTab(
     isTabActive: Boolean = false,
     highlightTelegramInSettings: Boolean = false,
     onTelegramHighlightConsumed: () -> Unit = {},
-    onOpenStarredChats: () -> Unit = {},
     onOpenMessageHistory: () -> Unit = {},
     onOpenMediaVault: () -> Unit = {},
     onOpenStickerStudio: () -> Unit = {},
@@ -8056,40 +7894,6 @@ private fun ToolsVaultTab(
                     )
                 }
 
-                item(key = "settings_quick_tiles") {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(IntrinsicSize.Min),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        SettingsQuickTile(
-                            icon = WuppGlyphs.QuickStarred,
-                            label = stringResource(R.string.settings_tile_starred),
-                            onClick = onOpenStarredChats,
-                            modifier = Modifier.weight(1f).fillMaxHeight()
-                        )
-                        SettingsQuickTile(
-                            icon = WuppGlyphs.QuickHistory,
-                            label = stringResource(R.string.settings_tile_history),
-                            onClick = onOpenMessageHistory,
-                            modifier = Modifier.weight(1f).fillMaxHeight()
-                        )
-                        SettingsQuickTile(
-                            icon = WuppGlyphs.QuickVault,
-                            label = stringResource(R.string.settings_tile_vault),
-                            onClick = onOpenMediaVault,
-                            modifier = Modifier.weight(1f).fillMaxHeight()
-                        )
-                        SettingsQuickTile(
-                            icon = WuppGlyphs.QuickStickers,
-                            label = stringResource(R.string.settings_tile_stickers),
-                            onClick = onOpenStickerStudio,
-                            modifier = Modifier.weight(1f).fillMaxHeight()
-                        )
-                    }
-                }
-
                 item(key = "settings_landing_you") {
                     ExpressiveSegmentedGroup(title = "") {
                         ExpressiveSegmentedActionRow(
@@ -8526,24 +8330,6 @@ private fun ToolsVaultTab(
                 item(key = "settings_stealth_screen") {
                     ExpressiveSegmentedGroup(title = groupTitle(SettingsCategory.STEALTH, stringResource(R.string.settings_group_on_screen))) {
                         ExpressiveSegmentedSwitchRow(
-                            icon = WuppGlyphs.Mask,
-                            title = appString(R.string.ui_per_chat_quick_controls_hide_names_dps_in_chats),
-                            checked = stealth.hideChatContactNames && stealth.hideChatProfilePictures,
-                            position = ExpressiveSegmentPosition.MIDDLE,
-                            onInfoClick = {
-                                infoDialogContent = appString(R.string.ui_per_chat_quick_controls_hide_names_dps_in_chats) to
-                                    appString(R.string.home_turns_on_both_contact_name_masking)
-                            },
-                            onCheckedChange = { enabled ->
-                                viewModel.updateGlobalStealth { c ->
-                                    c.copy(
-                                        hideChatContactNames = enabled,
-                                        hideChatProfilePictures = enabled
-                                    )
-                                }
-                            }
-                        )
-                        ExpressiveSegmentedSwitchRow(
                             icon = WuppGlyphs.NameTag,
                             title = appString(R.string.home_hide_contact_names_in_chats),
                             checked = stealth.hideChatContactNames,
@@ -8897,9 +8683,10 @@ private fun ToolsVaultTab(
                 item(key = "settings_home_list") {
                     ExpressiveSegmentedGroup(title = groupTitle(SettingsCategory.HOME_SCREEN, stringResource(R.string.settings_group_chat_list))) {
                         val navAppearance by HomeAppearanceManager.config.collectAsStateWithLifecycle()
+                        // Every tab the editor lists: Groups always, Channels unless channels are hidden.
                         val navOrderAll = resolveHomeTabOrder(
-                            separateGroupsAndChats = stealth.separateGroupsAndChats,
-                            separateChannelsTab = stealth.separateChannelsTab && !stealth.hideChannels,
+                            separateGroupsAndChats = true,
+                            separateChannelsTab = !stealth.hideChannels,
                             hiddenNavTabs = emptySet()
                         )
                         val navOrderVisible = resolveHomeTabOrder(
@@ -8913,37 +8700,6 @@ private fun ToolsVaultTab(
                             subtitle = appString(R.string.home_of_tabs_visible, navOrderVisible.size, navOrderAll.size),
                             position = ExpressiveSegmentPosition.BOTTOM,
                             onClick = { onOpenNavBarEditor() }
-                        )
-                        ExpressiveSegmentedSwitchRow(
-                            icon = WuppGlyphs.GroupsSplit,
-                            title = stringResource(R.string.settings_look_separate_groups_title),
-                            checked = stealth.separateGroupsAndChats,
-                            position = ExpressiveSegmentPosition.MIDDLE,
-                            onInfoClick = {
-                                infoDialogContent = context.getString(R.string.settings_look_separate_groups_title) to
-                                    context.getString(R.string.settings_look_separate_groups_subtitle)
-                            },
-                            onCheckedChange = {
-                                viewModel.updateGlobalStealth { c -> c.copy(separateGroupsAndChats = it) }
-                            }
-                        )
-                        ExpressiveSegmentedSwitchRow(
-                            icon = WuppGlyphs.ChannelSplit,
-                            title = stringResource(R.string.settings_look_separate_channels_title),
-                            checked = stealth.separateChannelsTab,
-                            position = ExpressiveSegmentPosition.MIDDLE,
-                            onInfoClick = {
-                                infoDialogContent = context.getString(R.string.settings_look_separate_channels_title) to
-                                    context.getString(R.string.settings_look_separate_channels_subtitle)
-                            },
-                            onCheckedChange = { enabled ->
-                                viewModel.updateGlobalStealth { c ->
-                                    c.copy(
-                                        separateChannelsTab = enabled,
-                                        hideChannels = if (enabled) false else c.hideChannels
-                                    )
-                                }
-                            }
                         )
                         ExpressiveSegmentedSwitchRow(
                             icon = WuppGlyphs.MegaphoneSlash,
@@ -9672,26 +9428,13 @@ private fun ToolsVaultTab(
             if (showHelp) {
                 item(key = "settings_help") {
                     ExpressiveSegmentedGroup(title = groupTitle(SettingsCategory.HELP)) {
-                        ExpressiveSegmentedActionRow(
-                            icon = WuppGlyphs.Bug,
-                            title = appString(R.string.home_report_a_bug_issue),
-                            subtitle = appString(R.string.home_open_a_pre_filled_bug_report),
-                            position = ExpressiveSegmentPosition.MIDDLE,
-                            onClick = { onOpenFeedback(GitHubFeedbackType.BUG) }
-                        )
-                        ExpressiveSegmentedActionRow(
-                            icon = WuppGlyphs.Bulb,
-                            title = appString(R.string.home_request_a_feature),
-                            subtitle = appString(R.string.home_suggest_improvements_on_github),
-                            position = ExpressiveSegmentPosition.MIDDLE,
-                            onClick = { onOpenFeedback(GitHubFeedbackType.FEATURE) }
-                        )
+                        // One row: the form itself switches between bug, feature and feedback.
                         ExpressiveSegmentedActionRow(
                             icon = WuppGlyphs.FeedbackStar,
                             title = appString(R.string.home_give_feedback),
-                            subtitle = appString(R.string.home_share_thoughts_on_github),
+                            subtitle = appString(R.string.settings_help_feedback_sub),
                             position = ExpressiveSegmentPosition.MIDDLE,
-                            onClick = { onOpenFeedback(GitHubFeedbackType.FEEDBACK) }
+                            onClick = { onOpenFeedback(GitHubFeedbackType.BUG) }
                         )
                         val hasPendingCrash = AppLogManager.hasCrashLog(context)
                         ExpressiveSegmentedActionRow(

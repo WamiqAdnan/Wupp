@@ -26,7 +26,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AcUnit
 import androidx.compose.material.icons.rounded.Bolt
@@ -564,90 +563,6 @@ fun ThemeSelectorGrid(
             }
         }
     }
-}
-
-@Composable
-fun ThemePickerDialog(
-    selectedTheme: WuppThemeMode,
-    onSelectTheme: (WuppThemeMode) -> Unit,
-    onDismiss: () -> Unit,
-    selectedAccent: WuppAccentColor = WuppAccentColor.DEFAULT,
-    onSelectAccent: ((WuppAccentColor) -> Unit)? = null,
-    followSystemTheme: Boolean = false,
-    onToggleFollowSystemTheme: ((Boolean) -> Unit)? = null,
-    pureBlackOled: Boolean = false,
-    onTogglePureBlackOled: ((Boolean) -> Unit)? = null,
-    dynamicMaterialYou: Boolean = false,
-    onToggleDynamicMaterialYou: ((Boolean) -> Unit)? = null,
-    bubbleCornerRadiusDp: Int = 17,
-    onBubbleCornerRadiusChange: ((Int) -> Unit)? = null,
-    bubbleTails: Boolean = true,
-    onToggleBubbleTails: ((Boolean) -> Unit)? = null,
-    bubbleTailOnTop: Boolean = false,
-    onToggleBubbleTailOnTop: ((Boolean) -> Unit)? = null,
-    customOutgoingBubbleArgb: Long = 0L,
-    customIncomingBubbleArgb: Long = 0L,
-    onCustomBubbleColorsChange: ((Long, Long) -> Unit)? = null,
-    selectedFontStyle: WuppFontStyle = WuppFontStyle.ROBO_CLEAN,
-    hasImportedFont: Boolean = false,
-    onSelectFontStyle: ((WuppFontStyle) -> Unit)? = null,
-    onImportCustomFontUri: ((Uri) -> Unit)? = null,
-    extraContent: (@Composable () -> Unit)? = null
-) {
-    val colors = LocalWaColors.current
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = colors.elevatedBar,
-        titleContentColor = colors.textPrimary,
-        textContentColor = colors.textSecondary,
-        title = {
-            Text(
-                text = stringResource(R.string.ui_theme_picker_themes_oled_fonts),
-                fontWeight = FontWeight.SemiBold,
-                fontSize = WuppTextSize.Headline
-            )
-        },
-        text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(420.dp)
-                    .verticalScroll(rememberScrollState())
-            ) {
-                ThemeSelectorGrid(
-                    selectedTheme = selectedTheme,
-                    onSelectTheme = onSelectTheme,
-                    selectedAccent = selectedAccent,
-                    onSelectAccent = onSelectAccent,
-                    followSystemTheme = followSystemTheme,
-                    onToggleFollowSystemTheme = onToggleFollowSystemTheme,
-                    pureBlackOled = pureBlackOled,
-                    onTogglePureBlackOled = onTogglePureBlackOled,
-                    dynamicMaterialYou = dynamicMaterialYou,
-                    onToggleDynamicMaterialYou = onToggleDynamicMaterialYou,
-                    bubbleCornerRadiusDp = bubbleCornerRadiusDp,
-                    onBubbleCornerRadiusChange = onBubbleCornerRadiusChange,
-                    bubbleTails = bubbleTails,
-                    onToggleBubbleTails = onToggleBubbleTails,
-                    bubbleTailOnTop = bubbleTailOnTop,
-                    onToggleBubbleTailOnTop = onToggleBubbleTailOnTop,
-                    customOutgoingBubbleArgb = customOutgoingBubbleArgb,
-                    customIncomingBubbleArgb = customIncomingBubbleArgb,
-                    onCustomBubbleColorsChange = onCustomBubbleColorsChange,
-                    selectedFontStyle = selectedFontStyle,
-                    hasImportedFont = hasImportedFont,
-                    onSelectFontStyle = onSelectFontStyle,
-                    onImportCustomFontUri = onImportCustomFontUri,
-                    extraContent = extraContent
-                )
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.common_done), color = colors.brightGreen)
-            }
-        }
-    )
 }
 
 @Composable
