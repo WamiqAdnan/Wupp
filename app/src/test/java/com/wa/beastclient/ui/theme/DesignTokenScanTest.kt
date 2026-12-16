@@ -94,7 +94,7 @@ class DesignTokenScanTest {
             "com/wa/beastclient/ui/components/InlineTimestampMessage.kt" to 1,
             "com/wa/beastclient/ui/components/LocationMessageHelper.kt" to 15,
             "com/wa/beastclient/ui/components/MediaVaultSheet.kt" to 1,
-            "com/wa/beastclient/ui/components/OutboundMediaPreviewDialog.kt" to 9,
+            "com/wa/beastclient/ui/components/OutboundMediaPreviewDialog.kt" to 2,
             "com/wa/beastclient/ui/components/PhotoEditor.kt" to 10,
             "com/wa/beastclient/ui/components/ProfilePhotoLightbox.kt" to 5,
             "com/wa/beastclient/ui/components/QuickContactDialog.kt" to 2,

@@ -63,8 +63,8 @@ object WuppRadius {
  * use [LocalWaColors] instead.
  */
 object WuppFixedColors {
-    /** Wupp green on always-dark screens: send, progress, selected. */
-    val Accent = Color(0xFF2BC46D)
+    /** Green on always-dark screens: send, progress, selected. WhatsApp's dark-mode green. */
+    val Accent = Color(0xFF21C063)
     /** Dark ink on top of [Accent] and other bright buttons. */
     val OnAccent = Color(0xFF0C1317)
     /** Background of always-dark screens. */
@@ -75,4 +75,18 @@ object WuppFixedColors {
     val Danger = Color(0xFFE53935)
     /** The disc behind a music file's headphones in a chat, like WhatsApp's orange. */
     val MusicFile = Color(0xFFF5A623)
+
+    // The photo and video preview before sending, measured from WhatsApp's own screen.
+    /** Round buttons along the top, and the Filters pill. */
+    val PreviewButton = Color(0xFF090E11)
+    /** The HD button while HD is off: a darker disc. */
+    val PreviewButtonOff = Color(0xFF030507)
+    /** The "Add a caption…" bar. */
+    val PreviewCaption = Color(0xFF12181C)
+    /** The full-width bar behind the chat name and Send. */
+    val PreviewBar = Color(0xFF0A1014)
+    /** The chat-name chip on that bar. */
+    val PreviewChip = Color(0xFF20272B)
+    /** Text on that chip. */
+    val PreviewChipText = Color(0xFFEAEDEE)
 }

@@ -18,10 +18,12 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -41,13 +43,14 @@ import coil3.compose.AsyncImage
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.automirrored.rounded.Undo
+import androidx.compose.material.icons.outlined.AddPhotoAlternate
+import androidx.compose.material.icons.outlined.CropRotate
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.EmojiEmotions
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Collections
-import androidx.compose.material.icons.rounded.CropRotate
-import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.EmojiEmotions
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.CircularProgressIndicator
 import com.wa.beastclient.ui.icons.Icon
@@ -67,6 +70,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -363,8 +367,9 @@ fun OutboundMediaPreviewDialog(
         )
     }
 
-    val darkOrbBg = Color(0xFF14171A)
-    val darkOrbBorder = Color.White.copy(alpha = 0.08f)
+    // WhatsApp's preview: flat dark discs with no outline.
+    val darkOrbBg = WuppFixedColors.PreviewButton
+    val darkOrbBorder = Color.Transparent
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -481,38 +486,60 @@ fun OutboundMediaPreviewDialog(
                 } else {
                     val filterInteraction = remember { MutableInteractionSource() }
                     val filterActive = activeFilter != PhotoFilterPreset.NORMAL
-                    Row(
+                    // Like WhatsApp: a small up arrow over a flat dark pill. Tapping either, or
+                    // swiping up on them, opens the filters.
+                    Column(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
-                            .padding(bottom = 128.dp)
-                            .expressivePressScale(filterInteraction, pressedScale = 0.94f)
-                            .clip(CircleShape)
-                            .background(Color(0x99161A1E))
-                            .border(
-                                width = 0.65.dp,
-                                color = if (filterActive) Color.White.copy(alpha = 0.35f) else Color.White.copy(alpha = 0.14f),
-                                shape = CircleShape
-                            )
-                            .clickable(
-                                interactionSource = filterInteraction,
-                                indication = null
-                            ) { showFilterBar = true }
-                            .padding(horizontal = 14.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            .padding(bottom = 140.dp)
+                            .pointerInput(Unit) {
+                                detectVerticalDragGestures { change, dragAmount ->
+                                    if (dragAmount < -6f) {
+                                        change.consume()
+                                        showFilterBar = true
+                                    }
+                                }
+                            },
+                        horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.AutoAwesome,
-                            contentDescription = appString(R.string.outbound_media_preview_filters),
+                            imageVector = Icons.Rounded.KeyboardArrowUp,
+                            contentDescription = null,
                             tint = Color.White,
-                            modifier = Modifier.size(15.dp)
+                            modifier = Modifier
+                                .size(28.dp)
+                                .clickable(
+                                    interactionSource = filterInteraction,
+                                    indication = null
+                                ) { showFilterBar = true }
                         )
-                        Text(
-                            text = if (filterActive) appString(R.string.outbound_media_preview_filter, activeFilter.label) else appString(R.string.outbound_media_preview_filters),
-                            color = Color.White,
-                            fontSize = WuppTextSize.BodySmall,
-                            fontWeight = FontWeight.Medium
-                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Row(
+                            modifier = Modifier
+                                .expressivePressScale(filterInteraction, pressedScale = 0.94f)
+                                .clip(CircleShape)
+                                .background(WuppFixedColors.PreviewButton)
+                                .clickable(
+                                    interactionSource = filterInteraction,
+                                    indication = null
+                                ) { showFilterBar = true }
+                                .padding(horizontal = 18.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.AutoAwesome,
+                                contentDescription = appString(R.string.outbound_media_preview_filters),
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = if (filterActive) appString(R.string.outbound_media_preview_filter, activeFilter.label) else appString(R.string.outbound_media_preview_filters),
+                                color = Color.White,
+                                fontSize = WuppTextSize.Body,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
                     }
                 }
             }
@@ -608,7 +635,7 @@ fun OutboundMediaPreviewDialog(
                         borderColor = darkOrbBorder
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Download,
+                            imageVector = Icons.Outlined.Download,
                             contentDescription = appString(R.string.outbound_media_preview_save_copy),
                             tint = Color.White,
                             modifier = Modifier.size(20.dp)
@@ -622,7 +649,8 @@ fun OutboundMediaPreviewDialog(
                         qualityMode == OutboundQualityMode.ORIGINAL -> "RAW"
                         else -> "HD"
                     }
-                    val hdColor = if (isHdActive) Color.White else Color.White.copy(alpha = 0.48f)
+                    // Off, WhatsApp greys the HD mark and darkens its disc.
+                    val hdColor = if (isHdActive) Color.White else Color.White.copy(alpha = 0.40f)
                     PreviewGlassOrbButton(
                         onClick = {
                             if (!staged.isVideo) {
@@ -643,8 +671,8 @@ fun OutboundMediaPreviewDialog(
                             }
                         },
                         enabled = !staged.isVideo,
-                        bgColor = darkOrbBg,
-                        borderColor = if (isHdActive) Color.White.copy(alpha = 0.24f) else darkOrbBorder
+                        bgColor = if (isHdActive) darkOrbBg else WuppFixedColors.PreviewButtonOff,
+                        borderColor = darkOrbBorder
                     ) {
                         Box(
                             modifier = Modifier
@@ -676,7 +704,7 @@ fun OutboundMediaPreviewDialog(
                             borderColor = if (isRotated) Color.White.copy(alpha = 0.28f) else darkOrbBorder
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.CropRotate,
+                                imageVector = Icons.Outlined.CropRotate,
                                 contentDescription = appString(R.string.outbound_media_preview_crop_and_rotate),
                                 tint = Color.White,
                                 modifier = Modifier.size(19.dp)
@@ -691,7 +719,7 @@ fun OutboundMediaPreviewDialog(
                             borderColor = if (hasStickers) Color.White.copy(alpha = 0.28f) else darkOrbBorder
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.EmojiEmotions,
+                                imageVector = Icons.Outlined.EmojiEmotions,
                                 contentDescription = appString(R.string.chat_sticker_panel_title),
                                 tint = Color.White,
                                 modifier = Modifier.size(19.dp)
@@ -724,7 +752,7 @@ fun OutboundMediaPreviewDialog(
                             borderColor = if (isPenActive) Color.White else darkOrbBorder
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.Edit,
+                                imageVector = Icons.Outlined.Edit,
                                 contentDescription = appString(R.string.outbound_media_preview_draw),
                                 tint = if (isPenActive) Color.Black else Color.White,
                                 modifier = Modifier.size(19.dp)
@@ -746,28 +774,24 @@ fun OutboundMediaPreviewDialog(
                             listOf(Color.Transparent, Color.Black.copy(alpha = 0.92f))
                         )
                     )
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                    .padding(top = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 // Row 1: Caption capsule + integrated (1) View Once button
                 Row(
                     modifier = Modifier
+                        .padding(horizontal = 12.dp)
                         .fillMaxWidth()
                         .heightIn(min = 48.dp, max = 112.dp)
                         .clip(RoundedCornerShape(WuppRadius.Sheet))
-                        .background(Color(0xFF121518))
-                        .border(
-                            width = 0.6.dp,
-                            color = Color.White.copy(alpha = 0.08f),
-                            shape = RoundedCornerShape(WuppRadius.Sheet)
-                        )
+                        .background(WuppFixedColors.PreviewCaption)
                         .padding(start = 14.dp, end = 10.dp, top = 6.dp, bottom = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Collections,
+                        imageVector = Icons.Outlined.AddPhotoAlternate,
                         contentDescription = if (onAddMore != null) stringResource(R.string.chat_media_add_more) else null,
-                        tint = Color.White.copy(alpha = if (onAddMore != null) 0.85f else 0.42f),
+                        tint = Color.White.copy(alpha = if (onAddMore != null) 1f else 0.42f),
                         modifier = Modifier
                             .then(
                                 if (onAddMore != null) {
@@ -777,7 +801,7 @@ fun OutboundMediaPreviewDialog(
                                         .padding(4.dp)
                                 } else Modifier
                             )
-                            .size(20.dp)
+                            .size(24.dp)
                     )
                     Spacer(modifier = Modifier.width(10.dp))
                     Box(
@@ -789,7 +813,7 @@ fun OutboundMediaPreviewDialog(
                         if (caption.isEmpty()) {
                             Text(
                                 text = stringResource(R.string.chat_media_add_caption),
-                                color = Color(0xFFA0A8B0),
+                                color = Color.White,
                                 fontSize = WuppTextSize.Title
                             )
                         }
@@ -865,8 +889,8 @@ fun OutboundMediaPreviewDialog(
                                 Icon(
                                     painter = painterResource(R.drawable.ic_view_once),
                                     contentDescription = com.wa.beastclient.core.i18n.appString(R.string.chat_view_once, ""),
-                                    tint = Color.White.copy(alpha = 0.86f),
-                                    modifier = Modifier.size(22.dp)
+                                    tint = Color.White,
+                                    modifier = Modifier.size(24.dp)
                                 )
                             }
                         }
@@ -877,7 +901,7 @@ fun OutboundMediaPreviewDialog(
                     LazyRow(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        contentPadding = PaddingValues(horizontal = 2.dp)
+                        contentPadding = PaddingValues(horizontal = 14.dp)
                     ) {
                         itemsIndexed(activeItems, key = { idx, item -> "${item.file.absolutePath}_$idx" }) { idx, item ->
                             val isSelected = idx == safeIndex
@@ -925,9 +949,12 @@ fun OutboundMediaPreviewDialog(
                     }
                 }
 
-                // Row 2: Recipient Pill (left) + Circular Vibrant Green Send Button (right)
+                // Row 2: chat name (left) and Send (right) on a full-width dark bar, like WhatsApp.
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(WuppFixedColors.PreviewBar)
+                        .padding(horizontal = 12.dp, vertical = 7.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
@@ -935,12 +962,12 @@ fun OutboundMediaPreviewDialog(
                         Box(
                             modifier = Modifier
                                 .clip(CircleShape)
-                                .background(Color(0xFF14171A))
+                                .background(WuppFixedColors.PreviewChip)
                                 .padding(horizontal = 15.dp, vertical = 8.dp)
                         ) {
                             Text(
                                 text = recipientLabel,
-                                color = Color(0xFF8C969E),
+                                color = WuppFixedColors.PreviewChipText,
                                 fontSize = WuppTextSize.BodySmall,
                                 fontWeight = FontWeight.Medium,
                                 maxLines = 1,
@@ -979,7 +1006,7 @@ fun OutboundMediaPreviewDialog(
                             Icon(
                                 imageVector = Icons.AutoMirrored.Rounded.Send,
                                 contentDescription = appString(R.string.chat_sticker_send),
-                                tint = Color(0xFF07130C),
+                                tint = WuppFixedColors.PreviewBar,
                                 modifier = Modifier.size(22.dp)
                             )
                         }
