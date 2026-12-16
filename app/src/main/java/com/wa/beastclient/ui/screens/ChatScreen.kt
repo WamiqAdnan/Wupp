@@ -4,7 +4,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.wa.beastclient.core.i18n.appString
 
 import android.Manifest
-import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -107,22 +106,15 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AddReaction
 import androidx.compose.material.icons.rounded.AlternateEmail
-import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.Call
-import androidx.compose.material.icons.rounded.CallMade
-import androidx.compose.material.icons.rounded.CallMissed
-import androidx.compose.material.icons.rounded.CallReceived
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Collections
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.EmojiEmotions
 import androidx.compose.material.icons.rounded.EventNote
-import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.HighQuality
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Image
@@ -131,10 +123,7 @@ import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.KeyboardDoubleArrowDown
-import androidx.compose.material.icons.rounded.LocationOn
-import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Mic
-import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.NotificationsOff
@@ -160,7 +149,6 @@ import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
@@ -186,17 +174,11 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.ToggleButton
-import androidx.compose.material3.ToggleButtonDefaults
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -213,7 +195,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -267,11 +248,9 @@ import androidx.compose.ui.zIndex
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
-import androidx.core.content.FileProvider
 import androidx.paging.LoadState
 import androidx.paging.compose.LazyPagingItems
 import androidx.paging.compose.collectAsLazyPagingItems
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -329,7 +308,6 @@ import com.wa.beastclient.ui.components.KeyboardImageReceiver
 import com.wa.beastclient.ui.components.AnimatedStickerImage
 import com.wa.beastclient.ui.components.ChatEmojiPickerDock
 import com.wa.beastclient.ui.components.ReactionQuickAddDialog
-import com.wa.beastclient.ui.components.ChatMediaVisibilitySelector
 import com.wa.beastclient.ui.components.DocumentMessageCard
 import com.wa.beastclient.ui.components.DoodleBackground
 import com.wa.beastclient.ui.components.ForwardMessageDialog
@@ -365,18 +343,15 @@ import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.ui.graphics.TransformOrigin
 import com.wa.beastclient.domain.appearance.HomeAppearanceManager
 import com.wa.beastclient.ui.components.TypingDots
-import com.wa.beastclient.ui.components.TailBubbleShape
 import com.wa.beastclient.ui.components.styledBubbleShape
 import com.wa.beastclient.ui.motion.WuppMotion
 import com.wa.beastclient.ui.components.CallMessageCard
 import com.wa.beastclient.ui.components.parseCallLog
 import com.wa.beastclient.ui.components.WuppGlassBottomBar
-import com.wa.beastclient.ui.components.WuppGlassCircleButton
 import com.wa.beastclient.ui.components.WuppGlassContainer
 import com.wa.beastclient.ui.components.WuppGlassTopBar
 import com.wa.beastclient.ui.components.scrollEdgeFade
 import com.wa.beastclient.ui.components.wuppBackdropSource
-import com.wa.beastclient.ui.components.whatsAppClusterInnerShape
 import com.wa.beastclient.ui.components.buildDocumentExportFileName
 import com.wa.beastclient.ui.components.deleteBeforeSelection
 import com.wa.beastclient.ui.components.expressivePressScale
@@ -1741,7 +1716,7 @@ fun ChatScreen(
         } else {
             val path = target.localMediaPath
             val fileReady = !path.isNullOrBlank() && File(path).let { it.exists() && it.length() > 0L }
-            if (fileReady && path != null) {
+            if (fileReady) {
                 com.wa.beastclient.data.media.VoiceTranscriptionManager.transcribeMessage(
                     context = context,
                     messageId = target.id,
@@ -1763,7 +1738,7 @@ fun ChatScreen(
             onSetupReady = {
                 val path = pendingTarget.localMediaPath
                 val fileReady = !path.isNullOrBlank() && File(path).let { it.exists() && it.length() > 0L }
-                if (fileReady && path != null) {
+                if (fileReady) {
                     com.wa.beastclient.data.media.VoiceTranscriptionManager.transcribeMessage(
                         context = context,
                         messageId = pendingTarget.id,
@@ -2926,7 +2901,7 @@ fun ChatScreen(
                                     isGroupChat &&
                                         !msg.isFromMe &&
                                         isVoiceOrMediaMsg &&
-                                        above?.msgType != msg.msgType
+                                        above.msgType != msg.msgType
                                     )
                                 val mentionDisplayResolver: ((String) -> String?)? =
                                     if (isGroupChat) {
@@ -7572,7 +7547,7 @@ internal fun MessageBubbleRow(
                 Spacer(modifier = Modifier.width(34.dp))
             }
         }
-        if (effectiveOutgoing && showQuickForward && onQuickForward != null) {
+        if (effectiveOutgoing && showQuickForward) {
             Box(
                 modifier = Modifier
                     .align(Alignment.CenterVertically)
@@ -7801,7 +7776,7 @@ internal fun MessageBubbleRow(
                     ) {
                         value = when {
                             hasQuotedThumb -> withContext(Dispatchers.IO) {
-                                decodeQuotedThumbnailBitmap(quotedMediaPath!!, qTypeUpper == "VIDEO")
+                                decodeQuotedThumbnailBitmap(quotedMediaPath, qTypeUpper == "VIDEO")
                             }
                             usePreviewThumb -> withContext(Dispatchers.IO) {
                                 MediaThumbs.loadSharp(quotedThumbContext, quotedPreviewId)
@@ -8918,7 +8893,7 @@ internal fun MessageBubbleRow(
             }
         }
         }
-        if (!effectiveOutgoing && showQuickForward && onQuickForward != null) {
+        if (!effectiveOutgoing && showQuickForward) {
             Box(
                 modifier = Modifier
                     .align(Alignment.CenterVertically)
@@ -9864,37 +9839,6 @@ private fun decodeImagePreviewMeta(path: String): MediaPreviewMeta {
     }.getOrElse { MediaPreviewMeta(null, 0, 0) }
 }
 
-private fun extractVideoThumbnailBitmap(path: String): Bitmap? {
-    val retriever = MediaMetadataRetriever()
-    return try {
-        retriever.setDataSource(path)
-        val durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
-        val maxUs = ((durationMs - 120L).coerceAtLeast(0L)) * 1_000L
-        val fast = decodeVideoFrameSafe(retriever, minOf(500_000L, maxUs), MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
-        if (fast != null && !isMostlyBlackFrame(fast)) return fast
-        var fallback: Bitmap? = fast
-        val probes = longArrayOf(
-            minOf(400_000L, maxUs),
-            minOf(1_100_000L, maxUs),
-            (durationMs * 500L).coerceAtMost(maxUs),
-            0L
-        )
-        for (tUs in probes) {
-            val frame = decodeVideoFrameSafe(retriever, tUs, MediaMetadataRetriever.OPTION_CLOSEST) ?: continue
-            if (!isMostlyBlackFrame(frame)) {
-                fallback?.recycle()
-                return frame
-            }
-            if (fallback == null) fallback = frame else frame.recycle()
-        }
-        fallback
-    } catch (_: Throwable) {
-        null
-    } finally {
-        runCatching { retriever.release() }
-    }
-}
-
 private fun decodeQuotedThumbnailBitmap(path: String, isVideo: Boolean): ImageBitmap? {
     val file = File(path)
     if (!file.exists() || file.length() <= 0L) return null
@@ -10005,7 +9949,7 @@ private fun resolveSenderDisplayInfo(
     ).firstOrNull().orEmpty()
 
     val rawPhone = when {
-        !meta?.phone.isNullOrBlank() -> meta!!.phone
+        !meta?.phone.isNullOrBlank() -> meta.phone
         canonicalJid.endsWith("@s.whatsapp.net") -> canonicalJid.substringBefore("@")
         jid.endsWith("@s.whatsapp.net") -> jid.substringBefore("@")
         altJid.endsWith("@s.whatsapp.net") -> altJid.substringBefore("@")

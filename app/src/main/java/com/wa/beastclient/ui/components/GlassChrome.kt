@@ -5,7 +5,6 @@ import com.wa.beastclient.core.i18n.appString
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.EaseOut
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
@@ -35,13 +34,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AccountCircle
-import androidx.compose.material.icons.rounded.Call
-import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.ChatBubble
-import androidx.compose.material.icons.rounded.DataUsage
-import androidx.compose.material.icons.rounded.Groups
-import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import com.wa.beastclient.ui.icons.Icon
 import androidx.compose.material3.MaterialTheme
@@ -1670,7 +1663,7 @@ fun WuppGlassNavBar(
         }
         if (hasTrailingOrb) {
             WuppGlassCircleButton(
-                onClick = { onTrailingActionClick?.invoke() },
+                onClick = { onTrailingActionClick() },
                 contentDescription = trailingActionDescription.ifBlank { appString(R.string.glass_chrome_quick_action) },
                 imageVector = trailingActionIcon,
                 drawableRes = trailingActionDrawableRes,

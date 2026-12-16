@@ -6,8 +6,6 @@ import com.wa.beastclient.core.i18n.appString
 import android.net.Uri
 import android.widget.Toast
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -777,7 +775,7 @@ private fun StatusGroupPage(
                         .clip(RoundedCornerShape(WuppRadius.XLarge))
                         .then(
                             if (senderTapEnabled) {
-                                Modifier.clickable { onOpenSenderProfile?.invoke(current.senderJid) }
+                                Modifier.clickable { onOpenSenderProfile(current.senderJid) }
                             } else {
                                 Modifier
                             }

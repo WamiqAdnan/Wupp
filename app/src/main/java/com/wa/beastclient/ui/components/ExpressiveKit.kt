@@ -7,10 +7,8 @@ import com.wa.beastclient.core.i18n.appString
 import androidx.compose.foundation.shape.CircleShape
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -31,13 +29,11 @@ import androidx.compose.material3.ripple
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import com.wa.beastclient.ui.icons.Icon
@@ -46,14 +42,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.ui.semantics.Role
-import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asComposePath
@@ -64,11 +58,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.wa.beastclient.ui.motion.WuppMotion
 import com.wa.beastclient.ui.theme.LocalWaColors
 import com.wa.beastclient.ui.theme.contrastingContentColor
 import com.wa.beastclient.ui.theme.WuppTextSize
-import com.wa.beastclient.ui.theme.WuppRadius
 
 enum class ExpressiveSegmentPosition {
     SINGLE,
@@ -221,61 +213,6 @@ fun ExpressiveIconBadge(
             contentDescription = contentDescription,
             tint = iconTint,
             modifier = Modifier.size(21.dp)
-        )
-    }
-}
-
-/**
- * Clean iOS/MB-inspired pill toggle switch with smooth spring thumb glide.
- */
-@Composable
-fun ExpressiveSwitch(
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
-) {
-    val colors = LocalWaColors.current
-    val trackColor by animateColorAsState(
-        targetValue = if (checked) {
-            colors.brightGreen
-        } else if (colors.isDark) {
-            Color.White.copy(alpha = 0.18f)
-        } else {
-            Color(0xFFCBD5E1)
-        },
-        animationSpec = WuppMotion.springLayout(),
-        label = "pill_switch_track"
-    )
-    val thumbOffset by animateDpAsState(
-        targetValue = if (checked) 18.dp else 2.dp,
-        animationSpec = WuppMotion.springGesture(),
-        label = "pill_switch_thumb"
-    )
-    val interactionSource = remember { MutableInteractionSource() }
-
-    Box(
-        modifier = Modifier
-            .size(width = 40.dp, height = 24.dp)
-            .clip(CircleShape)
-            .background(trackColor)
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = { onCheckedChange(!checked) }
-            ),
-        contentAlignment = Alignment.CenterStart
-    ) {
-        Box(
-            modifier = Modifier
-                .offset(x = thumbOffset)
-                .size(20.dp)
-                .shadow(
-                    elevation = 2.dp,
-                    shape = CircleShape,
-                    ambientColor = Color.Black.copy(alpha = 0.25f),
-                    spotColor = Color.Black.copy(alpha = 0.25f)
-                )
-                .clip(CircleShape)
-                .background(Color.White)
         )
     }
 }
@@ -574,15 +511,6 @@ fun ExpressiveSegmentedSliderRow(
             )
         }
     }
-}
-
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-fun expressiveTileShape(index: Int): Shape = when (index % 4) {
-    0 -> MaterialShapes.Cookie9Sided.toShape()
-    1 -> MaterialShapes.Sunny.toShape()
-    2 -> MaterialShapes.Clover4Leaf.toShape()
-    else -> MaterialShapes.SoftBurst.toShape()
 }
 
 internal fun clampMorphProgress(progress: Float): Float = progress.coerceIn(0f, 1f)

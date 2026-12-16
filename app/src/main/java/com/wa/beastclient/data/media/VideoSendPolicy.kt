@@ -52,9 +52,6 @@ object VideoSendPolicy {
         }
     }
 
-    /** True when the picture must be scaled down (never up) during conversion. */
-    fun needsDownscale(probe: VideoProbe): Boolean = probe.shortSidePx > MAX_SHORT_SIDE_PX
-
     /**
      * Output size (upright, even numbers) so the short side becomes [MAX_SHORT_SIDE_PX], or null when no
      * downscale is needed or the size is unknown. Never upscales.

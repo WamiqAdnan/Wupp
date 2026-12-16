@@ -1043,11 +1043,6 @@ class WaRealtimeService : Service() {
         }
     }
 
-    internal fun startFreshBridgeAfterRelink() {
-        promoteForeground(appString(R.string.wa_realtime_waiting_to_link_whatsapp))
-        initializeGoBridge()
-    }
-
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         // Every startForegroundService() needs a matching startForeground(). If the service is
         // already foreground Android accepts the earlier call; if it isn't (sticky restart, or a
@@ -3308,7 +3303,7 @@ class WaRealtimeService : Service() {
         _failedMediaIds.value = _failedMediaIds.value - id
         val existing = dao.getMessage(id)
         val existingHasFile = !existing?.localMediaPath.isNullOrBlank() &&
-            File(existing!!.localMediaPath!!).let { it.exists() && it.length() > 0L }
+            File(existing.localMediaPath).let { it.exists() && it.length() > 0L }
         if (existingHasFile) return
         val isUnavailableStub = json.optBoolean("isUnavailableStub", false)
         val requestedState = json.optString("viewOnceState")
@@ -6423,17 +6418,6 @@ class WaRealtimeService : Service() {
                 .getOrDefault("{}")
         }
 
-        fun rejectCallViaGoBridge(callFromJid: String, callId: String) {
-            if (callFromJid.isBlank() || callId.isBlank()) return
-            companionScope.launch {
-                runCatching {
-                    Whatsbridge::class.java
-                        .getMethod("rejectCall", String::class.java, String::class.java)
-                        .invoke(null, callFromJid, callId)
-                }
-            }
-        }
-
         private val presenceSubscribedAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
         /** Last real send per contact. Survives reconnects so a shaky network can't repeat it fast. */
         private val presenceLastSentAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
@@ -7616,7 +7600,7 @@ class WaRealtimeService : Service() {
                     ghostMentionEveryone = false,
                     forwardingScore = forwardingScore,
                     fanOut = true
-                ).map { Unit }
+                ).map { }
                 "CONTACT" -> {
                     val bodyLines = msg.body.trim().lines()
                     val name = bodyLines.firstOrNull()?.trim()?.ifBlank { "Contact" } ?: "Contact"
@@ -7631,7 +7615,7 @@ class WaRealtimeService : Service() {
                         quoted = null,
                         forwardingScore = forwardingScore,
                         fanOut = true
-                    ).map { Unit }
+                    ).map { }
                 }
                 "LOCATION" -> {
                     val parsedLoc = com.wa.beastclient.ui.components.parseLocationPayload(msg.body, msg.mimeType)
@@ -7646,7 +7630,7 @@ class WaRealtimeService : Service() {
                             quoted = null,
                             forwardingScore = forwardingScore,
                             fanOut = true
-                        ).map { Unit }
+                        ).map { }
                     } else {
                         sendTextMessage(
                             context = context,
@@ -7656,7 +7640,7 @@ class WaRealtimeService : Service() {
                             ghostMentionEveryone = false,
                             forwardingScore = forwardingScore,
                             fanOut = true
-                        ).map { Unit }
+                        ).map { }
                     }
                 }
                 "STICKER" -> sendMediaMessage(
@@ -7672,7 +7656,7 @@ class WaRealtimeService : Service() {
                     forwardingScore = forwardingScore,
                     fanOut = true,
                     reuseMediaFromId = msg.id
-                ).map { Unit }
+                ).map { }
                 "PTT", "AUDIO" -> sendMediaMessage(
                     context = context,
                     chatJid = targetJid,
@@ -7687,7 +7671,7 @@ class WaRealtimeService : Service() {
                     forwardingScore = forwardingScore,
                     fanOut = true,
                     reuseMediaFromId = msg.id
-                ).map { Unit }
+                ).map { }
                 "IMAGE" -> sendMediaMessage(
                     context = context,
                     chatJid = targetJid,
@@ -7702,7 +7686,7 @@ class WaRealtimeService : Service() {
                     forwardingScore = forwardingScore,
                     fanOut = true,
                     reuseMediaFromId = msg.id
-                ).map { Unit }
+                ).map { }
                 "VIDEO" -> sendMediaMessage(
                     context = context,
                     chatJid = targetJid,
@@ -7715,7 +7699,7 @@ class WaRealtimeService : Service() {
                     forwardingScore = forwardingScore,
                     fanOut = true,
                     reuseMediaFromId = msg.id
-                ).map { Unit }
+                ).map { }
                 else -> sendMediaMessage(
                     context = context,
                     chatJid = targetJid,
@@ -7728,7 +7712,7 @@ class WaRealtimeService : Service() {
                     forwardingScore = forwardingScore,
                     fanOut = true,
                     reuseMediaFromId = msg.id
-                ).map { Unit }
+                ).map { }
             }
         }
 

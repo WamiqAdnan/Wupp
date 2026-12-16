@@ -399,7 +399,7 @@ object ParticipantDisplayResolver {
         ).firstOrNull { isValidName(it) }?.trim().orEmpty()
 
         val rawPhone = when {
-            !meta?.phone.isNullOrBlank() -> meta!!.phone
+            !meta?.phone.isNullOrBlank() -> meta.phone
             canonicalJid.endsWith("@s.whatsapp.net", ignoreCase = true) -> canonicalJid.substringBefore("@")
             cleanJid.endsWith("@s.whatsapp.net", ignoreCase = true) -> cleanJid.substringBefore("@")
             altJid.endsWith("@s.whatsapp.net", ignoreCase = true) -> altJid.substringBefore("@")

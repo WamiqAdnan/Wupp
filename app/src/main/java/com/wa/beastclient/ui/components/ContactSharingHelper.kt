@@ -1,8 +1,5 @@
 package com.wa.beastclient.ui.components
 
-import android.content.Context
-import android.net.Uri
-import android.provider.ContactsContract
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -36,10 +33,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.wa.beastclient.ui.theme.WaColors
 import java.io.File
-import java.io.FileOutputStream
 import com.wa.beastclient.ui.theme.WuppTextSize
 import com.wa.beastclient.ui.theme.WuppRadius
 import androidx.compose.ui.res.stringResource
@@ -55,188 +50,6 @@ data class SharedContactPreview(
 )
 
 object ContactSharingHelper {
-
-    fun processPickedContact(context: Context, contactUri: Uri): SharedContactPreview? {
-        val cr = context.contentResolver
-        var displayName: String? = null
-        var primaryPhone: String? = null
-        var phoneTypeLabel = "Mobile"
-        val allPhones = mutableListOf<Pair<String, String>>()
-        var lookupKey: String? = null
-        var contactId: Long? = null
-
-        val uriStr = contactUri.toString()
-
-        // Path A: User picked directly from CommonDataKinds.Phone (ACTION_PICK with Phone.CONTENT_URI)
-        // This grants direct URI read permission for the selected phone number on ALL Android versions
-        if (uriStr.contains("data") || uriStr.contains("phone")) {
-            runCatching {
-                cr.query(
-                    contactUri,
-                    arrayOf(
-                        ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
-                        ContactsContract.CommonDataKinds.Phone.NUMBER,
-                        ContactsContract.CommonDataKinds.Phone.TYPE,
-                        ContactsContract.CommonDataKinds.Phone.LABEL,
-                        ContactsContract.CommonDataKinds.Phone.CONTACT_ID,
-                        ContactsContract.CommonDataKinds.Phone.LOOKUP_KEY
-                    ),
-                    null, null, null
-                )?.use { cursor ->
-                    if (cursor.moveToFirst()) {
-                        val nameIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
-                        if (nameIdx >= 0) displayName = cursor.getString(nameIdx)
-
-                        val numIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
-                        if (numIdx >= 0) primaryPhone = cursor.getString(numIdx)
-
-                        val typeIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.TYPE)
-                        val labelIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.LABEL)
-                        if (typeIdx >= 0) {
-                            val typeVal = cursor.getInt(typeIdx)
-                            val customLabel = if (labelIdx >= 0) cursor.getString(labelIdx) else null
-                            phoneTypeLabel = ContactsContract.CommonDataKinds.Phone.getTypeLabel(
-                                context.resources,
-                                typeVal,
-                                customLabel
-                            ).toString()
-                        }
-
-                        val idIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.CONTACT_ID)
-                        if (idIdx >= 0) contactId = cursor.getLong(idIdx)
-
-                        val keyIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.LOOKUP_KEY)
-                        if (keyIdx >= 0) lookupKey = cursor.getString(keyIdx)
-                    }
-                }
-            }
-        }
-
-        // Path B: General contact URI (e.g. Contacts.CONTENT_URI) or displayName still missing
-        if (displayName.isNullOrBlank() || primaryPhone.isNullOrBlank()) {
-            runCatching {
-                cr.query(
-                    contactUri,
-                    arrayOf(
-                        ContactsContract.Contacts._ID,
-                        ContactsContract.Contacts.LOOKUP_KEY,
-                        ContactsContract.Contacts.DISPLAY_NAME_PRIMARY
-                    ),
-                    null, null, null
-                )?.use { cursor ->
-                    if (cursor.moveToFirst()) {
-                        val idIdx = cursor.getColumnIndex(ContactsContract.Contacts._ID)
-                        if (idIdx >= 0 && contactId == null) contactId = cursor.getLong(idIdx)
-
-                        val keyIdx = cursor.getColumnIndex(ContactsContract.Contacts.LOOKUP_KEY)
-                        if (keyIdx >= 0 && lookupKey == null) lookupKey = cursor.getString(keyIdx)
-
-                        val nameIdx = cursor.getColumnIndex(ContactsContract.Contacts.DISPLAY_NAME_PRIMARY)
-                        if (nameIdx >= 0 && displayName.isNullOrBlank()) {
-                            displayName = cursor.getString(nameIdx)
-                        }
-                    }
-                }
-            }
-        }
-
-        // Path C: If we have contactId, try querying all phone numbers for this contact
-        val cid = contactId
-        if (cid != null) {
-            runCatching {
-                cr.query(
-                    ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
-                    arrayOf(
-                        ContactsContract.CommonDataKinds.Phone.NUMBER,
-                        ContactsContract.CommonDataKinds.Phone.TYPE,
-                        ContactsContract.CommonDataKinds.Phone.LABEL
-                    ),
-                    "${ContactsContract.CommonDataKinds.Phone.CONTACT_ID} = ?",
-                    arrayOf(cid.toString()),
-                    null
-                )?.use { cursor ->
-                    val numIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
-                    val typeIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.TYPE)
-                    val labelIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.LABEL)
-                    while (cursor.moveToNext()) {
-                        if (numIdx >= 0) {
-                            val num = cursor.getString(numIdx)
-                            if (!num.isNullOrBlank()) {
-                                val typeVal = if (typeIdx >= 0) cursor.getInt(typeIdx) else ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE
-                                val customLabel = if (labelIdx >= 0) cursor.getString(labelIdx) else null
-                                val label = ContactsContract.CommonDataKinds.Phone.getTypeLabel(
-                                    context.resources,
-                                    typeVal,
-                                    customLabel
-                                ).toString()
-                                allPhones.add(num to label)
-                                if (primaryPhone.isNullOrBlank()) {
-                                    primaryPhone = num
-                                    phoneTypeLabel = label
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // If primaryPhone is found but not in allPhones, add it
-        primaryPhone?.let { p ->
-            if (allPhones.none { it.first == p }) {
-                allPhones.add(0, p to phoneTypeLabel)
-            }
-        }
-
-        val effectiveName = displayName?.trim()?.ifBlank { null } ?: "Contact"
-        val effectivePhone = primaryPhone?.trim()?.ifBlank { null } ?: ""
-
-        // Try reading system vCard stream if lookupKey is present
-        var vcardText: String? = null
-        if (!lookupKey.isNullOrBlank()) {
-            val vcardUri = Uri.withAppendedPath(ContactsContract.Contacts.CONTENT_VCARD_URI, lookupKey)
-            runCatching {
-                cr.openInputStream(vcardUri)?.use { input ->
-                    val text = input.bufferedReader(Charsets.UTF_8).readText()
-                    if (text.contains("TEL", ignoreCase = true)) {
-                        vcardText = text
-                    }
-                }
-            }
-        }
-
-        // Fallback / standard generator: ensure TEL is included
-        if (vcardText.isNullOrBlank()) {
-            vcardText = buildVCard(
-                effectiveName,
-                if (allPhones.isNotEmpty()) allPhones else if (effectivePhone.isNotBlank()) listOf(effectivePhone to phoneTypeLabel) else emptyList()
-            )
-        }
-
-        // Write to cache .vcf file
-        val safeName = effectiveName.replace(Regex("[^a-zA-Z0-9._-]"), "_").ifBlank { "contact" }
-        val vcfDir = File(context.cacheDir, "shared_contacts").apply { if (!exists()) mkdirs() }
-        val vcfFile = File(vcfDir, "$safeName.vcf")
-        val writeSuccess = runCatching {
-            FileOutputStream(vcfFile).use { out ->
-                out.write(vcardText.toByteArray(Charsets.UTF_8))
-            }
-            true
-        }.getOrDefault(false)
-
-        if (!writeSuccess || !vcfFile.exists() || vcfFile.length() == 0L) {
-            return null
-        }
-
-        return SharedContactPreview(
-            displayName = effectiveName,
-            phoneNumber = effectivePhone,
-            phoneTypeLabel = phoneTypeLabel,
-            allPhones = allPhones,
-            vcfFile = vcfFile,
-            vcardText = vcardText ?: ""
-        )
-    }
 
     fun buildVCard(displayName: String, phones: List<Pair<String, String>>): String {
         return buildString {

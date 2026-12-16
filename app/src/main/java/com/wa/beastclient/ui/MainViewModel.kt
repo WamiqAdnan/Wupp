@@ -1029,10 +1029,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (_selectedGroupsListId.value == id) _selectedGroupsListId.value = null
     }
 
-    fun setChatListMembership(id: String, chatJid: String, member: Boolean) {
-        ChatListStore.setMembership(appContext, id, chatJid, member)
-    }
-
     /**
      * Opens the Archived screen.
      * @param groupFilter null = all archived threads, false = chats only, true = groups only
@@ -1334,12 +1330,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             else dao.searchInChat(chatJid, query.trim())
         }
 
-    suspend fun findMessageExistsInChat(chatJid: String, messageId: String): Boolean =
-        withContext(Dispatchers.IO) {
-            val id = messageId.trim()
-            id.isNotEmpty() && dao.getMessage(id)?.chatJid == chatJid
-        }
-
     fun observeEdits(messageId: String): Flow<List<MessageEditEntity>> =
         activeDaoFlow.flatMapLatest { it.observeMessageEdits(messageId) }
 
@@ -1365,11 +1355,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             if (nowVisible) appString(R.string.ghost_profile_switched_visible)
             else appString(R.string.ghost_profile_switched_ghost)
         )
-    }
-
-    fun toggleGhostPresence() {
-        val next = !stealthConfig.value.ghostPresence
-        viewModelScope.launch { WaRealtimeService.setGhostPresence(next) }
     }
 
     fun setThemeMode(themeMode: WuppThemeMode) {
@@ -2180,10 +2165,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
         }
-    }
-
-    fun deleteChatsLocally(jids: Collection<String>) {
-        deleteChats(jids, syncToWhatsApp = false)
     }
 
     fun deleteChats(jids: Collection<String>, syncToWhatsApp: Boolean) {
@@ -3090,20 +3071,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun sendStagedMedia(
-        chatJid: String,
-        staged: StagedOutboundMedia,
-        caption: String,
-        qualityMode: OutboundQualityMode,
-        isViewOnce: Boolean = false,
-        allowUnsavedColdStart: Boolean = false,
-        quoted: ChatMessage? = null
-    ) {
-        viewModelScope.launch {
-            sendStagedMediaNow(chatJid, staged, caption, qualityMode, isViewOnce, allowUnsavedColdStart, quoted)
-        }
-    }
-
     /**
      * Sends one staged item to several chats. The video is converted once, sent to each chat in
      * order, and the original staged copy is deleted at the end.
@@ -3405,13 +3372,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             msg.durationSec.coerceAtLeast(1)
         )
     }
-
-    fun isStickerFavorite(msg: ChatMessage): Boolean =
-        stickerFavoritesStore.isFavoriteAny(
-            sha256 = msg.mediaSha256,
-            localPath = msg.localMediaPath,
-            messageId = msg.id
-        )
 
     /** Copies a keyboard sticker before the keyboard's read grant is released, then sends it. */
     suspend fun sendKeyboardSticker(chatJid: String, uri: Uri, quoted: ChatMessage? = null) {
@@ -3771,11 +3731,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         showToast("Primary phone heartbeat reset (14d window refreshed)")
     }
 
-    fun simulate11DayHeartbeatGap() {
-        StealthMatrixManager.simulateElapsedDays(11)
-        showToast("Simulated 11 days elapsed -> 3 days until companion unlink warning active")
-    }
-
     fun verifyBulkNumbers(phonesCsv: String) {
         if (phonesCsv.isBlank()) return
         viewModelScope.launch {
@@ -3842,10 +3797,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setUpdatePopupEnabled(enabled: Boolean) {
         WuppUpdater.setPromptEnabled(appContext, enabled)
-    }
-
-    fun setAutoUpdateEnabled(enabled: Boolean) {
-        WuppUpdater.setAutoCheckEnabled(appContext, enabled)
     }
 
     fun setIncludePreReleases(enabled: Boolean) {

@@ -29,18 +29,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AcUnit
-import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.LocalFlorist
 import androidx.compose.material.icons.rounded.NightlightRound
-import androidx.compose.material.icons.rounded.PhoneIphone
 import androidx.compose.material.icons.rounded.LocalFireDepartment
-import androidx.compose.material.icons.rounded.Spa
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material.icons.rounded.WorkspacePremium
@@ -225,7 +221,7 @@ fun ThemeSelectorGrid(
                         value = dynamicMaterialYou && dynamicSupported,
                         enabled = dynamicSupported,
                         role = Role.Switch,
-                        onValueChange = { onToggleDynamicMaterialYou?.invoke(it) }
+                        onValueChange = { onToggleDynamicMaterialYou(it) }
                     )
                     .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -269,7 +265,7 @@ fun ThemeSelectorGrid(
                     .toggleable(
                         value = pureBlackOled,
                         role = Role.Switch,
-                        onValueChange = { onTogglePureBlackOled?.invoke(it) }
+                        onValueChange = { onTogglePureBlackOled(it) }
                     )
                     .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -447,7 +443,7 @@ fun ThemeSelectorGrid(
                     .toggleable(
                         value = bubbleTails,
                         role = Role.Switch,
-                        onValueChange = { onToggleBubbleTails?.invoke(it) }
+                        onValueChange = { onToggleBubbleTails(it) }
                     )
                     .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -930,7 +926,7 @@ fun WallpaperPickerDialog(
     ) { uri ->
         if (uri != null) {
             if (supportsPerChat && editThisChat) {
-                onPickChatCustomImage?.invoke(uri)
+                onPickChatCustomImage(uri)
             } else {
                 onPickCustomImage(uri)
             }
@@ -1100,7 +1096,7 @@ fun WallpaperPickerDialog(
                     TextButton(
                         onClick = {
                             if (supportsPerChat && editThisChat) {
-                                onResetChatToGlobal?.invoke() ?: onSelectChatUri?.invoke("")
+                                onResetChatToGlobal?.invoke() ?: onSelectChatUri("")
                             } else {
                                 onSelectUri("")
                             }
@@ -1142,7 +1138,7 @@ fun WallpaperPickerDialog(
                                 verticalArrangement = Arrangement.spacedBy(4.dp),
                                 modifier = Modifier.clickable {
                                     if (supportsPerChat && editThisChat) {
-                                        onSelectChatUri?.invoke(preset.storageUri)
+                                        onSelectChatUri(preset.storageUri)
                                     } else {
                                         onSelectUri(preset.storageUri)
                                     }

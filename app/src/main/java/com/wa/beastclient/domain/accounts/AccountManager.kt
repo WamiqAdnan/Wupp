@@ -104,9 +104,6 @@ object AccountManager {
         return File(baseDir, "wa_ui.db")
     }
 
-    fun prefsName(baseName: String, accountId: String = _activeAccountId.value): String =
-        scopedPrefsName(baseName, accountId)
-
     fun getScopedPreferences(
         context: Context,
         baseName: String,
@@ -227,10 +224,6 @@ object AccountManager {
         }
     }
 
-    fun bumpGeneration() {
-        _accountGeneration.value = _accountGeneration.value + 1L
-    }
-
     fun removeInactiveAccount(context: Context, accountId: String): Boolean {
         init(context)
         val cleanId = sanitizeAccountId(accountId)
@@ -309,23 +302,6 @@ object AccountManager {
             _accounts.value = existing
             persistLocked(registryPrefs(context), existing, _activeAccountId.value)
             return created
-        }
-    }
-
-    fun findAccountByIdentity(
-        ownJid: String,
-        ownLid: String = "",
-        excludeAccountId: String? = null
-    ): WuppAccount? {
-        val cleanExclude = excludeAccountId?.let(::sanitizeAccountId)
-        return _accounts.value.firstOrNull { acc ->
-            (cleanExclude == null || acc.id != cleanExclude) &&
-                isSameWhatsAppAccount(
-                    sourceJid = acc.ownJid,
-                    sourceLid = "",
-                    linkedJid = ownJid,
-                    linkedLid = ownLid
-                )
         }
     }
 

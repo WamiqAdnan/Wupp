@@ -182,17 +182,6 @@ class StickerFavoritesStore private constructor(context: Context) {
         return _favorites.value.contains(clean)
     }
 
-    fun isFavoriteAny(
-        sha256: String?,
-        localPath: String?,
-        messageId: String?
-    ): Boolean = isStickerMatchedByFavoriteKeys(
-        sha256 = sha256,
-        localPath = localPath,
-        messageId = messageId,
-        favoriteKeys = _favorites.value
-    )
-
     fun toggleFavoriteSticker(
         sha256: String?,
         localPath: String?,
@@ -317,18 +306,6 @@ class StickerFavoritesStore private constructor(context: Context) {
         saveManifest(next)
         _records.value = next
         _favorites.value = mergeKeys(loadFavoriteKeys(), next)
-    }
-
-    fun toggleFavorite(key: String): Boolean {
-        val clean = key.trim()
-        if (clean.isEmpty()) return false
-        return if (isFavorite(clean)) {
-            removeFavorite(clean)
-            false
-        } else {
-            addFavorite(clean)
-            true
-        }
     }
 
     fun addFavorite(key: String) {

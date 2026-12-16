@@ -340,18 +340,6 @@ interface WaDao {
     @Query("SELECT $SAFE_CONTACT_COLUMNS FROM contacts WHERE jid = :jid LIMIT 1")
     fun observeContact(jid: String): Flow<ContactEntity?>
 
-    @Query(
-        """
-        SELECT COUNT(*) FROM chats
-        WHERE is_archived = 1
-          AND is_community_parent = 0
-          AND jid NOT LIKE '%@newsletter'
-          AND jid != 'status@broadcast'
-          AND jid NOT LIKE '%@broadcast'
-        """
-    )
-    fun observeArchivedCount(): Flow<Int>
-
     @Query("SELECT $SAFE_CONTACT_COLUMNS FROM contacts")
     suspend fun getAllContactsOnce(): List<ContactEntity>
 
@@ -424,9 +412,6 @@ interface WaDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertChat(chat: ChatEntity)
-
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun upsertChats(chats: List<ChatEntity>)
 
     /**
      * Zeroes a chat's unread count. Only a chat that has one is written, so a chat already at 0
@@ -1115,23 +1100,8 @@ interface WaDao {
     )
     fun observePinnedMessages(chatJid: String, now: Long = System.currentTimeMillis()): Flow<List<MessageEntity>>
 
-    @Query(
-        """
-        SELECT $SAFE_MESSAGE_COLUMNS FROM messages
-        WHERE chat_jid = :chatJid
-          AND is_pinned = 1
-          AND (pinned_until = 0 OR pinned_until > :now)
-        ORDER BY pinned_at DESC
-        LIMIT 3
-        """
-    )
-    suspend fun getPinnedMessages(chatJid: String, now: Long = System.currentTimeMillis()): List<MessageEntity>
-
     @Query("UPDATE messages SET is_pinned = :isPinned, pinned_at = :pinnedAt, pinned_until = :pinnedUntil WHERE id = :messageId")
     suspend fun updateMessagePinnedStatus(messageId: String, isPinned: Boolean, pinnedAt: Long, pinnedUntil: Long)
-
-    @Query("UPDATE messages SET is_pinned = 0 WHERE chat_jid = :chatJid AND is_pinned = 1 AND pinned_until > 0 AND pinned_until <= :now")
-    suspend fun cleanExpiredPinnedMessages(chatJid: String, now: Long = System.currentTimeMillis())
 
     @Query(
         """
@@ -1325,20 +1295,6 @@ interface WaDao {
         """
     )
     suspend fun getRecentVisibleIncomingIds(chatJid: String, limit: Int): List<String>
-
-    @Query(
-        """
-        SELECT $SAFE_MESSAGE_COLUMNS FROM messages
-        WHERE chat_jid = :chatJid
-          AND msg_type IN ('PTT', 'AUDIO')
-          AND is_view_once = 0
-          AND view_once_state != 'STRIPPED'
-          AND (local_media_path IS NULL OR local_media_path = '')
-        ORDER BY timestamp DESC
-        LIMIT 25
-        """
-    )
-    suspend fun getUndownloadedAudioMessages(chatJid: String): List<MessageEntity>
 
     @Query(
         """
@@ -1875,9 +1831,6 @@ interface WaDao {
     @Query("SELECT * FROM statuses ORDER BY timestamp DESC")
     suspend fun getAllStatusesOnce(): List<StatusEntity>
 
-    @Query("SELECT * FROM statuses WHERE timestamp >= :sinceTimestamp ORDER BY timestamp DESC")
-    fun observeActiveStatuses(sinceTimestamp: Long): Flow<List<StatusEntity>>
-
     @Query("SELECT * FROM statuses WHERE timestamp < :cutoffTimestamp")
     suspend fun getExpiredStatuses(cutoffTimestamp: Long): List<StatusEntity>
 
@@ -1940,17 +1893,11 @@ interface WaDao {
     @Query("SELECT * FROM presence_logs ORDER BY timestamp DESC LIMIT 200")
     fun observeAllPresenceLogs(): Flow<List<PresenceLogEntity>>
 
-    @Query("SELECT * FROM presence_logs WHERE jid = :jid ORDER BY timestamp DESC LIMIT 100")
-    fun observePresenceLogsForJid(jid: String): Flow<List<PresenceLogEntity>>
-
     @Insert
     suspend fun insertProfileHistory(entry: ProfileHistoryEntity)
 
     @Query("SELECT * FROM profile_history ORDER BY captured_at DESC LIMIT 150")
     fun observeAllProfileHistory(): Flow<List<ProfileHistoryEntity>>
-
-    @Query("SELECT * FROM profile_history WHERE jid = :jid ORDER BY captured_at DESC")
-    fun observeProfileHistoryForJid(jid: String): Flow<List<ProfileHistoryEntity>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertPrivacyRule(rule: PrivacyRuleEntity)
@@ -1960,9 +1907,6 @@ interface WaDao {
 
     @Query("SELECT * FROM privacy_rules WHERE jid = :jid LIMIT 1")
     suspend fun getPrivacyRuleOnce(jid: String): PrivacyRuleEntity?
-
-    @Query("SELECT * FROM privacy_rules")
-    fun observeAllPrivacyRules(): Flow<List<PrivacyRuleEntity>>
 
     @Query("SELECT * FROM privacy_rules")
     suspend fun getAllPrivacyRules(): List<PrivacyRuleEntity>

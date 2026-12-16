@@ -120,55 +120,6 @@ class CustomStickerStore private constructor(private val appContext: Context) {
             item
         }
 
-    fun attachSoundToSticker(id: String, soundUri: Uri): Result<CustomStickerItem> =
-        runCatching {
-            val current = _stickers.value
-            val target = current.firstOrNull { it.id == id }
-                ?: error("Sticker not found: $id")
-            val (path, mime, duration) = copySoundUriToStickersDir(id, soundUri)
-            if (target.soundPath.isNotBlank() && target.soundPath != path) {
-                runCatching { File(target.soundPath).delete() }
-            }
-            val updatedItem = target.copy(
-                soundPath = path,
-                soundMimeType = mime,
-                soundDurationSec = duration
-            )
-            val updated = current.map { if (it.id == id) updatedItem else it }
-            saveManifest(updated)
-            _stickers.value = updated
-            updatedItem
-        }
-
-    fun attachSoundToSticker(id: String, soundFile: File, mimeType: String = ""): Result<CustomStickerItem> =
-        runCatching {
-            require(soundFile.exists() && soundFile.length() > 0L) { "Sound file not found: ${soundFile.absolutePath}" }
-            val current = _stickers.value
-            val target = current.firstOrNull { it.id == id }
-                ?: error("Sticker not found: $id")
-            val dir = stickersDir
-            if (!dir.exists()) dir.mkdirs()
-            val ext = soundFile.extension.lowercase().ifBlank { "ogg" }
-            val resolvedMime = mimeType.ifBlank { mimeForExtension(ext) }
-            val dest = File(dir, "${id}_sound.$ext")
-            if (soundFile.absolutePath != dest.absolutePath) {
-                soundFile.copyTo(dest, overwrite = true)
-            }
-            if (target.soundPath.isNotBlank() && target.soundPath != dest.absolutePath) {
-                runCatching { File(target.soundPath).delete() }
-            }
-            val duration = probeAudioDurationSec(dest)
-            val updatedItem = target.copy(
-                soundPath = dest.absolutePath,
-                soundMimeType = resolvedMime,
-                soundDurationSec = duration
-            )
-            val updated = current.map { if (it.id == id) updatedItem else it }
-            saveManifest(updated)
-            _stickers.value = updated
-            updatedItem
-        }
-
     fun deleteSticker(id: String): Boolean {
         val target = _stickers.value.firstOrNull { it.id == id } ?: return false
         runCatching { File(target.filePath).delete() }

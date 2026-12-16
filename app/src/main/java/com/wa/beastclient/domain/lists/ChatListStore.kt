@@ -138,17 +138,4 @@ object ChatListStore {
         ensureLoaded(context)
         save(context, lists.value.filterNot { it.id == id })
     }
-
-    /** Adds or removes one chat from one list (used by the chat menu). */
-    fun setMembership(context: Context, id: String, chatJid: String, member: Boolean) {
-        ensureLoaded(context)
-        val jid = chatJid.trim()
-        if (jid.isEmpty()) return
-        val next = lists.value.map { list ->
-            if (list.id != id) list
-            else if (member) list.copy(chatJids = (list.chatJids + jid).distinct().take(MAX_CHATS_PER_LIST))
-            else list.copy(chatJids = list.chatJids - jid)
-        }
-        save(context, next)
-    }
 }
