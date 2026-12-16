@@ -53,6 +53,10 @@ class WaBeastApp : Application(), SingletonImageLoader.Factory {
         // Loading the six UI sounds decodes audio files. Do it off the main thread so the first
         // frame isn't waiting on it; play calls before it finishes are simply silent.
         val appCtx = applicationContext
+        // Start loading the engine's native library (about 16 MB) now, off the main thread, so
+        // it overlaps the rest of start-up instead of blocking the first screen when the
+        // activity first touches the bridge (A9.4).
+        Thread({ com.wa.bridge.whatsbridge.Whatsbridge.isNativeLoaded }, "wupp-engine-load").start()
         Thread({
             SoundPoolManager.init(appCtx)
             com.wa.beastclient.data.media.VoiceTranscriptionManager.init(appCtx)

@@ -89,6 +89,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -111,8 +112,34 @@ data class BridgeStatus(
     val isSyncing: Boolean = false,
     val lastError: String? = null,
     val isAndroidCompanion: Boolean = false,
-    val hasPendingModeMigration: Boolean = false
+    val hasPendingModeMigration: Boolean = false,
+    /**
+     * Logged in on the strength of the account the app remembers from last time, before the
+     * engine has opened its own store (A9.4). Lets the chat list show at once; ENGINE_READY then
+     * confirms it or sends the user to the link screen.
+     */
+    val identityFromCache: Boolean = false
 )
+
+/**
+ * The status to show before the engine is up (A9.4). An account that was linked last time
+ * ([cachedOwnJid] not blank) opens straight to its stored chats as "Connecting", instead of a
+ * spinner until the engine has opened its store. Anything the engine already reported wins.
+ */
+internal fun seedBridgeStatusFromCache(
+    current: BridgeStatus,
+    cachedOwnJid: String,
+    offlineMode: Boolean
+): BridgeStatus {
+    val own = cachedOwnJid.trim()
+    if (current.engineReady || current.isLoggedIn || own.isBlank()) return current
+    return current.copy(
+        isLoggedIn = true,
+        ownJid = own,
+        connectionState = if (offlineMode) "OFFLINE_PAUSED" else "CONNECTING",
+        identityFromCache = true
+    )
+}
 
 data class UnreadDividerState(
     val chatJid: String,
@@ -182,12 +209,16 @@ internal fun resolveEngineReadyBridgeStatus(
     nativeOwnJid: String,
     offlineMode: Boolean
 ): BridgeStatus {
-    val own = eventOwnJid.trim().ifBlank { nativeOwnJid.trim() }.ifBlank { current.ownJid }
+    // A remembered identity (A9.4) is only a guess until the engine says so: don't let it keep
+    // a session the engine no longer has logged in.
+    val fallbackOwn = if (current.identityFromCache) "" else current.ownJid
+    val own = eventOwnJid.trim().ifBlank { nativeOwnJid.trim() }.ifBlank { fallbackOwn }
     val loggedIn = eventLoggedIn || nativeLoggedIn || own.isNotBlank()
     val offlinePaused = loggedIn && offlineMode
     return current.copy(
         engineReady = true,
         isLoggedIn = loggedIn,
+        identityFromCache = false,
         ownJid = if (loggedIn) own else "",
         connectionState = when {
             !loggedIn -> "AWAITING_PAIR"
@@ -6368,6 +6399,19 @@ class WaRealtimeService : Service() {
                         ContextCompat.startForegroundService(appCtx, intent)
                     }
                 }
+            }
+        }
+
+        /**
+         * Shows the remembered account's stored chats before the engine is up (A9.4). Cheap: one
+         * small preferences read. Does nothing once the engine has reported or for an account
+         * that was never linked (or was logged out, which clears the remembered identity).
+         */
+        fun seedStatusFromCache(context: Context) {
+            AccountManager.init(context.applicationContext)
+            val cached = AccountManager.getActiveAccount().ownJid
+            _bridgeStatus.update { current ->
+                seedBridgeStatusFromCache(current, cached, StealthMatrixManager.config.value.offlineMode)
             }
         }
 

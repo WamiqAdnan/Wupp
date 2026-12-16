@@ -235,6 +235,11 @@ open class MainActivity : FragmentActivity() {
         val setupPrefs = getSharedPreferences("wupp_setup_prefs", Context.MODE_PRIVATE)
         val initialSetupDone = setupPrefs.getBoolean("setup_completed_v1", false)
         CallStateManager.init(applicationContext)
+        if (initialSetupDone) {
+            // Stored chats show at once for an account that was linked last time; the engine
+            // starts alongside and confirms it (A9.4).
+            WaRealtimeService.seedStatusFromCache(this)
+        }
         if (initialSetupDone && Whatsbridge.isNativeLoaded) {
             WaRealtimeService.ensureStarted(this)
         }
@@ -507,7 +512,7 @@ open class MainActivity : FragmentActivity() {
                             WaRealtimeService.ensureStarted(this@MainActivity)
                         }
                     )
-                } else if (!bridgeStatus.engineReady) {
+                } else if (!bridgeStatus.engineReady && !bridgeStatus.identityFromCache) {
                     val colors = LocalWaColors.current
                     Box(
                         modifier = Modifier

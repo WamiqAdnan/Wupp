@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### ⚡ Improvements
+- Wupp opens straight to your chats instead of a loading screen, and connects in the background.
 - The voice message dot now glides smoothly on every phone, including ones where it still moved in steps.
 
 ## [1.1.4-pre.7] - 2026-12-16
