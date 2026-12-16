@@ -109,6 +109,7 @@ import com.wa.beastclient.ui.theme.LocalWaColors
 import com.wa.beastclient.ui.theme.LocalWuppClassicUi
 import com.wa.beastclient.ui.theme.LocalWuppSmoothMode
 import com.wa.beastclient.ui.theme.WaColors
+import com.wa.beastclient.ui.theme.WuppThemeMode
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -401,7 +402,12 @@ fun WuppGlassContainer(
         isDark = colors.isDark,
         renderEffectSupported = hasLiveBackdrop
     )
-    val surfaceTint = surfaceTintOverride ?: if (colors.isDark) Color(0xFF14181C) else Color(0xFFF7F9FC)
+    val surfaceTint = surfaceTintOverride ?: when {
+        // WhatsApp's floating surfaces in dark mode (search bar, "Ask Meta AI" bubble).
+        colors.themeMode == WuppThemeMode.DARK -> colors.elevatedBar
+        colors.isDark -> Color(0xFF14181C)
+        else -> Color(0xFFF7F9FC)
+    }
 
     Box(
         modifier = modifier
@@ -1025,14 +1031,19 @@ fun WuppGlassNavBar(
         else -> 11.sp
     }
 
+    // Dark theme copies WhatsApp's bar: the same background as the screen, no top line, white
+    // icons and labels, and the selected tab in a dark-green pill with a pale-green icon.
+    val whatsAppDarkBar = colors.themeMode == WuppThemeMode.DARK
     if (classicMode) {
         androidx.compose.material3.Surface(
-            color = colors.elevatedBar,
+            color = if (whatsAppDarkBar) colors.appSurface else colors.elevatedBar,
             tonalElevation = 0.dp,
             modifier = modifier.fillMaxWidth()
         ) {
             Column(modifier = Modifier.fillMaxWidth().navigationBarsPadding()) {
-                androidx.compose.material3.HorizontalDivider(color = colors.divider, thickness = 0.6.dp)
+                if (!whatsAppDarkBar) {
+                    androidx.compose.material3.HorizontalDivider(color = colors.divider, thickness = 0.6.dp)
+                }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1048,12 +1059,16 @@ fun WuppGlassNavBar(
                             label = "classic_nav_select_${tab.index}"
                         )
                         val iconTint by animateColorAsState(
-                            targetValue = if (isSelected) colors.pillActiveText else colors.textSecondary,
+                            targetValue = when {
+                                isSelected -> colors.pillActiveText
+                                whatsAppDarkBar -> colors.textPrimary
+                                else -> colors.textSecondary
+                            },
                             animationSpec = WuppMotion.orNone(WuppMotion.fade(WuppMotion.MEDIUM_MS), reducedMotion),
                             label = "classic_nav_icon_tint_${tab.index}"
                         )
                         val labelColor by animateColorAsState(
-                            targetValue = if (isSelected) colors.textPrimary else colors.textSecondary,
+                            targetValue = if (isSelected || whatsAppDarkBar) colors.textPrimary else colors.textSecondary,
                             animationSpec = WuppMotion.orNone(WuppMotion.fade(WuppMotion.MEDIUM_MS), reducedMotion),
                             label = "classic_nav_label_tint_${tab.index}"
                         )
@@ -1165,7 +1180,11 @@ fun WuppGlassNavBar(
     val tabsBackdrop = rememberLayerBackdrop()
     val hasLiveBackdrop = backdropState?.live == true
     val homeWallpaperOn = LocalHomeWallpaperOn.current
-    val barSurfaceTint = if (colors.isDark) Color(0xFF141E24) else Color(0xFFF6F9F7)
+    val barSurfaceTint = when {
+        whatsAppDarkBar -> colors.appSurface
+        colors.isDark -> Color(0xFF141E24)
+        else -> Color(0xFFF6F9F7)
+    }
     val barSurfaceAlpha = resolveNavPillSurfaceAlpha(
         isDark = colors.isDark,
         liveBlur = hasLiveBackdrop
@@ -1480,7 +1499,9 @@ fun WuppGlassNavBar(
             }
 
             val lensBackdrop = rememberCombinedBackdrop(outerBackdrop, tabsBackdrop)
-            val pillSurfaceTint = if (colors.isDark) {
+            val pillSurfaceTint = if (whatsAppDarkBar) {
+                colors.pillActiveBg.copy(alpha = (0.95f - 0.25f * pressProgress).coerceAtLeast(0.6f))
+            } else if (colors.isDark) {
                 Color.White.copy(alpha = (0.14f - 0.08f * pressProgress).coerceAtLeast(0.05f))
             } else {
                 colors.accentGreen.copy(alpha = (0.12f - 0.05f * pressProgress).coerceAtLeast(0.05f))
@@ -1502,6 +1523,7 @@ fun WuppGlassNavBar(
                     )
                     val tintColor by animateColorAsState(
                         targetValue = when {
+                            isSelected && whatsAppDarkBar -> colors.pillActiveText
                             isSelected && colors.isDark -> Color.White
                             isSelected -> colors.accentGreen
                             colors.isDark -> Color.White.copy(alpha = 0.86f)
