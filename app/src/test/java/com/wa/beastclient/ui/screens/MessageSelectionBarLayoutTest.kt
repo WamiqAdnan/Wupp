@@ -170,4 +170,19 @@ class MessageSelectionBarLayoutTest {
                 SelectionBarAction.COPY in afterLayout.overflowActions
         )
     }
+
+    @Test
+    fun markReadUpToShowsOnlyForIncomingMessagesOutsideChannels() {
+        fun moreActions(m: MessageEntity, isChannel: Boolean = false) = resolveFloatingContextActions(
+            msg = m,
+            isChannel = isChannel,
+            isGroupAnnounceLocked = false,
+            isDocument = false
+        ).second
+
+        assertTrue(SelectionBarAction.MARK_READ_UP_TO in moreActions(msg(isFromMe = false)))
+        assertTrue(SelectionBarAction.MARK_READ_UP_TO !in moreActions(msg(isFromMe = true)))
+        assertTrue(SelectionBarAction.MARK_READ_UP_TO !in moreActions(msg(isFromMe = false), isChannel = true))
+        assertTrue(SelectionBarAction.MARK_READ_UP_TO !in moreActions(msg(isFromMe = false, msgType = "SYSTEM")))
+    }
 }

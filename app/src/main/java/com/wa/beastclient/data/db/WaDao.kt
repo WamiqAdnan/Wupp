@@ -1277,6 +1277,34 @@ interface WaDao {
     )
     suspend fun getRecentIncomingTuplesForRead(chatJid: String, limit: Int = 15): List<UnreadMessageSenderTuple>
 
+    /** Unread messages from others at or before [upToTs], newest first, for "Mark read up to here" (#768). */
+    @Query(
+        """
+        SELECT id, sender_jid FROM messages
+        WHERE chat_jid = :chatJid AND is_from_me = 0 AND msg_type != 'SYSTEM'
+          AND delivery_status != 'READ' AND delivery_status != 'PLAYED'
+          AND timestamp <= :upToTs
+        ORDER BY timestamp DESC, id DESC
+        LIMIT :limit
+        """
+    )
+    suspend fun getUnreadIncomingTuplesUpTo(chatJid: String, upToTs: Long, limit: Int): List<UnreadMessageSenderTuple>
+
+    /**
+     * The newest messages from others at or before [upToTs], read or not. Ghost mode marks
+     * messages read here without telling the sender, so these still need a receipt.
+     */
+    @Query(
+        """
+        SELECT id, sender_jid FROM messages
+        WHERE chat_jid = :chatJid AND is_from_me = 0 AND msg_type != 'SYSTEM'
+          AND timestamp <= :upToTs
+        ORDER BY timestamp DESC, id DESC
+        LIMIT :limit
+        """
+    )
+    suspend fun getRecentIncomingTuplesUpTo(chatJid: String, upToTs: Long, limit: Int): List<UnreadMessageSenderTuple>
+
     @Query(
         """
         SELECT id FROM messages

@@ -2670,6 +2670,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun markReadUpToExplicitly(msg: ChatMessage) {
+        viewModelScope.launch {
+            WaRealtimeService.markReadUpToExplicitly(appContext, msg)
+                .onSuccess { count ->
+                    showToast(
+                        if (count > 0) {
+                            appString(R.string.main_view_model_sent_manual_read_receipts_msgs, count)
+                        } else {
+                            appString(R.string.main_view_model_marked_read_up_to_here)
+                        }
+                    )
+                }
+        }
+    }
+
     fun markAudioPlayedExplicitly(msg: ChatMessage) {
         viewModelScope.launch {
             WaRealtimeService.sendManualPlayedReceipt(appContext, msg)

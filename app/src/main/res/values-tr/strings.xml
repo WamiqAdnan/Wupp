@@ -1106,6 +1106,7 @@
     <string name="main_view_model_message_history_cleared">Mesaj geçmişi temizlendi</string>
     <string name="main_view_model_removed_from_message_history">Mesaj geçmişinden kaldırıldı</string>
     <string name="main_view_model_sent_manual_played_receipt">Dinlendi bilgisi gönderildi</string>
+    <string name="main_view_model_marked_read_up_to_here">Buraya kadar okundu yapıldı</string>
     <string name="main_view_model_sent_manual_read_receipts_msgs">Okundu bilgisi gönderildi (%1$s mesaj)</string>
     <string name="main_view_model_delete_for_everyone_failed">Herkesten silme başarısız oldu</string>
     <string name="main_view_model_deleted_for_everyone_local_copies_kept">%1$s mesaj herkesten silindi · Yerel kopyalar saklandı</string>
@@ -2100,8 +2101,11 @@
     <string name="settings_composer_swap_camera_subtitle">Mesaj çubuğundaki kamera ve ekle (+) düğmelerinin yerini değiştirir.</string>
     <string name="settings_composer_attach_inside_title">Ekle düğmesi mesaj kutusunda</string>
     <string name="settings_composer_attach_inside_subtitle">Ekle (+) düğmesini mesaj kutusunun içine, çıkartma düğmesinin yanına taşır.</string>
+    <string name="settings_privacy_in_attach_title">Ekle menüsünde gizlilik</string>
+    <string name="settings_privacy_in_attach_subtitle">Ekle menüsüne bu sohbetin gizlilik ayarlarını açan bir Gizlilik düğmesi ekler.</string>
     <string name="home_open_locked_chats">Kilitli sohbetleri aç</string>
     <string name="chat_select_text">Metni seç</string>
+    <string name="chat_mark_read_up_to_here">Buraya kadar okundu yap</string>
     <string name="chat_select_text_hint">Kelimeleri seçmek için basılı tutun, sonra kopyalayın veya paylaşın.</string>
     <string name="chat_copy_all_text">Tümünü kopyala</string>
     <string name="ui_theme_picker_tail_on_top">Kuyruk üstte</string>

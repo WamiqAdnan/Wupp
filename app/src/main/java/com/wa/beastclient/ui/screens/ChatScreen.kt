@@ -110,6 +110,7 @@ import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Download
@@ -1855,6 +1856,11 @@ fun ChatScreen(
                 actionMenuTarget = null
                 showMoreReactionEmojis = false
             }
+            SelectionBarAction.MARK_READ_UP_TO -> {
+                viewModel.markReadUpToExplicitly(selectedMsg)
+                actionMenuTarget = null
+                showMoreReactionEmojis = false
+            }
             SelectionBarAction.DELETE -> {
                 deleteConfirmTarget = selectedMsg
                 actionMenuTarget = null
@@ -1876,6 +1882,7 @@ fun ChatScreen(
             SelectionBarAction.EDIT_HISTORY -> Icons.Rounded.History
             SelectionBarAction.OPEN_DOCUMENT -> Icons.Rounded.Description
             SelectionBarAction.SELECT_TEXT -> Icons.Rounded.TextFields
+            SelectionBarAction.MARK_READ_UP_TO -> Icons.Rounded.DoneAll
             SelectionBarAction.DELETE -> Icons.Rounded.Delete
         }
     }
@@ -1901,6 +1908,7 @@ fun ChatScreen(
             SelectionBarAction.EDIT_HISTORY -> appString(R.string.chat_edit_history)
             SelectionBarAction.OPEN_DOCUMENT -> context.getString(R.string.chat_doc_open_with)
             SelectionBarAction.SELECT_TEXT -> appString(R.string.chat_select_text)
+            SelectionBarAction.MARK_READ_UP_TO -> appString(R.string.chat_mark_read_up_to_here)
             SelectionBarAction.DELETE -> appString(R.string.chat_peek_delete)
         }
     }
@@ -5255,6 +5263,14 @@ fun ChatScreen(
                             }
                             // Stickers open from the emoji button; this chat's wallpaper and privacy
                             // live in the chat menu (and the chat list's long-press), like WhatsApp.
+                        ) + listOfNotNull(
+                            // Optional shortcut to this chat's privacy controls (#768), off by default.
+                            if (stealthConfig.privacyInAttachMenu) {
+                                ComposerAttachItem(WuppGlyphs.AttachPrivacy, appString(R.string.chat_privacy), AttachTint.Privacy) {
+                                    showAttachTray = false
+                                    showGhostOverrideSheet = true
+                                }
+                            } else null
                         )
                         attachItems.chunked(ATTACH_TILES_PER_ROW).forEach { rowItems ->
                             Row(modifier = Modifier.fillMaxWidth()) {
@@ -7146,6 +7162,8 @@ internal enum class SelectionBarAction {
     OPEN_DOCUMENT,
     /** Opens the text in a sheet where any part of it can be selected and copied (#465). */
     SELECT_TEXT,
+    /** Sends read receipts for this message and everything before it (#768). */
+    MARK_READ_UP_TO,
     DELETE
 }
 
@@ -7198,6 +7216,10 @@ internal fun resolveSelectionBarLayout(
     return SelectionBarLayout(directActions = direct, overflowActions = overflow)
 }
 
+/** "Mark read up to here" fits messages from others in chats and groups, not channels (#768). */
+internal fun canMarkReadUpTo(msg: ChatMessage, isChannel: Boolean): Boolean =
+    !msg.isFromMe && !isChannel && msg.msgType != "SYSTEM" && msg.id.isNotBlank()
+
 internal fun resolveFloatingContextActions(
     msg: ChatMessage,
     isChannel: Boolean,
@@ -7229,6 +7251,7 @@ internal fun resolveFloatingContextActions(
         }
         if (msg.isEdited) add(SelectionBarAction.EDIT_HISTORY)
         if (hasCopyableText) add(SelectionBarAction.SELECT_TEXT)
+        if (canMarkReadUpTo(msg, isChannel)) add(SelectionBarAction.MARK_READ_UP_TO)
     }
     return primary to secondary
 }
@@ -9297,6 +9320,7 @@ private object AttachTint {
     val Poll = Color(0xFFF59E0B)
     val Audio = Color(0xFFF97316)
     val Schedule = Color(0xFF6366F1)
+    val Privacy = Schedule
     val Quality = Color(0xFF22C55E)
     val Scheduled = Color(0xFF0EA5E9)
     val Idle = Color(0xFF8A939B)

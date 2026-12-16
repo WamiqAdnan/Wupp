@@ -241,6 +241,8 @@ data class GlobalStealthConfig(
     val composerSwapCameraAndAttach: Boolean = false,
     /** Composer: attach (+) sits inside the message field, next to the sticker button (#483). */
     val composerAttachInsideField: Boolean = false,
+    /** Adds a Privacy tile to the attach menu that opens this chat's privacy controls (#768). */
+    val privacyInAttachMenu: Boolean = false,
     val notifyDmEnabled: Boolean = true,
     val notifyGroupEnabled: Boolean = true,
     val notifyShowPreview: Boolean = true,
@@ -520,6 +522,7 @@ object StealthMatrixManager {
     }
     private const val KEY_COMPOSER_SWAP_CAMERA_ATTACH = "composer_swap_camera_attach"
     private const val KEY_COMPOSER_ATTACH_INSIDE = "composer_attach_inside_field"
+    private const val KEY_PRIVACY_IN_ATTACH_MENU = "privacy_in_attach_menu"
     private const val KEY_NOTIFY_DM = "notify_dm_enabled"
     private const val KEY_NOTIFY_GROUP = "notify_group_enabled"
     private const val KEY_NOTIFY_PREVIEW = "notify_show_preview"
@@ -705,6 +708,7 @@ object StealthMatrixManager {
             callRingtoneUri = prefs.getString(KEY_CALL_RINGTONE_URI, "").orEmpty(),
             composerSwapCameraAndAttach = prefs.getBoolean(KEY_COMPOSER_SWAP_CAMERA_ATTACH, false),
             composerAttachInsideField = prefs.getBoolean(KEY_COMPOSER_ATTACH_INSIDE, false),
+            privacyInAttachMenu = prefs.getBoolean(KEY_PRIVACY_IN_ATTACH_MENU, false),
             notifyDmEnabled = prefs.getBoolean(KEY_NOTIFY_DM, true),
             notifyGroupEnabled = prefs.getBoolean(KEY_NOTIFY_GROUP, true),
             notifyShowPreview = prefs.getBoolean(KEY_NOTIFY_PREVIEW, true),
@@ -865,6 +869,7 @@ object StealthMatrixManager {
                 .putString(KEY_CALL_RINGTONE_URI, updated.callRingtoneUri)
                 .putBoolean(KEY_COMPOSER_SWAP_CAMERA_ATTACH, updated.composerSwapCameraAndAttach)
                 .putBoolean(KEY_COMPOSER_ATTACH_INSIDE, updated.composerAttachInsideField)
+                .putBoolean(KEY_PRIVACY_IN_ATTACH_MENU, updated.privacyInAttachMenu)
                 .putBoolean(KEY_NOTIFY_DM, updated.notifyDmEnabled)
                 .putBoolean(KEY_NOTIFY_GROUP, updated.notifyGroupEnabled)
                 .putBoolean(KEY_NOTIFY_PREVIEW, updated.notifyShowPreview)

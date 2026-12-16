@@ -1437,6 +1437,7 @@
     <string name="main_view_model_message_history_cleared">تم مسح سجل الرسائل</string>
     <string name="main_view_model_removed_from_message_history">تمت الإزالة من سجل الرسائل</string>
     <string name="main_view_model_sent_manual_played_receipt">تم إرسال إيصال التشغيل يدويًا</string>
+    <string name="main_view_model_marked_read_up_to_here">تم التحديد كمقروء حتى هنا</string>
     <string name="main_view_model_sent_manual_read_receipts_msgs">تم إرسال إيصالات القراءة يدويًا (%1$s رسالة)</string>
     <string name="main_view_model_delete_for_everyone_failed">فشل الحذف لدى الجميع</string>
     <string name="main_view_model_deleted_for_everyone_local_copies_kept">تم حذف %1$s لدى الجميع · تم الاحتفاظ بالنسخ المحلية</string>
@@ -2103,8 +2104,11 @@
     <string name="settings_composer_swap_camera_subtitle">تبديل مكان زر الكاميرا وزر الإرفاق (+) في شريط الرسائل.</string>
     <string name="settings_composer_attach_inside_title">زر الإرفاق داخل مربع الرسالة</string>
     <string name="settings_composer_attach_inside_subtitle">نقل زر الإرفاق (+) إلى داخل مربع الرسالة بجانب زر الملصقات.</string>
+    <string name="settings_privacy_in_attach_title">الخصوصية في قائمة الإرفاق</string>
+    <string name="settings_privacy_in_attach_subtitle">إضافة زر الخصوصية إلى قائمة الإرفاق لفتح إعدادات الخصوصية لهذه الدردشة.</string>
     <string name="home_open_locked_chats">فتح الدردشات المقفلة</string>
     <string name="chat_select_text">تحديد النص</string>
+    <string name="chat_mark_read_up_to_here">تحديد كمقروء حتى هنا</string>
     <string name="chat_select_text_hint">اضغط مطولًا لتحديد الكلمات، ثم انسخها أو شاركها.</string>
     <string name="chat_copy_all_text">نسخ الكل</string>
     <string name="ui_theme_picker_tail_on_top">الذيل في الأعلى</string>

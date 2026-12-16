@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### ⚡ Improvements
+- Long-press a message and pick "Mark read up to here" to send blue ticks for it and everything before it, while newer messages stay unread.
+- New setting in Chats to bring back the Privacy button in the attach menu.
+
 ## [1.1.4-pre.10] - 2026-12-16
 
 ### ⚡ Improvements

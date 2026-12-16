@@ -1452,6 +1452,7 @@
     <string name="main_view_model_message_history_cleared">Historial de mensajes borrado</string>
     <string name="main_view_model_removed_from_message_history">Quitado del historial de mensajes</string>
     <string name="main_view_model_sent_manual_played_receipt">Confirmación de escuchado enviada</string>
+    <string name="main_view_model_marked_read_up_to_here">Marcado como leído hasta aquí</string>
     <string name="main_view_model_sent_manual_read_receipts_msgs">Confirmaciones de lectura enviadas (%1$s mensajes)</string>
     <string name="main_view_model_delete_for_everyone_failed">No se pudo eliminar para todos</string>
     <string name="main_view_model_deleted_for_everyone_local_copies_kept">%1$s eliminados para todos · Copias locales conservadas</string>
@@ -2107,8 +2108,11 @@
     <string name="settings_composer_swap_camera_subtitle">Intercambia los botones de cámara y adjuntar (+) en la barra de mensajes.</string>
     <string name="settings_composer_attach_inside_title">Adjuntar dentro del cuadro de texto</string>
     <string name="settings_composer_attach_inside_subtitle">Mueve el botón adjuntar (+) dentro del cuadro de texto, junto al botón de stickers.</string>
+    <string name="settings_privacy_in_attach_title">Privacidad en el menú adjuntar</string>
+    <string name="settings_privacy_in_attach_subtitle">Añade un botón de Privacidad al menú adjuntar que abre la privacidad de este chat.</string>
     <string name="home_open_locked_chats">Abrir chats bloqueados</string>
     <string name="chat_select_text">Seleccionar texto</string>
+    <string name="chat_mark_read_up_to_here">Marcar como leído hasta aquí</string>
     <string name="chat_select_text_hint">Mantén pulsado para elegir palabras y luego cópialas o compártelas.</string>
     <string name="chat_copy_all_text">Copiar todo</string>
     <string name="ui_theme_picker_tail_on_top">Cola arriba</string>
