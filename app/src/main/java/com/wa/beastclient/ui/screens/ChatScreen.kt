@@ -110,6 +110,7 @@ import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material.icons.rounded.Description
@@ -1186,6 +1187,9 @@ fun ChatScreen(
         }
     }
     var ghostMentionEveryone by remember { mutableStateOf(false) }
+    // Where the message box sits on screen, so the @mention list can line up with it (#766).
+    var composerPillLeftPx by remember { mutableStateOf(0f) }
+    var composerPillRightPx by remember { mutableStateOf(0f) }
     // Link preview for the first link in the draft. Fetched from the website itself
     // after a short pause in typing; the user can remove it before sending.
     val draftLinkUrl = remember(draftValue.text) { LinkPreviewFetcher.firstUrl(draftValue.text) }
@@ -4449,6 +4453,8 @@ fun ChatScreen(
                         }
                     } else {
                         val hasDraftText = draftValue.text.isNotBlank()
+                        // The message box's fill; the @mention list uses it too, like WhatsApp.
+                        val composerPillColor = if (colors.isDark) Color(0xFF262B30) else Color(0xFFE9EDF0)
                         AnimatedVisibility(
                             visible = isGroupThread && activeMentionQuery != null,
                             enter = WuppMotion.riseFromBottomEnter(WuppMotion.MEDIUM_MS, chatReducedMotion),
@@ -4486,101 +4492,99 @@ fun ChatScreen(
                                         }
                                         .take(20)
                                 }
-                                val showEveryoneRow = queryLower.isEmpty() ||
-                                    "everyone".startsWith(queryLower) ||
-                                    "all".startsWith(queryLower)
-                                if (showEveryoneRow || candidateMembers.isNotEmpty()) {
-                                    Surface(
-                                        shape = RoundedCornerShape(WuppRadius.XLarge),
-                                        color = colors.elevatedBar.copy(alpha = 0.96f),
-                                        tonalElevation = 4.dp,
-                                        shadowElevation = 6.dp,
+                                // #766: WhatsApp's "@all". Anyone up to 32 members, admins above that.
+                                val showAllRow = "all".startsWith(queryLower) &&
+                                    com.wa.beastclient.core.service.canMentionAll(groupMembers.size, isSelfGroupAdmin)
+                                if (showAllRow || candidateMembers.isNotEmpty()) {
+                                    // Sits right on top of the message box, as wide as it, like WhatsApp.
+                                    val listDensity = LocalDensity.current
+                                    var listBoxLeftPx by remember { mutableStateOf(0f) }
+                                    var listBoxRightPx by remember { mutableStateOf(0f) }
+                                    val anchored = composerPillRightPx > composerPillLeftPx && listBoxRightPx > listBoxLeftPx
+                                    val startInset = if (anchored) {
+                                        with(listDensity) { (composerPillLeftPx - listBoxLeftPx).coerceAtLeast(0f).toDp() }
+                                    } else 8.dp
+                                    val endInset = if (anchored) {
+                                        with(listDensity) { (listBoxRightPx - composerPillRightPx).coerceAtLeast(0f).toDp() }
+                                    } else 52.dp
+                                    Box(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(horizontal = 10.dp, vertical = 4.dp)
-                                            .heightIn(max = 210.dp)
+                                            .onGloballyPositioned { c ->
+                                                val b = c.boundsInRoot()
+                                                listBoxLeftPx = b.left
+                                                listBoxRightPx = b.right
+                                            }
+                                            .padding(start = startInset, end = endInset, bottom = 6.dp)
                                     ) {
-                                        LazyColumn(modifier = Modifier.fillMaxWidth()) {
-                                            if (showEveryoneRow) {
-                                                item(key = "mention_everyone") {
-                                                    Row(
-                                                        modifier = Modifier
-                                                            .fillMaxWidth()
-                                                            .clickable {
-                                                                val (newText, newCursor) = applyMentionSelection(
-                                                                    text = draftValue.text,
-                                                                    startIndex = mQuery.startIndex,
-                                                                    cursorIndex = draftValue.selection.end,
-                                                                    displayName = "everyone"
-                                                                )
-                                                                draftValue = TextFieldValue(newText, TextRange(newCursor))
-                                                                ghostMentionEveryone = true
-                                                            }
-                                                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                                                        verticalAlignment = Alignment.CenterVertically,
-                                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    Surface(
+                                        shape = RoundedCornerShape(WuppRadius.XLarge),
+                                        color = composerPillColor,
+                                        shadowElevation = 3.dp,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(max = MENTION_LIST_MAX_HEIGHT)
+                                    ) {
+                                        LazyColumn(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            contentPadding = PaddingValues(vertical = 6.dp)
+                                        ) {
+                                            if (showAllRow) {
+                                                item(key = "mention_all") {
+                                                    MentionPickerRow(
+                                                        title = stringResource(R.string.chat_mention_all_title),
+                                                        subtitle = stringResource(R.string.chat_mention_all_subtitle),
+                                                        onClick = {
+                                                            val (newText, newCursor) = applyMentionSelection(
+                                                                text = draftValue.text,
+                                                                startIndex = mQuery.startIndex,
+                                                                cursorIndex = draftValue.selection.end,
+                                                                displayName = MENTION_ALL_TOKEN
+                                                            )
+                                                            draftValue = TextFieldValue(newText, TextRange(newCursor))
+                                                        }
                                                     ) {
                                                         Box(
-                                                            modifier = Modifier
-                                                                .size(34.dp)
-                                                                .clip(CircleShape)
-                                                                .background(colors.brightGreen.copy(alpha = 0.18f)),
+                                                            modifier = Modifier.size(MENTION_ROW_AVATAR),
                                                             contentAlignment = Alignment.Center
                                                         ) {
-                                                            Text("@", color = colors.brightGreen, fontWeight = FontWeight.Bold, fontSize = WuppTextSize.Title)
-                                                        }
-                                                        Column {
-                                                            Text(stringResource(R.string.ui_chat_everyone), color = colors.textPrimary, fontSize = WuppTextSize.BodyLarge, fontWeight = FontWeight.SemiBold)
-                                                            Text(stringResource(R.string.ui_chat_notify_all_group_members), color = colors.textSecondary, fontSize = WuppTextSize.Label)
+                                                            Icon(
+                                                                imageVector = Icons.Outlined.Group,
+                                                                contentDescription = null,
+                                                                tint = colors.textSecondary,
+                                                                modifier = Modifier.size(26.dp)
+                                                            )
                                                         }
                                                     }
                                                 }
                                             }
                                             items(candidateMembers, key = { it.first }) { (mJid, display, phone) ->
-                                                Row(
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .clickable {
-                                                            val (newText, newCursor) = applyMentionSelection(
-                                                                text = draftValue.text,
-                                                                startIndex = mQuery.startIndex,
-                                                                cursorIndex = draftValue.selection.end,
-                                                                displayName = display
-                                                            )
-                                                            pendingMentions["@$display"] = mJid
-                                                            draftValue = TextFieldValue(newText, TextRange(newCursor))
-                                                        }
-                                                        .padding(horizontal = 14.dp, vertical = 8.dp),
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                                // WhatsApp shows each member's About under the name.
+                                                val about = chatsByJid[mJid]?.aboutText.orEmpty().trim()
+                                                MentionPickerRow(
+                                                    title = display,
+                                                    subtitle = about.ifBlank { phone },
+                                                    onClick = {
+                                                        val (newText, newCursor) = applyMentionSelection(
+                                                            text = draftValue.text,
+                                                            startIndex = mQuery.startIndex,
+                                                            cursorIndex = draftValue.selection.end,
+                                                            displayName = display
+                                                        )
+                                                        pendingMentions["@$display"] = mJid
+                                                        draftValue = TextFieldValue(newText, TextRange(newCursor))
+                                                    }
                                                 ) {
                                                     ContactAvatar(
                                                         jid = mJid,
                                                         avatarPath = chatsByJid[mJid]?.avatarPath,
                                                         isGroup = false,
-                                                        size = 34.dp
+                                                        size = MENTION_ROW_AVATAR
                                                     )
-                                                    Column(modifier = Modifier.weight(1f)) {
-                                                        Text(
-                                                            text = display,
-                                                            color = colors.textPrimary,
-                                                            fontSize = WuppTextSize.BodyLarge,
-                                                            fontWeight = FontWeight.Medium,
-                                                            maxLines = 1,
-                                                            overflow = TextOverflow.Ellipsis
-                                                        )
-                                                        if (phone.isNotBlank()) {
-                                                            Text(
-                                                                text = phone,
-                                                                color = colors.textSecondary,
-                                                                fontSize = WuppTextSize.Label,
-                                                                maxLines = 1
-                                                            )
-                                                        }
-                                                    }
                                                 }
                                             }
                                         }
+                                    }
                                     }
                                 }
                             }
@@ -4678,14 +4682,15 @@ fun ChatScreen(
                                 // Middle: Smooth Borderless Pill Input (Embedded Quoted Reply + Message + Folded Sticker Icon)
                                 val pillShape = RoundedCornerShape(if (replyTarget != null) WuppRadius.XLarge else WuppRadius.XXLarge)
                                 // Nearly solid so messages scrolling behind the bar don't show through the text.
-                                val pillBg = if (colors.isDark) {
-                                    Color(0xFF262B30).copy(alpha = 0.97f)
-                                } else {
-                                    Color(0xFFE9EDF0)
-                                }
+                                val pillBg = if (colors.isDark) composerPillColor.copy(alpha = 0.97f) else composerPillColor
                                 Box(
                                     modifier = Modifier
                                         .weight(1f)
+                                        .onGloballyPositioned { c ->
+                                            val b = c.boundsInRoot()
+                                            composerPillLeftPx = b.left
+                                            composerPillRightPx = b.right
+                                        }
                                         .clip(pillShape)
                                         .background(pillBg)
                                 ) {
@@ -10590,6 +10595,51 @@ internal fun extractActiveMentionQuery(text: String, cursorIndex: Int): ActiveMe
         i--
     }
     return null
+}
+
+/** What the "all" row puts in the message: WhatsApp's own "@all" token (#766). */
+internal const val MENTION_ALL_TOKEN = "all"
+private val MENTION_ROW_AVATAR = 44.dp
+/** About five rows, as in WhatsApp; the rest scroll. */
+private val MENTION_LIST_MAX_HEIGHT = 330.dp
+
+/** One row of the @mention list: picture or icon, name, and a line under it (About, number). */
+@Composable
+private fun MentionPickerRow(
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+    leading: @Composable () -> Unit
+) {
+    val colors = LocalWaColors.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        leading()
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                color = colors.textPrimary,
+                fontSize = WuppTextSize.Title,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (subtitle.isNotBlank()) {
+                Text(
+                    text = subtitle,
+                    color = colors.textSecondary,
+                    fontSize = WuppTextSize.Body,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
 }
 
 internal fun applyMentionSelection(

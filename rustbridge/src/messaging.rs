@@ -2308,6 +2308,24 @@ pub async fn send_location_message(
     Ok(result.message_id.to_string())
 }
 
+/// Bit of `ContextInfo.non_jid_mentions` WhatsApp sets for "@all" in a group (#766). The
+/// incoming side reads the same bit in `context_fields`.
+const NON_JID_MENTION_ALL: u32 = 1;
+
+/// Puts people in `mentioned_jid`. A group's own JID in the list is WhatsApp's "@all": it
+/// becomes the mention-all flag instead, which is how WhatsApp itself sends it, so every
+/// member gets an @all alert without the message listing them one by one.
+fn apply_outgoing_mentions(ctx: &mut wa::ContextInfo, mentions: Vec<String>) {
+    let (groups, people): (Vec<String>, Vec<String>) =
+        mentions.into_iter().partition(|m| m.ends_with("@g.us"));
+    if !groups.is_empty() {
+        ctx.non_jid_mentions = Some(ctx.non_jid_mentions.unwrap_or(0) | NON_JID_MENTION_ALL);
+    }
+    if !people.is_empty() {
+        ctx.mentioned_jid = people;
+    }
+}
+
 /// [quote] is the reply's quote from [reply_quote_context], or None when it isn't a reply.
 fn build_text_or_extended_message(
     text: &str,
@@ -2322,9 +2340,7 @@ fn build_text_or_extended_message(
     }
 
     let mut ctx = quote.unwrap_or_default();
-    if !mentions.is_empty() {
-        ctx.mentioned_jid = mentions;
-    }
+    apply_outgoing_mentions(&mut ctx, mentions);
 
     let mut ext = wa::message::ExtendedTextMessage::default();
     ext.text = Some(text.to_string());
@@ -2344,7 +2360,7 @@ fn build_text_or_extended_message(
         }
         ext.preview_type = Some(wa::message::extended_text_message::PreviewType::NONE);
     }
-    if !ctx.mentioned_jid.is_empty() || ctx.stanza_id.is_some() {
+    if !ctx.mentioned_jid.is_empty() || ctx.non_jid_mentions.is_some() || ctx.stanza_id.is_some() {
         ext.context_info = MessageField::some(ctx);
     }
 
@@ -4685,6 +4701,30 @@ mod tests {
         assert!(c.quoted_message.as_option().unwrap().audio_message.as_option().is_some());
         let plain = build_text_or_extended_message("hi", None, Vec::new(), None);
         assert_eq!(plain.conversation.as_deref(), Some("hi"));
+    }
+
+    #[test]
+    fn group_jid_mention_becomes_the_mention_all_flag() {
+        let msg = build_text_or_extended_message(
+            "@all hi @123",
+            None,
+            vec!["120363000000000000@g.us".into(), "123@s.whatsapp.net".into()],
+            None,
+        );
+        let ext = msg.extended_text_message.as_option().unwrap();
+        assert_eq!(ext.text.as_deref(), Some("@all hi @123"));
+        let c = ext.context_info.as_option().unwrap();
+        assert_eq!(c.non_jid_mentions, Some(NON_JID_MENTION_ALL));
+        assert_eq!(c.mentioned_jid, vec!["123@s.whatsapp.net".to_string()]);
+
+        let only_all = build_text_or_extended_message("@all", None, vec!["1-2@g.us".into()], None);
+        let c = only_all.extended_text_message.as_option().unwrap().context_info.as_option().unwrap();
+        assert_eq!(c.non_jid_mentions, Some(NON_JID_MENTION_ALL));
+        assert!(c.mentioned_jid.is_empty());
+
+        let people = build_text_or_extended_message("@1", None, vec!["1@s.whatsapp.net".into()], None);
+        let c = people.extended_text_message.as_option().unwrap().context_info.as_option().unwrap();
+        assert_eq!(c.non_jid_mentions, None);
     }
 
     #[test]
