@@ -2183,14 +2183,8 @@ pub async fn send_text_message(
         let _ = client.chatstate().send_paused(&to).await;
     }
 
-    let mut message = build_text_or_extended_message(
-        text,
-        quoted_id,
-        quoted_sender,
-        quoted_body,
-        mentions,
-        link_preview,
-    );
+    let quote = reply_quote_context(runtime, quoted_id, quoted_sender, quoted_body, " ").await;
+    let mut message = build_text_or_extended_message(text, quote, mentions, link_preview);
     mark_forwarded(&mut message, forward);
 
     let canonical_to = canonical_jid_str(&to.to_string());
@@ -2231,19 +2225,7 @@ pub async fn send_contact_message(
     contact.display_name = Some(display_name.to_string());
     contact.vcard = Some(vcard.to_string());
 
-    if !quoted_id.is_empty() {
-        let mut ctx = wa::ContextInfo::default();
-        ctx.stanza_id = Some(quoted_id.to_string());
-        if !quoted_sender.is_empty() {
-            ctx.participant = Some(canonical_jid_str(quoted_sender));
-        }
-        let mut qm = wa::Message::default();
-        qm.conversation = Some(if quoted_body.is_empty() {
-            "Contact".to_string()
-        } else {
-            quoted_body.to_string()
-        });
-        ctx.quoted_message = MessageField::from_box(Box::new(qm));
+    if let Some(ctx) = reply_quote_context(runtime, quoted_id, quoted_sender, quoted_body, "Contact").await {
         contact.context_info = MessageField::some(ctx);
     }
 
@@ -2304,19 +2286,7 @@ pub async fn send_location_message(
         loc.url = Some(clean_url.to_string());
     }
 
-    if !quoted_id.is_empty() {
-        let mut ctx = wa::ContextInfo::default();
-        ctx.stanza_id = Some(quoted_id.to_string());
-        if !quoted_sender.is_empty() {
-            ctx.participant = Some(canonical_jid_str(quoted_sender));
-        }
-        let mut qm = wa::Message::default();
-        qm.conversation = Some(if quoted_body.is_empty() {
-            "Location".to_string()
-        } else {
-            quoted_body.to_string()
-        });
-        ctx.quoted_message = MessageField::from_box(Box::new(qm));
+    if let Some(ctx) = reply_quote_context(runtime, quoted_id, quoted_sender, quoted_body, "Location").await {
         loc.context_info = MessageField::some(ctx);
     }
 
@@ -2338,36 +2308,22 @@ pub async fn send_location_message(
     Ok(result.message_id.to_string())
 }
 
+/// [quote] is the reply's quote from [reply_quote_context], or None when it isn't a reply.
 fn build_text_or_extended_message(
     text: &str,
-    quoted_id: &str,
-    quoted_sender: &str,
-    quoted_body: &str,
+    quote: Option<wa::ContextInfo>,
     mentions: Vec<String>,
     link_preview: Option<OutgoingLinkPreview>,
 ) -> wa::Message {
-    if quoted_id.is_empty() && mentions.is_empty() && link_preview.is_none() {
+    if quote.is_none() && mentions.is_empty() && link_preview.is_none() {
         let mut m = wa::Message::default();
         m.conversation = Some(text.to_string());
         return m;
     }
 
-    let mut ctx = wa::ContextInfo::default();
+    let mut ctx = quote.unwrap_or_default();
     if !mentions.is_empty() {
         ctx.mentioned_jid = mentions;
-    }
-    if !quoted_id.is_empty() {
-        ctx.stanza_id = Some(quoted_id.to_string());
-        if !quoted_sender.is_empty() {
-            ctx.participant = Some(canonical_jid_str(quoted_sender));
-        }
-        let mut qm = wa::Message::default();
-        qm.conversation = Some(if quoted_body.is_empty() {
-            " ".to_string()
-        } else {
-            quoted_body.to_string()
-        });
-        ctx.quoted_message = MessageField::from_box(Box::new(qm));
     }
 
     let mut ext = wa::message::ExtendedTextMessage::default();
@@ -2557,6 +2513,13 @@ pub async fn send_media_message(
     });
 
     let media_meta = take_outbound_media_meta(file_path);
+    // Kept as this message's preview picture (like one that arrives), so a reply quoting it
+    // later can show the picture. Never for view-once.
+    let sent_thumb = media_meta
+        .as_ref()
+        .filter(|_| !is_view_once_out && matches!(media_type, MediaType::Image | MediaType::Video))
+        .map(|m| m.jpeg_thumbnail.clone())
+        .filter(|b| !b.is_empty() && b.len() <= MAX_MEDIA_THUMB_BYTES);
     let pending_sound = if media_type == MediaType::Sticker {
         take_outbound_sticker_sound(file_path)
     } else {
@@ -2733,19 +2696,7 @@ pub async fn send_media_message(
         }
     }
 
-    if !quoted_id.is_empty() {
-        let mut ctx = wa::ContextInfo::default();
-        ctx.stanza_id = Some(quoted_id.to_string());
-        if !quoted_sender.is_empty() {
-            ctx.participant = Some(canonical_jid_str(quoted_sender));
-        }
-        let mut qm = wa::Message::default();
-        qm.conversation = Some(if quoted_body.is_empty() {
-            "Message".to_string()
-        } else {
-            quoted_body.to_string()
-        });
-        ctx.quoted_message = MessageField::from_box(Box::new(qm));
+    if let Some(ctx) = reply_quote_context(runtime, quoted_id, quoted_sender, quoted_body, "Message").await {
         if let Some(m) = message.image_message.as_option_mut() {
             m.context_info = MessageField::some(ctx.clone());
         }
@@ -2812,6 +2763,9 @@ pub async fn send_media_message(
         .await
         .map_err(|e| format!("send media failed: {e}"))?;
     let sent_id = result.message_id.to_string();
+    if let Some(ref jpeg) = sent_thumb {
+        save_media_thumb(&runtime.files_dir_string(), &sent_id, jpeg);
+    }
     // Sent: nothing to keep for a retry.
     keep_for_retry.copy = None;
     if let Some(shared) = runtime.shared_db_arc() {
@@ -3669,56 +3623,295 @@ fn status_quote_message(
     caption: &str,
     stored: Option<&MediaMetaRow>,
 ) -> wa::Message {
-    let caption = caption.trim();
-    let caption_opt = (!caption.is_empty()).then(|| caption.to_string());
-    let media = stored.filter(|m| m.media_key.len() == 32 && m.direct_path.starts_with('/'));
+    let kind = match status_type.trim().to_ascii_uppercase().as_str() {
+        "AUDIO" | "VOICE" => "PTT".to_string(),
+        other => other.to_string(),
+    };
+    let hint = QuoteHint {
+        msg_type: kind,
+        ..QuoteHint::default()
+    };
+    build_quoted_message(caption, " ", Some(&hint), stored, Vec::new())
+}
+
+/// What the app knows about a message someone replies to: its kind, length, file name, place,
+/// contact card or poll options. The bridge adds the download details and preview picture it
+/// saved itself, and [build_quoted_message] turns both into the quote WhatsApp shows above the
+/// reply. Set by the app right before the send, keyed by the quoted message's id, and kept
+/// (not used up), since several replies can quote the same message.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct QuoteHint {
+    pub msg_type: String,
+    pub seconds: u32,
+    pub mime_type: String,
+    pub file_name: String,
+    pub view_once: bool,
+    pub gif: bool,
+    pub latitude: Option<f64>,
+    pub longitude: Option<f64>,
+    pub place_name: String,
+    pub place_address: String,
+    pub contact_name: String,
+    pub vcard: String,
+    pub poll_options: Vec<String>,
+    pub poll_selectable: u32,
+    /// Shown when the quoted message has no text of its own and no kind we can rebuild,
+    /// e.g. "📞 Voice call", so the quote is never blank.
+    pub text: String,
+}
+
+impl QuoteHint {
+    /// Reads the app's JSON (`type`, `seconds`, `mime`, `fileName`, `viewOnce`, `gif`,
+    /// `lat`, `lon`, `placeName`, `placeAddress`, `contactName`, `vcard`, `pollOptions`,
+    /// `pollSelectable`, `text`). Unknown or missing fields are left empty.
+    pub fn from_json(json: &str) -> Option<Self> {
+        let v: Value = serde_json::from_str(json).ok()?;
+        let s = |k: &str| v.get(k).and_then(Value::as_str).unwrap_or("").trim().to_string();
+        let n = |k: &str| v.get(k).and_then(Value::as_u64).unwrap_or(0).min(u32::MAX as u64) as u32;
+        let b = |k: &str| v.get(k).and_then(Value::as_bool).unwrap_or(false);
+        let f = |k: &str| v.get(k).and_then(Value::as_f64).filter(|x| x.is_finite());
+        let msg_type = s("type");
+        if msg_type.is_empty() {
+            return None;
+        }
+        Some(QuoteHint {
+            msg_type,
+            seconds: n("seconds"),
+            mime_type: s("mime"),
+            file_name: s("fileName"),
+            view_once: b("viewOnce"),
+            gif: b("gif"),
+            latitude: f("lat").filter(|x| (-90.0..=90.0).contains(x)),
+            longitude: f("lon").filter(|x| (-180.0..=180.0).contains(x)),
+            place_name: s("placeName"),
+            place_address: s("placeAddress"),
+            contact_name: s("contactName"),
+            vcard: s("vcard"),
+            poll_options: v
+                .get("pollOptions")
+                .and_then(Value::as_array)
+                .map(|a| {
+                    a.iter()
+                        .filter_map(Value::as_str)
+                        .map(|o| o.trim().to_string())
+                        .filter(|o| !o.is_empty())
+                        .collect()
+                })
+                .unwrap_or_default(),
+            poll_selectable: n("pollSelectable"),
+            text: s("text"),
+        })
+    }
+}
+
+fn quote_hints() -> &'static std::sync::Mutex<std::collections::HashMap<String, QuoteHint>> {
+    static HINTS: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, QuoteHint>>> =
+        std::sync::OnceLock::new();
+    HINTS.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+}
+
+pub fn set_quote_hint(quoted_id: &str, hint: QuoteHint) {
+    if quoted_id.trim().is_empty() {
+        return;
+    }
+    if let Ok(mut map) = quote_hints().lock() {
+        if map.len() > 128 {
+            map.clear();
+        }
+        map.insert(quoted_id.to_string(), hint);
+    }
+}
+
+fn quote_hint(quoted_id: &str) -> Option<QuoteHint> {
+    quote_hints().lock().ok().and_then(|m| m.get(quoted_id).cloned())
+}
+
+/// The preview picture the bridge saved for [message_id] (`media/thumbs/<id>.jpg`), or empty.
+fn saved_media_thumb(files_dir: &str, message_id: &str) -> Vec<u8> {
+    if files_dir.is_empty() || message_id.trim().is_empty() {
+        return Vec::new();
+    }
+    let name = crate::jid_helpers::safe_file_component(message_id);
+    let path = Path::new(files_dir).join("media").join("thumbs").join(format!("{name}.jpg"));
+    std::fs::read(path)
+        .ok()
+        .filter(|b| !b.is_empty() && b.len() <= MAX_MEDIA_THUMB_BYTES)
+        .unwrap_or_default()
+}
+
+/// The quote a reply carries: who and which message, plus a copy of it built by
+/// [build_quoted_message]. None when the message isn't a reply.
+async fn reply_quote_context(
+    runtime: &BridgeRuntime,
+    quoted_id: &str,
+    quoted_sender: &str,
+    quoted_body: &str,
+    fallback: &str,
+) -> Option<wa::ContextInfo> {
+    if quoted_id.is_empty() {
+        return None;
+    }
+    let hint = quote_hint(quoted_id);
+    let stored = match runtime.shared_db_arc() {
+        Some(shared) => get_media_meta(&shared, quoted_id).await,
+        None => None,
+    };
+    let thumb = saved_media_thumb(&runtime.files_dir_string(), quoted_id);
+    let quoted = build_quoted_message(quoted_body, fallback, hint.as_ref(), stored.as_ref(), thumb);
+    let mut ctx = wa::ContextInfo::default();
+    ctx.stanza_id = Some(quoted_id.to_string());
+    if !quoted_sender.is_empty() {
+        ctx.participant = Some(canonical_jid_str(quoted_sender));
+    }
+    ctx.quoted_message = MessageField::from_box(Box::new(quoted));
+    Some(ctx)
+}
+
+/// The copy of a replied-to message that goes inside the reply, built the way WhatsApp builds
+/// it so the other phone shows "📷 Photo" with its preview, "🎤 0:16", the file name, and so on.
+/// Before, every quote was plain text, and a photo or voice note without a caption arrived as
+/// an empty quote. [body] is the quoted text or caption; [fallback] is used for a text quote
+/// with no text. [stored] adds the download details, so tapping the quote can open the media.
+/// No network call. A view-once message is quoted without its media or preview.
+fn build_quoted_message(
+    body: &str,
+    fallback: &str,
+    hint: Option<&QuoteHint>,
+    stored: Option<&MediaMetaRow>,
+    thumb: Vec<u8>,
+) -> wa::Message {
+    let body = body.trim();
+    let text = (!body.is_empty()).then(|| body.to_string());
+    let label = hint.map(|h| h.text.as_str()).filter(|t| !t.is_empty());
+    let kind = hint
+        .map(|h| h.msg_type.trim().to_ascii_uppercase())
+        .filter(|t| !t.is_empty())
+        .or_else(|| stored.map(|m| m.msg_type.trim().to_ascii_uppercase()).filter(|t| !t.is_empty()))
+        .unwrap_or_else(|| "TEXT".to_string());
+    let view_once = hint.is_some_and(|h| h.view_once);
+    let media = if view_once {
+        None
+    } else {
+        stored.filter(|m| m.media_key.len() == 32 && m.direct_path.starts_with('/'))
+    };
+    let thumb = (!view_once && !thumb.is_empty()).then_some(thumb);
+    let seconds = hint.map(|h| h.seconds).filter(|s| *s > 0);
     let mime = |fallback: &str| {
-        media
-            .map(|m| m.mime_type.clone())
+        hint.map(|h| h.mime_type.clone())
             .filter(|m| !m.is_empty())
+            .or_else(|| media.map(|m| m.mime_type.clone()).filter(|m| !m.is_empty()))
             .unwrap_or_else(|| fallback.to_string())
     };
+    macro_rules! with_media_keys {
+        ($m:ident) => {
+            if let Some(row) = media {
+                $m.direct_path = Some(row.direct_path.clone());
+                $m.media_key = Some(row.media_key.clone());
+                $m.file_enc_sha256 = Some(row.file_enc_sha256.clone());
+                $m.file_sha256 = Some(row.file_sha256.clone());
+                $m.file_length = (row.file_length > 0).then_some(row.file_length as u64);
+            }
+        };
+    }
     let mut msg = wa::Message::default();
-    match status_type.trim().to_ascii_uppercase().as_str() {
+    match kind.as_str() {
         "IMAGE" => {
             let mut img = wa::message::ImageMessage::default();
             img.mimetype = Some(mime("image/jpeg"));
-            img.caption = caption_opt;
-            if let Some(m) = media {
-                img.direct_path = Some(m.direct_path.clone());
-                img.media_key = Some(m.media_key.clone());
-                img.file_enc_sha256 = Some(m.file_enc_sha256.clone());
-                img.file_sha256 = Some(m.file_sha256.clone());
-                img.file_length = (m.file_length > 0).then_some(m.file_length as u64);
-            }
+            img.caption = text;
+            img.jpeg_thumbnail = thumb;
+            img.view_once = view_once.then_some(true);
+            with_media_keys!(img);
             msg.image_message = MessageField::some(img);
         }
         "VIDEO" | "GIF" => {
             let mut vid = wa::message::VideoMessage::default();
             vid.mimetype = Some(mime("video/mp4"));
-            vid.caption = caption_opt;
-            if let Some(m) = media {
-                vid.direct_path = Some(m.direct_path.clone());
-                vid.media_key = Some(m.media_key.clone());
-                vid.file_enc_sha256 = Some(m.file_enc_sha256.clone());
-                vid.file_sha256 = Some(m.file_sha256.clone());
-                vid.file_length = (m.file_length > 0).then_some(m.file_length as u64);
-            }
+            vid.caption = text;
+            vid.seconds = seconds;
+            vid.gif_playback = (kind == "GIF" || hint.is_some_and(|h| h.gif)).then_some(true);
+            vid.jpeg_thumbnail = thumb;
+            vid.view_once = view_once.then_some(true);
+            with_media_keys!(vid);
             msg.video_message = MessageField::some(vid);
         }
-        "AUDIO" | "PTT" | "VOICE" => {
+        "PTT" | "VOICE" | "AUDIO" => {
+            let is_voice = kind != "AUDIO";
             let mut aud = wa::message::AudioMessage::default();
-            aud.mimetype = Some(mime("audio/ogg; codecs=opus"));
-            if let Some(m) = media {
-                aud.direct_path = Some(m.direct_path.clone());
-                aud.media_key = Some(m.media_key.clone());
-                aud.file_enc_sha256 = Some(m.file_enc_sha256.clone());
-                aud.file_sha256 = Some(m.file_sha256.clone());
-                aud.file_length = (m.file_length > 0).then_some(m.file_length as u64);
-            }
+            aud.mimetype = Some(mime(if is_voice { "audio/ogg; codecs=opus" } else { "audio/mpeg" }));
+            aud.ptt = is_voice.then_some(true);
+            aud.seconds = seconds;
+            aud.view_once = view_once.then_some(true);
+            with_media_keys!(aud);
             msg.audio_message = MessageField::some(aud);
         }
-        _ => msg.conversation = Some(caption_opt.unwrap_or_else(|| " ".to_string())),
+        "DOCUMENT" => {
+            let mut doc = wa::message::DocumentMessage::default();
+            let name = hint
+                .map(|h| h.file_name.clone())
+                .filter(|n| !n.is_empty())
+                .or_else(|| media.map(|m| m.file_name.clone()).filter(|n| !n.is_empty()))
+                .or_else(|| text.clone())
+                .unwrap_or_else(|| "Document".to_string());
+            doc.mimetype = Some(mime("application/octet-stream"));
+            doc.caption = text.filter(|t| *t != name);
+            doc.file_name = Some(name.clone());
+            doc.title = Some(name);
+            with_media_keys!(doc);
+            msg.document_message = MessageField::some(doc);
+        }
+        "STICKER" => {
+            let mut st = wa::message::StickerMessage::default();
+            st.mimetype = Some(mime("image/webp"));
+            with_media_keys!(st);
+            msg.sticker_message = MessageField::some(st);
+        }
+        "LOCATION" if hint.is_some_and(|h| h.latitude.is_some() && h.longitude.is_some()) => {
+            let h = hint.expect("checked above");
+            let mut loc = wa::message::LocationMessage::default();
+            loc.degrees_latitude = h.latitude;
+            loc.degrees_longitude = h.longitude;
+            loc.name = (!h.place_name.is_empty()).then(|| h.place_name.clone());
+            loc.address = (!h.place_address.is_empty()).then(|| h.place_address.clone());
+            msg.location_message = MessageField::some(loc);
+        }
+        "CONTACT" => {
+            let mut c = wa::message::ContactMessage::default();
+            let name = hint
+                .map(|h| h.contact_name.clone())
+                .filter(|n| !n.is_empty())
+                .or_else(|| text.as_ref().and_then(|t| t.lines().next()).map(|l| l.trim().to_string()))
+                .filter(|n| !n.is_empty())
+                .unwrap_or_else(|| "Contact".to_string());
+            c.display_name = Some(name);
+            c.vcard = hint.map(|h| h.vcard.clone()).filter(|v| !v.is_empty());
+            msg.contact_message = MessageField::some(c);
+        }
+        "POLL" => {
+            let mut poll = wa::message::PollCreationMessage::default();
+            poll.name = Some(text.unwrap_or_else(|| "Poll".to_string()));
+            poll.options = hint
+                .map(|h| h.poll_options.clone())
+                .unwrap_or_default()
+                .into_iter()
+                .map(|name| {
+                    let mut o = wa::message::poll_creation_message::Option::default();
+                    o.option_name = Some(name);
+                    o
+                })
+                .collect();
+            let selectable = hint.map(|h| h.poll_selectable).filter(|n| *n > 0).unwrap_or(1);
+            poll.selectable_options_count = Some(selectable);
+            poll.poll_content_type = Some(wa::message::PollContentType::TEXT);
+            if selectable == 1 {
+                msg.poll_creation_message_v3 = MessageField::some(poll);
+            } else {
+                msg.poll_creation_message = MessageField::some(poll);
+            }
+        }
+        _ => {
+            msg.conversation = Some(text.or_else(|| label.map(str::to_string)).unwrap_or_else(|| fallback.to_string()))
+        }
     }
     msg
 }
@@ -4336,6 +4529,162 @@ mod tests {
             file_name: String::new(),
             is_from_me: 0,
         }
+    }
+
+    fn stored_as(msg_type: &str, mime: &str) -> MediaMetaRow {
+        let mut row = stored_photo("/v/t62.7117-24/quoted.enc");
+        row.msg_type = msg_type.into();
+        row.mime_type = mime.into();
+        row
+    }
+
+    #[test]
+    fn other_kinds_use_the_app_label_instead_of_blank() {
+        let call = build_quoted_message("", " ", Some(&hint(r#"{"type":"CALL","text":"📞 Voice call"}"#)), None, Vec::new());
+        assert_eq!(call.conversation.as_deref(), Some("📞 Voice call"));
+        // Its own text still wins over the label.
+        let own = build_quoted_message("hi", " ", Some(&hint(r#"{"type":"INTERACTIVE","text":"Buttons"}"#)), None, Vec::new());
+        assert_eq!(own.conversation.as_deref(), Some("hi"));
+    }
+
+    fn hint(json: &str) -> QuoteHint {
+        QuoteHint::from_json(json).expect("hint parses")
+    }
+
+    #[test]
+    fn quoted_voice_note_is_a_voice_note_with_its_length_and_keys() {
+        // The bug: a reply to a voice note arrived on WhatsApp with an empty quote.
+        let row = stored_as("PTT", "audio/ogg; codecs=opus");
+        let q = build_quoted_message("", " ", Some(&hint(r#"{"type":"PTT","seconds":16}"#)), Some(&row), Vec::new());
+        assert!(q.conversation.is_none());
+        let aud = q.audio_message.as_option().expect("audio quote");
+        assert_eq!(aud.ptt, Some(true));
+        assert_eq!(aud.seconds, Some(16));
+        assert_eq!(aud.mimetype.as_deref(), Some("audio/ogg; codecs=opus"));
+        assert_eq!(aud.media_key.as_deref(), Some(&[1u8; 32][..]));
+        assert_eq!(aud.direct_path.as_deref(), Some("/v/t62.7117-24/quoted.enc"));
+    }
+
+    #[test]
+    fn quoted_photo_without_caption_is_a_photo_with_its_preview() {
+        let row = stored_photo("/v/t62.7118-24/p.enc");
+        let q = build_quoted_message("", " ", Some(&hint(r#"{"type":"IMAGE"}"#)), Some(&row), vec![9, 9, 9]);
+        let img = q.image_message.as_option().expect("photo quote");
+        assert!(img.caption.is_none());
+        assert_eq!(img.jpeg_thumbnail.as_deref(), Some(&[9u8, 9, 9][..]));
+        assert_eq!(img.media_key.as_deref(), Some(&[1u8; 32][..]));
+        assert!(q.conversation.is_none());
+    }
+
+    #[test]
+    fn saved_details_alone_still_give_the_right_kind() {
+        // Older app build or a message the app couldn't look up: the bridge's own row decides.
+        let row = stored_as("VIDEO", "video/mp4");
+        let q = build_quoted_message("clip", " ", None, Some(&row), Vec::new());
+        let vid = q.video_message.as_option().expect("video quote");
+        assert_eq!(vid.caption.as_deref(), Some("clip"));
+        assert_eq!(vid.media_key.as_deref(), Some(&[1u8; 32][..]));
+    }
+
+    #[test]
+    fn view_once_is_quoted_without_media_or_preview() {
+        let row = stored_photo("/v/t62.7118-24/p.enc");
+        let q = build_quoted_message("", " ", Some(&hint(r#"{"type":"IMAGE","viewOnce":true}"#)), Some(&row), vec![1]);
+        let img = q.image_message.as_option().unwrap();
+        assert_eq!(img.view_once, Some(true));
+        assert!(img.media_key.is_none());
+        assert!(img.direct_path.is_none());
+        assert!(img.jpeg_thumbnail.is_none());
+    }
+
+    #[test]
+    fn gif_audio_document_and_sticker_quotes() {
+        let gif = build_quoted_message("", " ", Some(&hint(r#"{"type":"VIDEO","gif":true,"seconds":3}"#)), None, Vec::new());
+        let vid = gif.video_message.as_option().unwrap();
+        assert_eq!(vid.gif_playback, Some(true));
+        assert_eq!(vid.seconds, Some(3));
+
+        let song = build_quoted_message("", " ", Some(&hint(r#"{"type":"AUDIO","seconds":200,"mime":"audio/mpeg"}"#)), None, Vec::new());
+        let aud = song.audio_message.as_option().unwrap();
+        assert!(aud.ptt.is_none());
+        assert_eq!(aud.seconds, Some(200));
+
+        let doc = build_quoted_message("report.pdf", " ", Some(&hint(r#"{"type":"DOCUMENT","fileName":"report.pdf","mime":"application/pdf"}"#)), None, Vec::new());
+        let d = doc.document_message.as_option().unwrap();
+        assert_eq!(d.file_name.as_deref(), Some("report.pdf"));
+        assert_eq!(d.title.as_deref(), Some("report.pdf"));
+        assert!(d.caption.is_none());
+        assert_eq!(d.mimetype.as_deref(), Some("application/pdf"));
+
+        let sticker = build_quoted_message("", " ", Some(&hint(r#"{"type":"STICKER"}"#)), None, Vec::new());
+        assert_eq!(sticker.sticker_message.as_option().unwrap().mimetype.as_deref(), Some("image/webp"));
+    }
+
+    #[test]
+    fn location_contact_and_poll_quotes() {
+        let loc = build_quoted_message(
+            "",
+            "Location",
+            Some(&hint(r#"{"type":"LOCATION","lat":24.86,"lon":67.0,"placeName":"Clifton","placeAddress":"Karachi"}"#)),
+            None,
+            Vec::new(),
+        );
+        let l = loc.location_message.as_option().unwrap();
+        assert_eq!(l.degrees_latitude, Some(24.86));
+        assert_eq!(l.name.as_deref(), Some("Clifton"));
+        // A location the app couldn't read falls back to text, never an empty quote.
+        let bad = build_quoted_message("", "Location", Some(&hint(r#"{"type":"LOCATION"}"#)), None, Vec::new());
+        assert_eq!(bad.conversation.as_deref(), Some("Location"));
+
+        let contact = build_quoted_message("Ali\n+92300", " ", Some(&hint(r#"{"type":"CONTACT"}"#)), None, Vec::new());
+        assert_eq!(contact.contact_message.as_option().unwrap().display_name.as_deref(), Some("Ali"));
+
+        let poll = build_quoted_message("Lunch?", " ", Some(&hint(r#"{"type":"POLL","pollOptions":["Pizza"," Biryani "],"pollSelectable":1}"#)), None, Vec::new());
+        let p = poll.poll_creation_message_v3.as_option().unwrap();
+        assert_eq!(p.name.as_deref(), Some("Lunch?"));
+        let names: Vec<_> = p.options.iter().filter_map(|o| o.option_name.clone()).collect();
+        assert_eq!(names, vec!["Pizza".to_string(), "Biryani".to_string()]);
+        let multi = build_quoted_message("Days", " ", Some(&hint(r#"{"type":"POLL","pollOptions":["Mon","Tue"],"pollSelectable":2}"#)), None, Vec::new());
+        assert!(multi.poll_creation_message.as_option().is_some());
+    }
+
+    #[test]
+    fn text_quotes_stay_text() {
+        let q = build_quoted_message(" See you ", " ", Some(&hint(r#"{"type":"TEXT"}"#)), None, Vec::new());
+        assert_eq!(q.conversation.as_deref(), Some("See you"));
+        let empty = build_quoted_message("", " ", None, None, Vec::new());
+        assert_eq!(empty.conversation.as_deref(), Some(" "));
+    }
+
+    #[test]
+    fn quote_hint_ignores_bad_input() {
+        assert!(QuoteHint::from_json("not json").is_none());
+        assert!(QuoteHint::from_json(r#"{"seconds":3}"#).is_none());
+        let h = hint(r#"{"type":"LOCATION","lat":120.0,"lon":500.0,"seconds":-4}"#);
+        assert!(h.latitude.is_none());
+        assert!(h.longitude.is_none());
+        assert_eq!(h.seconds, 0);
+    }
+
+    #[test]
+    fn reply_text_carries_the_typed_quote_and_mentions() {
+        let mut ctx = wa::ContextInfo::default();
+        ctx.stanza_id = Some("Q1".into());
+        ctx.quoted_message = MessageField::from_box(Box::new(build_quoted_message(
+            "",
+            " ",
+            Some(&hint(r#"{"type":"PTT","seconds":5}"#)),
+            None,
+            Vec::new(),
+        )));
+        let msg = build_text_or_extended_message("hi", Some(ctx), vec!["1@s.whatsapp.net".into()], None);
+        let ext = msg.extended_text_message.as_option().unwrap();
+        let c = ext.context_info.as_option().unwrap();
+        assert_eq!(c.stanza_id.as_deref(), Some("Q1"));
+        assert_eq!(c.mentioned_jid, vec!["1@s.whatsapp.net".to_string()]);
+        assert!(c.quoted_message.as_option().unwrap().audio_message.as_option().is_some());
+        let plain = build_text_or_extended_message("hi", None, Vec::new(), None);
+        assert_eq!(plain.conversation.as_deref(), Some("hi"));
     }
 
     #[test]

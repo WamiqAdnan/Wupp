@@ -7,6 +7,7 @@
 - Redrawn chat doodle: denser and finer, looks the same on every phone, and scrolling no longer redraws it.
 - Wupp opens straight to your chats instead of a loading screen, and connects in the background.
 - The voice message dot now glides smoothly on every phone, including ones where it still moved in steps.
+- Replying to a photo, voice message, video, document, sticker, location, contact or poll now shows the quoted message on WhatsApp too, instead of an empty quote.
 
 ## [1.1.4-pre.7] - 2026-12-16
 
