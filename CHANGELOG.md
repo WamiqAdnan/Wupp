@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [1.1.4-pre.8] - 2026-12-16
+
 ### ⚡ Improvements
 - New Dark theme next to AMOLED. Following your phone's dark mode now picks Dark, and both dark themes show the chat doodle.
 - Redrawn chat doodle: denser and finer, looks the same on every phone, and scrolling no longer redraws it.
