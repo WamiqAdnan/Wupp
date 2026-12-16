@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [1.1.4-pre.7] - 2026-12-16
+
 ### ⚡ Improvements
 - Tidier menus with no repeated buttons: the attach sheet only shows attachments, the home menu is shorter, and Groups and Channels tabs are picked in the tab editor. Per-chat wallpaper and privacy stay in each chat's menu.
 - Voice messages look like WhatsApp's: one slimmer row with the profile picture and a mic that turns blue once played, and the dot now glides smoothly while it plays.
