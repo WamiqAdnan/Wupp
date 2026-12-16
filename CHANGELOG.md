@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [1.1.4-pre.10] - 2026-12-16
+
 ### ⚡ Improvements
 - In Dark theme, the floating bottom bar no longer hides the selected tab under green, and the search bar is WhatsApp's rounder, taller grey bar.
 
