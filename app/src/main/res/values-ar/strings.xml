@@ -2169,6 +2169,8 @@
     <string name="call_full_screen_not_now">ليس الآن</string>
     <string name="home_appearance_default_filter_title">تفتح الدردشات على</string>
     <string name="notification_action_mute">كتم</string>
+    <string name="notification_voice_message_sent_duration">🎤 تم إرسال رسالة صوتية (%1$s)</string>
+    <string name="notification_voice_message_sent">🎤 تم إرسال رسالة صوتية</string>
     <string name="notification_action_muted">تم كتم الدردشة</string>
     <string name="notification_action_mute_failed">تعذّر كتم هذه الدردشة</string>
     <string name="settings_look_meta_ai_button_title">زر Meta AI</string>

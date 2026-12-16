@@ -2166,6 +2166,8 @@
     <string name="call_full_screen_not_now">Şimdi değil</string>
     <string name="home_appearance_default_filter_title">Sohbetler şununla açılır</string>
     <string name="notification_action_mute">Sessize al</string>
+    <string name="notification_voice_message_sent_duration">🎤 Sesli mesaj gönderdi (%1$s)</string>
+    <string name="notification_voice_message_sent">🎤 Sesli mesaj gönderdi</string>
     <string name="notification_action_muted">Sohbet sessize alındı</string>
     <string name="notification_action_mute_failed">Bu sohbet sessize alınamadı</string>
     <string name="settings_look_meta_ai_button_title">Meta AI düğmesi</string>

@@ -2516,18 +2516,27 @@ class WaRealtimeService : Service() {
                 return localName.trim()
             }
         }
+        fun fits(cand: String): Boolean =
+            !DeviceContactFallbackResolver.isGroupJidLikeIdentifier(cand, chatJid) &&
+                allJids.all { j -> DeviceContactFallbackResolver.isUsableDisplayName(cand, j, effectiveAlt) }
+
+        // WhatsApp shows the name you saved for someone ahead of the name they picked.
+        val senderIsGroupLike = DeviceContactFallbackResolver.isGroupJidLikeIdentifier(cleanSender, chatJid)
+        if (allJids.isNotEmpty() && !senderIsGroupLike) {
+            for (j in allJids) {
+                val saved = dao.getContact(j)?.takeIf { it.isSaved }?.name?.trim().orEmpty()
+                if (saved.isNotBlank() && fits(saved)) return saved
+            }
+        }
         if (!DeviceContactFallbackResolver.isGroupJidLikeIdentifier(cleanRaw, chatJid) &&
             DeviceContactFallbackResolver.isUsableDisplayName(cleanRaw, effectivePrimary, effectiveAlt)
         ) {
             return cleanRaw
         }
         if (allJids.isEmpty()) return ""
-        if (DeviceContactFallbackResolver.isGroupJidLikeIdentifier(cleanSender, chatJid)) return ""
+        if (senderIsGroupLike) return ""
 
         val candidates = ArrayList<String>(allJids.size * 3 + 1)
-        for (j in allJids) {
-            dao.getContact(j)?.takeIf { it.isSaved }?.name?.let { candidates.add(it) }
-        }
         for (j in allJids) {
             dao.getChat(j)?.takeIf { !it.isGroup }?.name?.let { candidates.add(it) }
         }
@@ -2543,10 +2552,24 @@ class WaRealtimeService : Service() {
             effectiveAlt
         )?.let { candidates.add(it) }
 
-        return candidates.firstOrNull { cand ->
-            !DeviceContactFallbackResolver.isGroupJidLikeIdentifier(cand, chatJid) &&
-                allJids.all { j -> DeviceContactFallbackResolver.isUsableDisplayName(cand, j, effectiveAlt) }
-        }?.trim().orEmpty()
+        return candidates.firstOrNull { fits(it) }?.trim().orEmpty()
+    }
+
+    /**
+     * The name you saved for this person, looked up under every id WhatsApp uses for them (phone
+     * number and LID). Null when there is none, or when "Prefer phonebook names" is on: the chat's
+     * name already follows that choice then.
+     */
+    private suspend fun savedContactNameFor(jid: String): String? {
+        if (DeviceContactFallbackResolver.isPreferPhonebookEnabled()) return null
+        val clean = stripJidDevice(jid)
+        if (clean.isBlank() || clean.endsWith("@g.us") || clean.endsWith("@newsletter")) return null
+        val jids = linkedSetOf(clean).apply { addAll(getAliasesForJid(clean)) }
+        for (j in jids) {
+            val saved = dao.getContact(j)?.takeIf { it.isSaved }?.name?.trim().orEmpty()
+            if (saved.isNotBlank() && DeviceContactFallbackResolver.isUsableDisplayName(saved, clean)) return saved
+        }
+        return null
     }
 
     private suspend fun healGroupLastSenderNames() {
@@ -2867,7 +2890,14 @@ class WaRealtimeService : Service() {
             return
         }
 
-        val chatTitle = chat?.name?.takeIf {
+        // Like WhatsApp, a 1:1 chat is titled with the name you saved for the person ("Talha"),
+        // not the name they picked ("talha"). The saved name can sit under their other id (phone
+        // number vs LID), so the chat row may still hold the picked name: fix that row too.
+        val savedDmName = if (isGroup) null else savedContactNameFor(msg.chatJid)
+        if (savedDmName != null && chat != null && chat.name.trim() != savedDmName) {
+            dao.updateChatName(msg.chatJid, savedDmName, overwrite = true)
+        }
+        val chatTitle = savedDmName ?: chat?.name?.takeIf {
             DeviceContactFallbackResolver.isUsableDisplayName(it, msg.chatJid)
         } ?: msg.senderName.takeIf {
             !isGroup && DeviceContactFallbackResolver.isUsableDisplayName(it, msg.chatJid)
@@ -2880,22 +2910,12 @@ class WaRealtimeService : Service() {
             msg.chatJid.substringBefore("@")
         }
 
-        val bodyPreview = when {
-            msg.isViewOnce -> when (msg.msgType.uppercase()) {
-                "VIDEO" -> appString(R.string.wa_realtime_view_once_video)
-                "PTT", "AUDIO" -> appString(R.string.wa_realtime_view_once_voice_message)
-                else -> appString(R.string.wa_realtime_view_once_photo)
-            }
-            msg.msgType == "POLL" -> "📊 " + msg.body.ifBlank { appString(R.string.poll_label) }
-            msg.body.isNotBlank() -> msg.body
-            msg.msgType == "IMAGE" -> appString(R.string.chat_photo)
-            msg.msgType == "VIDEO" -> "Video"
-            msg.msgType == "PTT" || msg.msgType == "AUDIO" -> appString(R.string.full_screen_media_viewer_voice_message)
-            msg.msgType == "DOCUMENT" -> appString(R.string.contact_info_document)
-            msg.msgType == "STICKER" -> appString(R.string.ui_chat_sticker)
-            msg.msgType == "INTERACTIVE" -> appString(R.string.interactive_message_label)
-            else -> appString(R.string.wa_realtime_new_message)
-        }
+        val bodyPreview = notificationBodyPreview(
+            msgType = msg.msgType,
+            body = msg.body,
+            isViewOnce = msg.isViewOnce,
+            durationSec = msg.durationSec
+        )
 
         val senderLabel = if (isGroup) {
             resolveSenderNameLocally(msg.senderJid, "", msg.senderName, msg.chatJid)
@@ -4027,6 +4047,11 @@ class WaRealtimeService : Service() {
                         pushnameCache[altJid] = effectiveName
                         dao.updateChatName(altJid, effectiveName, overwrite = true)
                         propagateStatusAndSenderName(altJid, effectiveName, overwriteStatus = true)
+                    }
+                    // The same person's chat can be stored under their other id (LID vs phone
+                    // number) when the sync named only one of them. Give that chat the saved name too.
+                    for (alias in getAliasesForJid(jid)) {
+                        if (alias != altJid) dao.updateChatName(alias, effectiveName, overwrite = true)
                     }
                 }
             }
@@ -6059,8 +6084,8 @@ class WaRealtimeService : Service() {
                 builder.setStyle(NotificationCompat.BigTextStyle().bigText(fallbackText))
             }
 
-            // #557: Mute to the left of Reply. Same mute as in the chat menu, synced to WhatsApp.
-            if (policy.showMarkReadAction) {
+            // Mute (#557): same mute as in the chat menu, synced to WhatsApp.
+            val muteAction = if (policy.showMarkReadAction) {
                 val muteIntent = Intent(appCtx, NotificationActionReceiver::class.java).apply {
                     action = NotificationActionReceiver.ACTION_MUTE
                     data = android.net.Uri.parse("wupp://notif/mute/$notifId")
@@ -6073,7 +6098,7 @@ class WaRealtimeService : Service() {
                     muteIntent,
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                 )
-                val muteAction = NotificationCompat.Action.Builder(
+                NotificationCompat.Action.Builder(
                     R.drawable.ic_stat_wupp,
                     appString(R.string.notification_action_mute),
                     mutePendingIntent
@@ -6081,10 +6106,11 @@ class WaRealtimeService : Service() {
                     .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_MUTE)
                     .setShowsUserInterface(false)
                     .build()
-                builder.addAction(muteAction)
+            } else {
+                null
             }
 
-            if (policy.showReplyAction) {
+            val replyAction = if (policy.showReplyAction) {
                 val remoteInput = RemoteInput.Builder(NotificationActionReceiver.KEY_REPLY_TEXT)
                     .setLabel(appString(R.string.ui_full_screen_media_viewer_reply))
                     .build()
@@ -6104,7 +6130,7 @@ class WaRealtimeService : Service() {
                     replyIntent,
                     mutableFlags
                 )
-                val replyAction = NotificationCompat.Action.Builder(
+                NotificationCompat.Action.Builder(
                     R.drawable.ic_stat_wupp,
                     appString(R.string.ui_full_screen_media_viewer_reply),
                     replyPendingIntent
@@ -6115,10 +6141,11 @@ class WaRealtimeService : Service() {
                     // Replies send in the background, so Android Auto and watches can use it.
                     .setShowsUserInterface(false)
                     .build()
-                builder.addAction(replyAction)
+            } else {
+                null
             }
 
-            if (policy.showMarkReadAction) {
+            val readAction = if (policy.showMarkReadAction) {
                 val readIntent = Intent(appCtx, NotificationActionReceiver::class.java).apply {
                     action = NotificationActionReceiver.ACTION_MARK_READ
                     data = android.net.Uri.parse("wupp://notif/read/$notifId")
@@ -6131,7 +6158,7 @@ class WaRealtimeService : Service() {
                     readIntent,
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                 )
-                val readAction = NotificationCompat.Action.Builder(
+                NotificationCompat.Action.Builder(
                     R.drawable.ic_stat_wupp,
                     appString(R.string.chat_peek_mark_read),
                     readPendingIntent
@@ -6139,7 +6166,17 @@ class WaRealtimeService : Service() {
                     .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_MARK_AS_READ)
                     .setShowsUserInterface(false)
                     .build()
-                builder.addAction(readAction)
+            } else {
+                null
+            }
+
+            // Left to right like WhatsApp: Reply, Mark as read, Mute.
+            for (kind in notificationActionOrder(policy)) {
+                when (kind) {
+                    NotificationActionKind.REPLY -> replyAction
+                    NotificationActionKind.MARK_READ -> readAction
+                    NotificationActionKind.MUTE -> muteAction
+                }?.let { builder.addAction(it) }
             }
 
             if (!stealthCfg.notifyVibrateEnabled) {

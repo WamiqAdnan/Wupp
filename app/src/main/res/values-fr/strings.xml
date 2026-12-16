@@ -2174,6 +2174,8 @@
     <string name="call_full_screen_not_now">Pas maintenant</string>
     <string name="home_appearance_default_filter_title">Discussions s’ouvre sur</string>
     <string name="notification_action_mute">Couper le son</string>
+    <string name="notification_voice_message_sent_duration">🎤 A envoyé un message vocal (%1$s)</string>
+    <string name="notification_voice_message_sent">🎤 A envoyé un message vocal</string>
     <string name="notification_action_muted">Discussion en sourdine</string>
     <string name="notification_action_mute_failed">Impossible de mettre cette discussion en sourdine</string>
     <string name="settings_look_meta_ai_button_title">Bouton Meta AI</string>
