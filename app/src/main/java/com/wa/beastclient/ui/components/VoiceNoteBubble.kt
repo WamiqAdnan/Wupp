@@ -297,16 +297,18 @@ fun VoiceNoteBubble(
         if (!runFrameClock) return@LaunchedEffect
         var lastFrameNanos = 0L
         var shownMs = -1.0
+        val estimate = VoiceNotePlaybackManager.PlayerPositionEstimate()
         while (true) {
             val frameNanos = withFrameNanos { it }
-            val playerMs = VoiceNotePlaybackManager.livePositionMs(msg.id) ?: break
+            val rawPlayerMs = VoiceNotePlaybackManager.livePositionMs(msg.id) ?: break
             val frameDeltaMs = if (lastFrameNanos == 0L) 0.0 else (frameNanos - lastFrameNanos) / 1_000_000.0
             lastFrameNanos = frameNanos
+            val speed = VoiceNotePlaybackManager.speedForIndex(VoiceNotePlaybackManager.state.value.speedIndex)
             shownMs = VoiceNotePlaybackManager.nextDotPositionMs(
                 previousMs = shownMs,
                 frameDeltaMs = frameDeltaMs,
-                speed = VoiceNotePlaybackManager.speedForIndex(VoiceNotePlaybackManager.state.value.speedIndex),
-                playerMs = playerMs,
+                speed = speed,
+                playerMs = estimate.estimateMs(rawPlayerMs, frameNanos / 1_000_000.0, speed),
                 durationMs = latestDotDurationMs
             )
             liveDotMs.doubleValue = shownMs

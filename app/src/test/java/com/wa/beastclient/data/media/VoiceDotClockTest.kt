@@ -30,7 +30,7 @@ class VoiceDotClockTest {
     }
 
     private fun next(previous: Double, frameMs: Double, player: Long, speed: Float = 1f, duration: Long = 10_000L) =
-        VoiceNotePlaybackManager.nextDotPositionMs(previous, frameMs, speed, player, duration)
+        VoiceNotePlaybackManager.nextDotPositionMs(previous, frameMs, speed, player.toDouble(), duration)
 
     @Test
     fun firstFrame_startsExactlyWhereThePlayerIs() {
@@ -103,6 +103,66 @@ class VoiceDotClockTest {
         }
         assertTrue("uneven steps: $minStep..$maxStep ms", maxStep - minStep < 3.0)
         assertTrue("fell behind by $maxGap ms", maxGap < 15.0)
+    }
+
+    /**
+     * Some phones update the player's position only every half second or second. The dot used to
+     * run ahead, wait, and run again: the step-by-step look. With the estimate in between reports
+     * it should move the same amount on every frame.
+     */
+    @Test
+    fun glidesEvenly_whenThePlayerReportsOnlyEveryHalfSecondOrSecond() {
+        for (reportEveryMs in listOf(10L, 100L, 250L, 500L, 1_000L)) {
+            for (speed in VoiceNotePlaybackManager.PLAYBACK_SPEEDS) {
+                val estimate = VoiceNotePlaybackManager.PlayerPositionEstimate()
+                val frameMs = 1_000.0 / 60.0
+                var shown = -1.0
+                var previousShown = -1.0
+                var minStep = Double.MAX_VALUE
+                var maxStep = 0.0
+                var maxGap = 0.0
+                for (frame in 0..600) {
+                    val nowMs = frame * frameMs
+                    val trueMs = 500.0 + nowMs * speed
+                    val raw = (trueMs / reportEveryMs).toLong() * reportEveryMs
+                    val playerMs = estimate.estimateMs(raw, nowMs, speed)
+                    shown = VoiceNotePlaybackManager.nextDotPositionMs(
+                        shown, if (frame == 0) 0.0 else frameMs, speed, playerMs, 60_000L
+                    )
+                    if (frame > 90) {
+                        val step = shown - previousShown
+                        minStep = minOf(minStep, step)
+                        maxStep = maxOf(maxStep, step)
+                        maxGap = maxOf(maxGap, kotlin.math.abs(shown - trueMs))
+                    }
+                    previousShown = shown
+                }
+                val ideal = frameMs * speed
+                assertTrue("every $reportEveryMs ms at $speed×: steps $minStep..$maxStep", minStep > ideal * 0.8 && maxStep < ideal * 1.2)
+                assertTrue("every $reportEveryMs ms at $speed×: $maxGap ms off", maxGap < 40.0)
+            }
+        }
+    }
+
+    @Test
+    fun estimate_runsOnBetweenReports_andStopsAfterAWhile() {
+        val estimate = VoiceNotePlaybackManager.PlayerPositionEstimate()
+        assertEquals(1_000.0, estimate.estimateMs(1_000L, 0.0, 1f), 0.001)
+        assertEquals(1_300.0, estimate.estimateMs(1_000L, 300.0, 1f), 0.001)
+        // A fresh report wins at once.
+        assertEquals(1_310.0, estimate.estimateMs(1_310L, 310.0, 1f), 0.001)
+        // No report for a long time (a stall): it stops 1.5 s past the last one.
+        assertEquals(2_810.0, estimate.estimateMs(1_310L, 9_000.0, 1f), 0.001)
+        // At 2× the note moves twice as fast.
+        val fast = VoiceNotePlaybackManager.PlayerPositionEstimate()
+        fast.estimateMs(0L, 0.0, 2f)
+        assertEquals(200.0, fast.estimateMs(0L, 100.0, 2f), 0.001)
+    }
+
+    @Test
+    fun aSlightlyLateReport_neverPullsTheDotBack() {
+        val shown = next(2_000.0, 16.67, 1_550L)
+        assertTrue("dot went back to $shown", shown >= 2_000.0)
     }
 
     @Test
