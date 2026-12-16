@@ -56,6 +56,19 @@ class VoiceNotePlaybackPolicyTest {
     }
 
     @Test
+    fun screenDarkCountsAsNearOnlyWhenTheProximityLockBlankedIt() {
+        val off = android.view.Display.STATE_OFF
+        val on = android.view.Display.STATE_ON
+        // Covered at the ear: phone still awake, our lock held, screen off.
+        assertTrue(VoiceNotePlaybackManager.isScreenDarkedByProximity(off, isInteractive = true, proximityLockHeld = true))
+        // Power button: the phone is no longer interactive, so keep playing on the speaker.
+        assertFalse(VoiceNotePlaybackManager.isScreenDarkedByProximity(off, isInteractive = false, proximityLockHeld = true))
+        // Not our lock, or the screen is on: not at the ear.
+        assertFalse(VoiceNotePlaybackManager.isScreenDarkedByProximity(off, isInteractive = true, proximityLockHeld = false))
+        assertFalse(VoiceNotePlaybackManager.isScreenDarkedByProximity(on, isInteractive = true, proximityLockHeld = true))
+    }
+
+    @Test
     fun isProximityNear_handlesBinaryAndAnalogSensors() {
         assertTrue(VoiceNotePlaybackManager.isProximityNear(0.0f, 5.0f))
         assertFalse(VoiceNotePlaybackManager.isProximityNear(5.0f, 5.0f))

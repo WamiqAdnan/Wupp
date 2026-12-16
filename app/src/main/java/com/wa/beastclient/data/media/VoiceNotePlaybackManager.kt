@@ -10,6 +10,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.hardware.Sensor
+import android.hardware.display.DisplayManager
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
@@ -17,7 +18,11 @@ import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
+import android.view.Display
+import com.wa.beastclient.core.logging.AppLogManager
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import androidx.media3.common.AudioAttributes
@@ -66,6 +71,7 @@ object VoiceNotePlaybackManager {
     private const val VOICE_NOTIF_ID = 1049
     private const val EARPIECE_REWIND_MS = 500L
     private const val PROXIMITY_WAKE_LOCK_TIMEOUT_MS = 10L * 60L * 1000L
+    private const val LOG_TAG = "VoiceEar"
     internal val PLAYBACK_SPEEDS = listOf(1.0f, 1.5f, 2.0f)
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -83,6 +89,14 @@ object VoiceNotePlaybackManager {
     private var isEarpieceRouted = false
     private var proximityWakeLock: PowerManager.WakeLock? = null
     private var proximitySensorListener: SensorEventListener? = null
+    // Two "at your ear" signals. Some phones (Samsung's light-based "virtual" proximity on the
+    // S20 FE and newer) barely report the sensor to apps, but still blank the screen through the
+    // system's proximity wake lock. So: near when the sensor says so, or when the screen went dark
+    // while the phone is still awake and our proximity lock is held.
+    private var sensorNear = false
+    private var screenDarkedByProximity = false
+    private var displayListener: DisplayManager.DisplayListener? = null
+    private var lastLoggedProximityValue: Float? = null
 
     private fun mediaAudioAttributes(): AudioAttributes =
         AudioAttributes.Builder()
@@ -424,30 +438,91 @@ object VoiceNotePlaybackManager {
 
     private fun startProximityMonitoring(context: Context) {
         if (proximityRegistered || isVoipCallActive()) return
-        val sm = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager ?: return
-        val sensor = sm.getDefaultSensor(Sensor.TYPE_PROXIMITY) ?: return
-        val maxRange = sensor.maximumRange
-
-        val listener = object : SensorEventListener {
-            override fun onSensorChanged(event: SensorEvent) {
-                if (event.sensor.type != Sensor.TYPE_PROXIMITY) return
-                val dist = event.values.firstOrNull() ?: return
-                val near = isProximityNear(dist, maxRange)
-                scope.launch {
-                    handleProximityChanged(context, near)
+        val sm = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+        // The wake-up sensor first: it keeps reporting while the screen is off at your ear.
+        val sensor = sm?.let {
+            it.getDefaultSensor(Sensor.TYPE_PROXIMITY, true) ?: it.getDefaultSensor(Sensor.TYPE_PROXIMITY)
+        }
+        sensorNear = false
+        screenDarkedByProximity = false
+        lastLoggedProximityValue = null
+        isNearEar = false
+        if (sm != null && sensor != null) {
+            val maxRange = sensor.maximumRange
+            val listener = object : SensorEventListener {
+                override fun onSensorChanged(event: SensorEvent) {
+                    if (event.sensor.type != Sensor.TYPE_PROXIMITY) return
+                    val dist = event.values.firstOrNull() ?: return
+                    if (dist != lastLoggedProximityValue) {
+                        lastLoggedProximityValue = dist
+                        AppLogManager.log("INFO", LOG_TAG, "proximity value=$dist max=$maxRange")
+                    }
+                    val near = isProximityNear(dist, maxRange)
+                    scope.launch {
+                        sensorNear = near
+                        handleProximityChanged(context, sensorNear || screenDarkedByProximity)
+                    }
                 }
+
+                override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+            }
+            val registered = runCatching {
+                sm.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_NORMAL)
+            }.getOrDefault(false)
+            if (registered) {
+                proximitySensorListener = listener
+            }
+            AppLogManager.log(
+                "INFO",
+                LOG_TAG,
+                "proximity sensor '${sensor.name}' by ${sensor.vendor}, max=$maxRange, " +
+                    "wakeUp=${sensor.isWakeUpSensor}, registered=$registered"
+            )
+        } else {
+            AppLogManager.log("INFO", LOG_TAG, "no proximity sensor; using the screen-off signal only")
+        }
+        // Hold the proximity lock for the whole note on the phone's own speaker, like WhatsApp:
+        // covering the top blanks the screen, and that blanking is our second signal.
+        if (!hasExternalAudioOutput(context)) {
+            acquireProximityWakeLock(context)
+            registerDisplayListener(context)
+        }
+        proximityRegistered = true
+    }
+
+    private fun registerDisplayListener(context: Context) {
+        if (displayListener != null) return
+        val dm = context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager ?: return
+        val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return
+        val listener = object : DisplayManager.DisplayListener {
+            override fun onDisplayChanged(displayId: Int) {
+                if (displayId != Display.DEFAULT_DISPLAY) return
+                val state = runCatching { dm.getDisplay(Display.DEFAULT_DISPLAY)?.state }.getOrNull() ?: return
+                val dark = isScreenDarkedByProximity(
+                    displayState = state,
+                    isInteractive = runCatching { pm.isInteractive }.getOrDefault(false),
+                    proximityLockHeld = proximityWakeLock?.isHeld == true
+                )
+                if (dark == screenDarkedByProximity) return
+                screenDarkedByProximity = dark
+                AppLogManager.log("INFO", LOG_TAG, "screen ${if (dark) "dark" else "back on"} by proximity")
+                handleProximityChanged(context, sensorNear || screenDarkedByProximity)
             }
 
-            override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+            override fun onDisplayAdded(displayId: Int) = Unit
+            override fun onDisplayRemoved(displayId: Int) = Unit
         }
-        val registered = runCatching {
-            sm.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_NORMAL)
-        }.getOrDefault(false)
-        if (registered) {
-            proximitySensorListener = listener
-            proximityRegistered = true
-            isNearEar = false
+        runCatching {
+            dm.registerDisplayListener(listener, Handler(Looper.getMainLooper()))
+            displayListener = listener
         }
+    }
+
+    private fun unregisterDisplayListener(context: Context) {
+        val listener = displayListener ?: return
+        displayListener = null
+        val dm = context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager ?: return
+        runCatching { dm.unregisterDisplayListener(listener) }
     }
 
     private fun handleProximityChanged(context: Context, near: Boolean) {
@@ -462,6 +537,7 @@ object VoiceNotePlaybackManager {
         }
         if (near == isNearEar) return
         isNearEar = near
+        AppLogManager.log("INFO", LOG_TAG, if (near) "at the ear: earpiece" else "away from the ear")
 
         if (near) {
             routeToEarpiece(context, player)
@@ -545,7 +621,10 @@ object VoiceNotePlaybackManager {
             proximitySensorListener = null
             proximityRegistered = false
         }
+        unregisterDisplayListener(context)
         isNearEar = false
+        sensorNear = false
+        screenDarkedByProximity = false
         restoreSpeakerAudioRouting(context)
     }
 
@@ -827,6 +906,13 @@ object VoiceNotePlaybackManager {
      */
     internal fun keepsEarMode(playWhenReady: Boolean, playbackState: Int): Boolean =
         playWhenReady && playbackState != Player.STATE_IDLE && playbackState != Player.STATE_ENDED
+
+    /**
+     * The screen went dark because something covers the proximity sensor, not because the power
+     * button was pressed: the phone is still awake (interactive) and our proximity lock is held.
+     */
+    internal fun isScreenDarkedByProximity(displayState: Int, isInteractive: Boolean, proximityLockHeld: Boolean): Boolean =
+        proximityLockHeld && isInteractive && displayState == Display.STATE_OFF
 
     internal fun isProximityNear(distanceCm: Float, maxRangeCm: Float): Boolean {
         if (maxRangeCm <= 0f || distanceCm < 0f) return false
