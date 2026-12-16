@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### 🐛 Fixes
+- Voice messages now switch to the earpiece when you hold the phone to your ear on more phones, including Samsung models with a light-based proximity sensor.
+
 ## [1.1.4-pre.12] - 2026-12-16
 
 ### 🐛 Fixes
