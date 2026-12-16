@@ -4,6 +4,7 @@
 
 ### ⚡ Improvements
 - Dark theme now uses WhatsApp's exact dark colors: background, text, green, filter chips, group pictures and the bottom bar.
+- The photo and video send screen looks like WhatsApp's: same colors, outlined buttons, a white "Add a caption" hint, a swipe-up Filters pill, and the chat name and Send on a dark bar.
 
 ## [1.1.4-pre.8] - 2026-12-16
 
