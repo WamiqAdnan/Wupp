@@ -3139,26 +3139,28 @@ internal fun IosInlineSearchBar(
     modifier: Modifier = Modifier
 ) {
     val colors = LocalWaColors.current
-    val solidFill = if (colors.isDark) Color(0xFF1C1C1E) else Color(0xFFEBEBF0)
+    // Dark uses WhatsApp's search-bar grey; other dark themes keep their own panel color.
+    val solidFill = if (colors.isDark) colors.pillInactiveBg else Color(0xFFEBEBF0)
     // Let the Home wallpaper show through instead of a solid block (#461).
     val fill = if (LocalHomeWallpaperOn.current) solidFill.copy(alpha = HOME_WALLPAPER_SURFACE_ALPHA) else solidFill
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 6.dp)
-            .height(40.dp)
-            .clip(RoundedCornerShape(WuppRadius.Medium))
+            // WhatsApp's bar: 48 dp tall, fully round, 12 dp from the screen edges.
+            .padding(horizontal = 12.dp, vertical = 6.dp)
+            .height(48.dp)
+            .clip(CircleShape)
             .background(fill)
-            .padding(horizontal = 12.dp),
+            .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(
             painter = painterResource(R.drawable.ic_search),
             contentDescription = appString(R.string.ui_home_appearance_search),
             tint = colors.textSecondary,
-            modifier = Modifier.size(18.dp)
+            modifier = Modifier.size(22.dp)
         )
-        Spacer(modifier = Modifier.width(8.dp))
+        Spacer(modifier = Modifier.width(12.dp))
         BasicTextField(
             value = query,
             onValueChange = onQueryChange,

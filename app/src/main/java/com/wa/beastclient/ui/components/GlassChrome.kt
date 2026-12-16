@@ -1499,9 +1499,9 @@ fun WuppGlassNavBar(
             }
 
             val lensBackdrop = rememberCombinedBackdrop(outerBackdrop, tabsBackdrop)
-            val pillSurfaceTint = if (whatsAppDarkBar) {
-                colors.pillActiveBg.copy(alpha = (0.95f - 0.25f * pressProgress).coerceAtLeast(0.6f))
-            } else if (colors.isDark) {
+            // The lens tint is drawn on top of the magnified icons, so it has to stay see-through.
+            // A solid color here buried the selected tab's icon and label.
+            val pillSurfaceTint = if (colors.isDark) {
                 Color.White.copy(alpha = (0.14f - 0.08f * pressProgress).coerceAtLeast(0.05f))
             } else {
                 colors.accentGreen.copy(alpha = (0.12f - 0.05f * pressProgress).coerceAtLeast(0.05f))
@@ -1523,9 +1523,10 @@ fun WuppGlassNavBar(
                     )
                     val tintColor by animateColorAsState(
                         targetValue = when {
-                            isSelected && whatsAppDarkBar -> colors.pillActiveText
                             isSelected && colors.isDark -> Color.White
                             isSelected -> colors.accentGreen
+                            // WhatsApp's tab labels and icons are full white in dark mode.
+                            whatsAppDarkBar -> colors.textPrimary
                             colors.isDark -> Color.White.copy(alpha = 0.86f)
                             else -> Color(0xFF202B32).copy(alpha = 0.78f)
                         },
@@ -1597,7 +1598,11 @@ fun WuppGlassNavBar(
                             }
 
                             if (tab.badgeCount > 0) {
-                                val badgeRing = if (colors.isDark) Color(0xFF1A2226) else Color.White
+                                val badgeRing = when {
+                                    whatsAppDarkBar -> colors.appSurface
+                                    colors.isDark -> Color(0xFF1A2226)
+                                    else -> Color.White
+                                }
                                 Box(
                                     modifier = Modifier
                                         .align(Alignment.TopEnd)
