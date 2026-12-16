@@ -237,9 +237,11 @@ fun VoiceNoteBubble(
         }
     }
 
+    // The length in the text. The dot uses the player's exact length (see dotDurationMs); the text
+    // keeps the larger of that and the message's own seconds, so it reads the same as before.
     val totalDurationSec = remember(msg.durationSec, isThisActive, playbackState.durationMs) {
         val playerSec = if (isThisActive && playbackState.durationMs > 0L) {
-            (playbackState.durationMs / 1000L).toInt()
+            (max(playbackState.durationMs, msg.durationSec * 1000L) / 1000L).toInt()
         } else 0
         max(1, if (playerSec > 0) playerSec else msg.durationSec)
     }
@@ -282,8 +284,8 @@ fun VoiceNoteBubble(
         else -> colors.accentGreen
     }
 
-    // Where the dot is while this note plays, moved on every screen frame instead of 25 jumps a
-    // second. Only the drawing reads it, so each frame redraws the waveform and nothing else.
+    // Where the dot is while this note plays, moved on every screen frame. Only the drawing reads
+    // it, so each frame redraws the waveform and nothing else.
     val liveDotMs = remember(msg.id) { mutableDoubleStateOf(-1.0) }
     val dotDurationMs = if (isThisActive && playbackState.durationMs > 0L) {
         playbackState.durationMs
@@ -295,23 +297,18 @@ fun VoiceNoteBubble(
     LaunchedEffect(msg.id, runFrameClock, playbackState.seekSerial) {
         liveDotMs.doubleValue = -1.0
         if (!runFrameClock) return@LaunchedEffect
-        var lastFrameNanos = 0L
-        var shownMs = -1.0
-        val estimate = VoiceNotePlaybackManager.PlayerPositionEstimate()
+        // Runs until a pause, a seek, the end or a drag restarts this effect. It never quits by
+        // itself: a note just tapped says "playing" a few frames before the player really moves,
+        // and quitting there left the dot to the time text's 4 jumps a second (see VoiceDotClock).
+        val clock = VoiceNotePlaybackManager.VoiceDotClock()
         while (true) {
             val frameNanos = withFrameNanos { it }
-            val rawPlayerMs = VoiceNotePlaybackManager.livePositionMs(msg.id) ?: break
-            val frameDeltaMs = if (lastFrameNanos == 0L) 0.0 else (frameNanos - lastFrameNanos) / 1_000_000.0
-            lastFrameNanos = frameNanos
-            val speed = VoiceNotePlaybackManager.speedForIndex(VoiceNotePlaybackManager.state.value.speedIndex)
-            shownMs = VoiceNotePlaybackManager.nextDotPositionMs(
-                previousMs = shownMs,
-                frameDeltaMs = frameDeltaMs,
-                speed = speed,
-                playerMs = estimate.estimateMs(rawPlayerMs, frameNanos / 1_000_000.0, speed),
+            liveDotMs.doubleValue = clock.onFrame(
+                frameNanos = frameNanos,
+                rawPlayerMs = VoiceNotePlaybackManager.livePositionMs(msg.id),
+                speed = VoiceNotePlaybackManager.speedForIndex(VoiceNotePlaybackManager.state.value.speedIndex),
                 durationMs = latestDotDurationMs
             )
-            liveDotMs.doubleValue = shownMs
         }
     }
 

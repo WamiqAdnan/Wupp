@@ -159,6 +159,112 @@ class VoiceDotClockTest {
         assertEquals(200.0, fast.estimateMs(0L, 100.0, 2f), 0.001)
     }
 
+    /**
+     * Drives [VoiceNotePlaybackManager.VoiceDotClock] the way the bubble does: one call per screen
+     * frame. [rawAt] gives the player's position for a frame time, or null while it isn't moving.
+     * Returns what the clock drew on every frame.
+     */
+    private fun runClock(
+        frames: Int,
+        speedAt: (Int) -> Float = { 1f },
+        durationMs: Long = 60_000L,
+        rawAt: (frame: Int, nowMs: Double) -> Long?
+    ): List<Double> {
+        val clock = VoiceNotePlaybackManager.VoiceDotClock()
+        val frameMs = 1_000.0 / 60.0
+        return (0 until frames).map { frame ->
+            val nowMs = frame * frameMs
+            clock.onFrame((nowMs * 1_000_000.0).toLong(), rawAt(frame, nowMs), speedAt(frame), durationMs)
+        }
+    }
+
+    /**
+     * The bug users still saw after #763. A note tapped from the start says "playing" while the
+     * player is still getting ready, so the first frames have no position. The old loop quit on the
+     * first one and the dot only moved with the time text. The clock has to keep going and glide
+     * from the moment the player moves.
+     */
+    @Test
+    fun aFreshNote_keepsGlidingOnceThePlayerStarts() {
+        for (reportEveryMs in listOf(10L, 250L, 1_000L)) {
+            val startFrame = 6 // about 100 ms of getting ready
+            val frameMs = 1_000.0 / 60.0
+            val shown = runClock(frames = 300) { frame, nowMs ->
+                if (frame < startFrame) null
+                else ((nowMs - startFrame * frameMs) / reportEveryMs).toLong() * reportEveryMs
+            }
+            // Nothing to draw while getting ready: the bubble keeps the dot at the start.
+            assertTrue(shown.take(startFrame).all { it < 0.0 })
+            // Then it moves on every single frame, about one frame's worth each time.
+            val steps = shown.drop(startFrame + 1).zipWithNext { a, b -> b - a }
+            assertTrue(
+                "every $reportEveryMs ms: steps ${steps.minOrNull()}..${steps.maxOrNull()}",
+                steps.all { it > frameMs * 0.8 && it < frameMs * 1.2 }
+            )
+            val trueEnd = (299 - startFrame) * frameMs
+            assertEquals("every $reportEveryMs ms", trueEnd, shown.last(), 40.0)
+        }
+    }
+
+    /** A short hold mid-note (the player buffers after a rewind) keeps the dot still, then it carries on. */
+    @Test
+    fun aShortHold_keepsTheDotStill_andDoesNotJumpAheadAfter() {
+        val frameMs = 1_000.0 / 60.0
+        // Plays 1 s, stands still at 1 000 ms for half a second, then plays on from there.
+        val shown = runClock(frames = 180) { frame, nowMs ->
+            when {
+                frame < 60 -> (nowMs / 10.0).toLong() * 10L
+                frame < 90 -> null
+                else -> 1_000L + ((nowMs - 90 * frameMs) / 10.0).toLong() * 10L
+            }
+        }
+        val held = shown[59]
+        assertTrue(shown.subList(60, 90).all { it == held })
+        val steps = shown.drop(59).zipWithNext { a, b -> b - a }
+        assertTrue("went back: ${steps.minOrNull()}", steps.all { it >= 0.0 })
+        assertTrue("jumped ahead: ${steps.maxOrNull()}", steps.all { it < frameMs * 1.3 })
+        assertEquals(1_000.0 + 89 * frameMs, shown.last(), 40.0)
+    }
+
+    /** Tapping 1× → 1.5× → 2× changes how fast the dot moves, without a jump. */
+    @Test
+    fun aSpeedChange_changesThePace_withoutAJump() {
+        val frameMs = 1_000.0 / 60.0
+        val speedAt = { frame: Int -> if (frame < 120) 1f else 2f }
+        var trueMs = 0.0
+        val truth = DoubleArray(240)
+        for (frame in 0 until 240) {
+            if (frame > 0) trueMs += frameMs * speedAt(frame)
+            truth[frame] = trueMs
+        }
+        val shown = runClock(frames = 240, speedAt = speedAt) { frame, _ ->
+            (truth[frame] / 10.0).toLong() * 10L
+        }
+        val steps = shown.drop(30).zipWithNext { a, b -> b - a }
+        assertTrue("jumped: ${steps.maxOrNull()}", steps.all { it > 0.0 && it < frameMs * 2f * 1.2 })
+        assertEquals(truth.last(), shown.last(), 40.0)
+    }
+
+    /** The dot stops on the last frame of the note, never past it. */
+    @Test
+    fun theDot_reachesTheEndExactly() {
+        val shown = runClock(frames = 200, durationMs = 3_000L) { _, nowMs ->
+            (nowMs / 10.0).toLong() * 10L + 2_000L
+        }
+        assertEquals(3_000.0, shown.last(), 0.001)
+        assertTrue(shown.all { it <= 3_000.0 })
+    }
+
+    /** The player's exact length wins over the message's whole seconds, which can be up to 1 s off. */
+    @Test
+    fun noteLength_prefersThePlayersOwn() {
+        assertEquals(6_540L, VoiceNotePlaybackManager.pickDurationMs(playerDurationMs = 6_540L, hintMs = 7_000L))
+        assertEquals(6_540L, VoiceNotePlaybackManager.pickDurationMs(playerDurationMs = 6_540L, hintMs = 6_000L))
+        // Not known yet (C.TIME_UNSET is a large negative number): use the message's.
+        assertEquals(7_000L, VoiceNotePlaybackManager.pickDurationMs(playerDurationMs = Long.MIN_VALUE + 1, hintMs = 7_000L))
+        assertEquals(0L, VoiceNotePlaybackManager.pickDurationMs(playerDurationMs = 0L, hintMs = -5L))
+    }
+
     @Test
     fun aSlightlyLateReport_neverPullsTheDotBack() {
         val shown = next(2_000.0, 16.67, 1_550L)

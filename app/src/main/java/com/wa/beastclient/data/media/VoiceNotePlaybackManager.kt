@@ -41,7 +41,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import java.io.File
-import kotlin.math.max
 
 data class VoiceNotePlaybackState(
     val activeMessageId: String? = null,
@@ -181,10 +180,8 @@ object VoiceNotePlaybackManager {
             }
     }
 
-    private fun resolveDurationMs(player: ExoPlayer): Long {
-        val playerDur = player.duration.takeIf { it != C.TIME_UNSET && it > 0L } ?: 0L
-        return max(_state.value.durationMs, playerDur)
-    }
+    private fun resolveDurationMs(player: ExoPlayer): Long =
+        pickDurationMs(playerDurationMs = player.duration, hintMs = _state.value.durationMs)
 
     private fun startTicker() {
         if (tickerJob?.isActive == true) return
@@ -213,8 +210,9 @@ object VoiceNotePlaybackManager {
 
     /**
      * Where [messageId] is right now, read straight from the player, for drawing its dot on every
-     * screen frame. Null when that note isn't the one playing. Main thread only, like every other
-     * call on the player.
+     * screen frame. Null when that note isn't the one moving: another note, paused, or still
+     * starting (the state already says playing then, the player doesn't yet). Main thread only,
+     * like every other call on the player.
      */
     fun livePositionMs(messageId: String): Long? {
         if (_state.value.activeMessageId != messageId) return null
@@ -769,7 +767,52 @@ object VoiceNotePlaybackManager {
             val sinceChangeMs = (nowMs - changedAtMs).coerceIn(0.0, MAX_EXTRAPOLATE_MS)
             return rawMs + sinceChangeMs * speed.coerceAtLeast(0.25f)
         }
+
+        /** Forget the last report, so time the player spent standing still isn't counted as played. */
+        fun reset() {
+            lastRawMs = Long.MIN_VALUE
+        }
     }
+
+    /**
+     * The dot's clock for one run of the bubble's frame loop. Call [onFrame] on every screen frame
+     * while the note is meant to be playing, with what [livePositionMs] says. It returns where to
+     * draw the dot, in ms of the note, or below 0 while nothing is known yet.
+     *
+     * A null position (the player is still starting, or held up for a moment) holds the dot where
+     * it is, and the clock carries on as soon as the player moves. The frame loop must keep calling
+     * through those frames. Before, it stopped at the first one: a note started from the beginning
+     * always opens with such frames, the loop quit, and nothing started it again until a pause. The
+     * dot then only moved with the time text, about 4 jumps a second.
+     */
+    internal class VoiceDotClock {
+        private var hasFrame = false
+        private var lastFrameNanos = 0L
+        private var shownMs = -1.0
+        private val estimate = PlayerPositionEstimate()
+
+        fun onFrame(frameNanos: Long, rawPlayerMs: Long?, speed: Float, durationMs: Long): Double {
+            val frameDeltaMs = if (hasFrame) (frameNanos - lastFrameNanos) / 1_000_000.0 else 0.0
+            hasFrame = true
+            lastFrameNanos = frameNanos
+            if (rawPlayerMs == null) {
+                estimate.reset()
+                return shownMs
+            }
+            val playerMs = estimate.estimateMs(rawPlayerMs, frameNanos / 1_000_000.0, speed)
+            shownMs = nextDotPositionMs(shownMs, frameDeltaMs, speed, playerMs, durationMs)
+            return shownMs
+        }
+    }
+
+    /**
+     * How long the note is: the player's own length once it knows it, else the length the message
+     * gave. That one is in whole seconds and can be up to a second long, which left the dot short
+     * of the end of the wave and then jumping back to the start.
+     */
+    internal fun pickDurationMs(playerDurationMs: Long, hintMs: Long): Long =
+        if (playerDurationMs > 0L) playerDurationMs else hintMs.coerceAtLeast(0L)
+
     /** Share of the gap to the player closed on each frame. */
     private const val DOT_CATCH_UP = 0.12
 
