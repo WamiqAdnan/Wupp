@@ -1001,10 +1001,11 @@ impl VoipRegistry {
             .unwrap_or_else(|e| e.into_inner())
             .clone();
         let Some(rx) = rx_opt else {
-            // Sleep briefly when video playout isn't attached yet so JVM decoder threads don't busy-spin.
-            runtime
-                .rt
-                .block_on(tokio::time::sleep(Duration::from_millis(25)));
+            // Video playout isn't attached yet (call starting, voice-to-video switch, or a video
+            // call answered as voice). Wait a moment so the decoder thread doesn't busy-spin.
+            // A plain thread sleep: this is the app's own thread, outside the Tokio runtime, so
+            // building a Tokio timer here panics ("no reactor running") and aborts the app (#637).
+            std::thread::sleep(VIDEO_IDLE_WAIT);
             return None;
         };
 
@@ -1303,6 +1304,9 @@ fn spawn_call_monitor(runtime: Arc<BridgeRuntime>, call: Arc<ActiveCall>) {
     });
 }
 
+/// How long `pull_video_frame` waits when no video is attached yet.
+const VIDEO_IDLE_WAIT: Duration = Duration::from_millis(25);
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1395,5 +1399,31 @@ mod tests {
             resolve_call_handle_snapshot_signals(false, Some(SdkCallPhase::Connecting), false, 0, 2),
             (false, false, true)
         );
+    }
+
+    /// #637: `rt.block_on(tokio::time::sleep(..))` builds the timer before entering the runtime.
+    /// On an app thread that panics with "there is no reactor running" and kills the app. Tokio
+    /// timers, sockets and spawns handed to `block_on` must be built inside an `async` block.
+    #[test]
+    fn no_tokio_future_is_built_outside_block_on() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut offenders = Vec::new();
+        for entry in std::fs::read_dir(&dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension().and_then(|e| e.to_str()) != Some("rs") {
+                continue;
+            }
+            let text = std::fs::read_to_string(&path).unwrap();
+            let code: String = text
+                .lines()
+                .filter(|l| !l.trim_start().starts_with("//"))
+                .collect::<Vec<_>>()
+                .join("\n");
+            let squashed: String = code.split_whitespace().collect();
+            if squashed.contains(&["block_on(", "tokio::"].concat()) {
+                offenders.push(path.display().to_string());
+            }
+        }
+        assert!(offenders.is_empty(), "block_on given a Tokio future built outside it: {offenders:?}");
     }
 }
