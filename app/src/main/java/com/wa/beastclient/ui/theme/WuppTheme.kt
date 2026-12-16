@@ -285,29 +285,31 @@ val WaAmoledColors = WaColors(
 )
 
 /**
- * Dark: a soft blue-grey night theme, Wupp's own colors (B6). What the phone's dark mode uses
- * when "Follow phone theme" is on. AMOLED stays the true-black choice.
+ * Dark: WhatsApp's own dark mode, measured pixel by pixel from the official app's chat list:
+ * the near-black blue background, the off-white and grey text, the green, the dark-green
+ * selected chip with its pale-green label, and the grey search bar and chip borders.
+ * What the phone's dark mode uses when "Follow phone theme" is on. AMOLED stays true black.
  */
 val WaDarkColors = WaColors(
     themeMode = WuppThemeMode.DARK,
     isDark = true,
     chatCanvas = Color(0xFF0D1519),
-    appSurface = Color(0xFF101A1F),
-    elevatedBar = Color(0xFF1A262D),
+    appSurface = Color(0xFF0A1014),
+    elevatedBar = Color(0xFF20272B),
     outgoingBubble = Color(0xFF0D4F42),
     incomingBubble = Color(0xFF1C2930),
-    accentGreen = Color(0xFF00C49A),
-    brightGreen = Color(0xFF2BC46D),
+    accentGreen = Color(0xFF21C063),
+    brightGreen = Color(0xFF21C063),
     blueTick = Color(0xFF4FB3E8),
-    textPrimary = Color(0xFFE6EBED),
-    textSecondary = Color(0xFF8D9BA3),
-    pillActiveBg = Color(0xFF0E3A31),
-    pillActiveText = Color(0xFF52E39A),
-    pillInactiveBg = Color(0xFF1C2930),
+    textPrimary = Color(0xFFF7F8FA),
+    textSecondary = Color(0xFF8D9599),
+    pillActiveBg = Color(0xFF103529),
+    pillActiveText = Color(0xFFD9FDD3),
+    pillInactiveBg = Color(0xFF23282C),
     antiDeleteRed = Color(0xFFFF5C72),
     warningAmber = Color(0xFFFFB74D),
     quotedBg = Color(0x33000000),
-    divider = Color(0xFF223139),
+    divider = Color(0xFF23282C),
     mediaScrim = Color(0x80000000),
     doodleColor = Color(0xFFB9C6CD),
     doodleTintAlpha = 0.075f

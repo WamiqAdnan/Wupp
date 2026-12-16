@@ -31,7 +31,7 @@ enum class HomeLayoutPreset(val key: String, @androidx.annotation.StringRes val 
 }
 
 enum class HomeAccentStyle(val key: String, @androidx.annotation.StringRes val labelRes: Int, val darkColor: Color, val lightColor: Color) {
-    EMERALD("emerald", R.string.home_accent_style_emerald_label, Color(0xFF2BC46D), Color(0xFF128C4A)),
+    EMERALD("emerald", R.string.home_accent_style_emerald_label, Color(0xFF21C063), Color(0xFF128C4A)),
     OCEAN("ocean", R.string.home_accent_style_ocean_label, Color(0xFF38BDF8), Color(0xFF0284C7)),
     VIOLET("violet", R.string.home_accent_style_violet_label, Color(0xFFA78BFA), Color(0xFF7C3AED)),
     AMBER("amber", R.string.home_accent_style_amber_label, Color(0xFFFBBF24), Color(0xFFD97706)),

@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### ⚡ Improvements
+- Dark theme now uses WhatsApp's exact dark colors: background, text, green, filter chips, group pictures and the bottom bar.
+
 ## [1.1.4-pre.8] - 2026-12-16
 
 ### ⚡ Improvements

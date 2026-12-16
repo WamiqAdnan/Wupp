@@ -220,6 +220,7 @@ import com.wa.beastclient.domain.appearance.sanitizeNavTabOrder
 import com.wa.beastclient.domain.appearance.moveNavTab
 import com.wa.beastclient.ui.components.NavBarEditorDialog
 import com.wa.beastclient.ui.components.setNavTabVisible
+import com.wa.beastclient.domain.appearance.HomeAccentStyle
 import com.wa.beastclient.domain.appearance.HomeBadgeStyle
 import com.wa.beastclient.domain.appearance.HomeLayoutPreset
 import com.wa.beastclient.domain.appearance.HomeNavStyle
@@ -1296,7 +1297,7 @@ fun HomeScreen(
                     )
                 }
                 else -> {
-                val iosCircleBg = if (colors.isDark) Color(0xFF1F2024) else Color(0xFFEBEBF0)
+                val iosCircleBg = if (colors.isDark) colors.pillInactiveBg else Color(0xFFEBEBF0)
                 val showTopBarNewChat = homeAppearance.newChatButtonStyle == HomeNewChatStyle.TOP_BAR_ONLY ||
                     homeAppearance.newChatButtonStyle == HomeNewChatStyle.BOTH
                 Column(
@@ -3760,7 +3761,7 @@ internal fun ContactAvatar(
                     // A real picture draws its own background. Pictures with see-through parts
                     // (Meta AI's ring) no longer sit on a coloured disc.
                     avatarBmp != null -> Color.Transparent
-                    isGroup -> Color(0xFF1F353D)
+                    isGroup -> if (isDarkAvatar) GROUP_AVATAR_BG_DARK else Color(0xFF1F353D)
                     showsDefaultPerson -> if (isDarkAvatar) DEFAULT_AVATAR_BG_DARK else DEFAULT_AVATAR_BG_LIGHT
                     else -> palette.first
                 }
@@ -3778,7 +3779,7 @@ internal fun ContactAvatar(
             Icon(
                 painter = painterResource(R.drawable.ic_avatar_community),
                 contentDescription = null,
-                tint = Color(0xFF99B2BD),
+                tint = if (isDarkAvatar) GROUP_AVATAR_FG_DARK else Color(0xFF99B2BD),
                 modifier = Modifier.size(size * 0.54f)
             )
         } else if (!hideAvatar && !initialChar.isNullOrBlank()) {
@@ -3804,6 +3805,9 @@ internal fun ContactAvatar(
     }
 }
 
+// WhatsApp's dark group placeholder: deep teal disc, pale teal people.
+private val GROUP_AVATAR_BG_DARK = Color(0xFF092D2F)
+private val GROUP_AVATAR_FG_DARK = Color(0xFF95DBD4)
 private val DEFAULT_AVATAR_BG_DARK = Color(0xFF3B4A54)
 private val DEFAULT_AVATAR_FG_DARK = Color(0xFF8A979F)
 private val DEFAULT_AVATAR_BG_LIGHT = Color(0xFFDFE5E7)
@@ -3989,6 +3993,13 @@ private fun ChatsTabContent(
                                 }
                             }
                             val chipAccent = homeAppearance.accentStyle.resolve(colors.isDark)
+                            // The default green uses WhatsApp's chip: a solid dark-green (light: pale-green)
+                            // fill with a pale (dark) green label and no outline. Other accents keep the tint.
+                            val whatsAppChips = homeAppearance.accentStyle == HomeAccentStyle.EMERALD
+                            val activeChipBg = if (whatsAppChips) colors.pillActiveBg else chipAccent.copy(alpha = 0.18f)
+                            val activeChipText = if (whatsAppChips) colors.pillActiveText else chipAccent
+                            val activeChipBorder = if (whatsAppChips) colors.pillActiveBg else chipAccent.copy(alpha = 0.55f)
+                            val idleChipBorder = if (colors.isDark) colors.divider else colors.textSecondary.copy(alpha = 0.28f)
                             LazyRow(
                                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -4011,16 +4022,12 @@ private fun ChatsTabContent(
                                         label = "filter_chip_radius_${chip.name}"
                                     )
                                     val chipBg by animateColorAsState(
-                                        targetValue = if (active) chipAccent.copy(alpha = 0.18f) else Color.Transparent,
+                                        targetValue = if (active) activeChipBg else Color.Transparent,
                                         animationSpec = WuppMotion.orNone(MaterialTheme.motionScheme.fastEffectsSpec(), reducedMotion),
                                         label = "filter_chip_bg_${chip.name}"
                                     )
                                     val borderColor by animateColorAsState(
-                                        targetValue = if (active) {
-                                            chipAccent.copy(alpha = 0.55f)
-                                        } else {
-                                            colors.textSecondary.copy(alpha = 0.28f)
-                                        },
+                                        targetValue = if (active) activeChipBorder else idleChipBorder,
                                         animationSpec = WuppMotion.orNone(MaterialTheme.motionScheme.fastEffectsSpec(), reducedMotion),
                                         label = "filter_chip_border_${chip.name}"
                                     )
@@ -4057,7 +4064,7 @@ private fun ChatsTabContent(
                                             text = chipLabel,
                                             fontSize = WuppTextSize.BodySmall,
                                             fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                                            color = if (active) chipAccent else colors.textSecondary
+                                            color = if (active) activeChipText else colors.textSecondary
                                         )
                                     }
                                 }
@@ -4068,12 +4075,8 @@ private fun ChatsTabContent(
                                     Box(
                                         modifier = Modifier
                                             .clip(listShape)
-                                            .background(if (active) chipAccent.copy(alpha = 0.18f) else Color.Transparent)
-                                            .border(
-                                                1.dp,
-                                                if (active) chipAccent.copy(alpha = 0.55f) else colors.textSecondary.copy(alpha = 0.28f),
-                                                listShape
-                                            )
+                                            .background(if (active) activeChipBg else Color.Transparent)
+                                            .border(1.dp, if (active) activeChipBorder else idleChipBorder, listShape)
                                             .combinedClickable(
                                                 onClick = { if (active) onEditList(list) else onSelectList(list.id) },
                                                 onLongClick = { onEditList(list) },
@@ -4085,7 +4088,7 @@ private fun ChatsTabContent(
                                             text = list.name,
                                             fontSize = WuppTextSize.BodySmall,
                                             fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                                            color = if (active) chipAccent else colors.textSecondary,
+                                            color = if (active) activeChipText else colors.textSecondary,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                             modifier = Modifier.widthIn(max = 160.dp)
@@ -4117,10 +4120,10 @@ private fun ChatsTabContent(
                                     Box(
                                         modifier = Modifier
                                             .clip(RoundedCornerShape(WuppRadius.XLarge))
-                                            .background(if (showExtraFilters) chipAccent.copy(alpha = 0.18f) else Color.Transparent)
+                                            .background(if (showExtraFilters) activeChipBg else Color.Transparent)
                                             .border(
                                                 1.dp,
-                                                if (showExtraFilters) chipAccent.copy(alpha = 0.45f) else colors.textSecondary.copy(alpha = 0.28f),
+                                                if (showExtraFilters) activeChipBorder else idleChipBorder,
                                                 RoundedCornerShape(WuppRadius.XLarge)
                                             )
                                             .clickable { showExtraFilters = !showExtraFilters }
@@ -4130,7 +4133,7 @@ private fun ChatsTabContent(
                                         Icon(
                                             imageVector = if (showExtraFilters) Icons.Rounded.Close else Icons.Rounded.Add,
                                             contentDescription = appString(R.string.home_more_filters),
-                                            tint = if (showExtraFilters) chipAccent else colors.textSecondary,
+                                            tint = if (showExtraFilters) activeChipText else colors.textSecondary,
                                             modifier = Modifier.size(18.dp)
                                         )
                                     }
@@ -5449,7 +5452,7 @@ private fun UpdatesStatusTab(
     val filteredChannels = remember(channels, searchQuery) {
         filterChannelsByQuery(channels, searchQuery)
     }
-    val iosCircleBg = if (colors.isDark) Color(0xFF1F2024) else Color(0xFFEBEBF0)
+    val iosCircleBg = if (colors.isDark) colors.pillInactiveBg else Color(0xFFEBEBF0)
 
     pendingMuteTarget?.let { (targetSenderJid, targetName, currentlyMuted) ->
         AlertDialog(
