@@ -713,6 +713,7 @@ object VoiceNotePlaybackManager {
      * so it glides at the screen's refresh rate instead of jumping when the player reports. Each
      * frame it leans a little toward the player's real position to stay in step, never steps
      * backwards for small wobbles, and jumps straight there after a stall or a seek.
+     * [playerMs] should come from [PlayerPositionEstimate], not straight from the player.
      *
      * [previousMs] is what the last frame drew, or below 0 on the first frame.
      */
@@ -720,16 +721,16 @@ object VoiceNotePlaybackManager {
         previousMs: Double,
         frameDeltaMs: Double,
         speed: Float,
-        playerMs: Long,
+        playerMs: Double,
         durationMs: Long
     ): Double {
         val maxMs = if (durationMs > 0L) durationMs.toDouble() else Double.MAX_VALUE
-        val real = playerMs.coerceAtLeast(0L).toDouble()
+        val real = playerMs.coerceAtLeast(0.0)
         if (previousMs < 0.0) return real.coerceIn(0.0, maxMs)
         val step = frameDeltaMs.coerceIn(0.0, MAX_FRAME_STEP_MS) * speed.coerceAtLeast(0.25f)
         val predicted = previousMs + step
         val error = real - predicted
-        if (kotlin.math.abs(error) > DOT_SNAP_MS) return real.coerceIn(0.0, maxMs)
+        if (error > DOT_SNAP_MS || error < -DOT_SNAP_BACK_MS) return real.coerceIn(0.0, maxMs)
         val corrected = predicted + error * DOT_CATCH_UP
         return corrected.coerceAtLeast(previousMs).coerceIn(0.0, maxMs)
     }
@@ -739,8 +740,36 @@ object VoiceNotePlaybackManager {
     private const val MAX_TICK_MS = 250L
     /** A frame longer than this (the app was paused, a long jank) doesn't push the dot further. */
     private const val MAX_FRAME_STEP_MS = 100.0
-    /** Further than this from the player, the dot jumps to it: a seek or a stall, not a wobble. */
+    /** Further than this ahead of the dot, the dot jumps to the player: a stall or a skip. */
     private const val DOT_SNAP_MS = 250.0
+    /**
+     * Further than this behind the dot, the dot jumps back. Wider than [DOT_SNAP_MS] so a late
+     * report never pulls the dot back; a real seek restarts the dot's clock anyway.
+     */
+    private const val DOT_SNAP_BACK_MS = 600.0
+    /** The longest the estimate runs on past the last report before it waits for the next one. */
+    private const val MAX_EXTRAPOLATE_MS = 1_500.0
+
+    /**
+     * The player's position for this frame. Some phones update it only a few times a second, so
+     * the raw number sits still and then leaps, and a dot that follows it moves in steps. Between
+     * reports this adds the time since the last change (times the speed), so the dot gets a fresh
+     * position on every frame however rarely the player reports.
+     */
+    internal class PlayerPositionEstimate {
+        private var lastRawMs = Long.MIN_VALUE
+        private var changedAtMs = 0.0
+
+        fun estimateMs(rawMs: Long, nowMs: Double, speed: Float): Double {
+            if (rawMs != lastRawMs) {
+                lastRawMs = rawMs
+                changedAtMs = nowMs
+                return rawMs.toDouble()
+            }
+            val sinceChangeMs = (nowMs - changedAtMs).coerceIn(0.0, MAX_EXTRAPOLATE_MS)
+            return rawMs + sinceChangeMs * speed.coerceAtLeast(0.25f)
+        }
+    }
     /** Share of the gap to the player closed on each frame. */
     private const val DOT_CATCH_UP = 0.12
 

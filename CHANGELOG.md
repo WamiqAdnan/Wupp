@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### ⚡ Improvements
+- The voice message dot now glides smoothly on every phone, including ones where it still moved in steps.
+
 ## [1.1.4-pre.7] - 2026-12-16
 
 ### ⚡ Improvements
