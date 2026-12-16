@@ -194,10 +194,20 @@ class CallForegroundService : Service() {
         val declinePi = serviceActionPendingIntent(101, ACTION_DECLINE_CALL)
         val needsPermission = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED ||
             (state.isVideo && ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED)
+        // Answer on the banner opens the call screen and picks up, like WhatsApp (#646).
+        val answerAndOpenPi = PendingIntent.getActivity(
+            this,
+            105,
+            Intent(this, CallActivity::class.java).apply {
+                action = ACTION_ANSWER_CALL
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
         val answerPi = if (state.canAnswerInApp && needsPermission) {
             fullScreenIntent
         } else if (state.canAnswerInApp) {
-            serviceActionPendingIntent(102, ACTION_ANSWER_CALL)
+            answerAndOpenPi
         } else {
             serviceActionPendingIntent(103, ACTION_OPEN_OFFICIAL_WA)
         }

@@ -49,6 +49,18 @@ object FullScreenCallAccess {
     }
 }
 
+/**
+ * Whether an incoming call opens the call screen straight away (#646). Like WhatsApp, only while
+ * Wupp is on screen. While someone uses another app the call rings as a banner with Answer and
+ * Decline, and on a locked phone Android opens the call screen from the call notification. Only
+ * when Android won't do that ("Full screen notifications" off) does Wupp open it on a locked phone.
+ */
+internal fun shouldOpenIncomingCallScreen(
+    appOnScreen: Boolean,
+    phoneLocked: Boolean,
+    fullScreenAllowed: Boolean
+): Boolean = appOnScreen || (phoneLocked && !fullScreenAllowed)
+
 /** Ask once, only when in-app calling is on and Android blocks the call screen. */
 internal fun shouldAskForFullScreenCalls(
     callingEnabled: Boolean,

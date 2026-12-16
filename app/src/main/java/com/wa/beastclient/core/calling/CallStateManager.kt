@@ -400,8 +400,20 @@ object CallStateManager {
             )
             audioController?.startRinging()
             CallForegroundService.sync(ctx, _uiState.value)
-            launchCallActivity(ctx)
+            // #646: like WhatsApp, a call only takes over the screen when Wupp is open. In another
+            // app it rings as a banner with Answer and Decline; on a locked phone Android opens
+            // the call screen from the call notification.
+            if (shouldOpenIncomingCallScreen(appInForeground, isPhoneLocked(ctx), FullScreenCallAccess.isAllowed(ctx))) {
+                launchCallActivity(ctx)
+            }
         }
+    }
+
+    /** Locked or screen off: nobody is in the middle of using another app. */
+    private fun isPhoneLocked(context: Context): Boolean {
+        val keyguard = context.getSystemService(Context.KEYGUARD_SERVICE) as? android.app.KeyguardManager
+        val power = context.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
+        return keyguard?.isKeyguardLocked == true || power?.isInteractive == false
     }
 
     /**

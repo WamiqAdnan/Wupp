@@ -213,6 +213,21 @@ class CallActivity : ComponentActivity() {
         refreshKeyguardState()
     }
 
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        answerIfAskedFromBanner(intent)
+    }
+
+    /** Answer tapped on the incoming-call banner (#646): the call screen opens and picks up. */
+    private fun answerIfAskedFromBanner(intent: android.content.Intent?) {
+        if (intent?.action != com.wa.beastclient.core.calling.CallForegroundService.ACTION_ANSWER_CALL) return
+        intent.action = null
+        if (CallStateManager.uiState.value.phase == CallPhase.INCOMING_RINGING) {
+            CallStateManager.answerIncomingCall(audioOnly = false)
+        }
+    }
+
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         refreshKeyguardState()
@@ -239,6 +254,7 @@ class CallActivity : ComponentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         CallStateManager.init(this)
         refreshKeyguardState()
+        if (savedInstanceState == null) answerIfAskedFromBanner(intent)
 
         setContent {
             val stealth by StealthMatrixManager.config.collectAsStateWithLifecycle()
