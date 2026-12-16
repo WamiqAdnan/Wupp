@@ -3,6 +3,8 @@
 ## [Unreleased]
 
 ### ⚡ Improvements
+- New Dark theme next to AMOLED. Following your phone's dark mode now picks Dark, and both dark themes show the chat doodle.
+- Redrawn chat doodle: denser and finer, looks the same on every phone, and scrolling no longer redraws it.
 - Wupp opens straight to your chats instead of a loading screen, and connects in the background.
 - The voice message dot now glides smoothly on every phone, including ones where it still moved in steps.
 

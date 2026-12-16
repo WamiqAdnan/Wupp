@@ -1580,6 +1580,8 @@
     <string name="scheduled_repeat_type_custom_days_label">Días personalizados</string>
     <string name="wupp_theme_mode_light_label">Claro</string>
     <string name="wupp_theme_mode_light_tagline">Blanco diurno nítido y esmeralda</string>
+    <string name="wupp_theme_mode_dark_label">Oscuro</string>
+    <string name="wupp_theme_mode_dark_tagline">Gris azulado suave, descansa la vista</string>
     <string name="wupp_theme_mode_amoled_tagline">Negro OLED real #000000</string>
     <string name="wupp_theme_mode_synthwave_label">Synthwave</string>
     <string name="wupp_theme_mode_synthwave_tagline">Atardecer neón retro y magenta</string>

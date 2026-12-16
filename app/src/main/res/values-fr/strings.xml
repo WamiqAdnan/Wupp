@@ -1581,6 +1581,8 @@
     <string name="scheduled_repeat_type_custom_days_label">Jours personnalisés</string>
     <string name="wupp_theme_mode_light_label">Clair</string>
     <string name="wupp_theme_mode_light_tagline">Blanc lumineux et émeraude</string>
+    <string name="wupp_theme_mode_dark_label">Sombre</string>
+    <string name="wupp_theme_mode_dark_tagline">Gris bleuté doux, reposant pour les yeux</string>
     <string name="wupp_theme_mode_amoled_tagline">Vrai noir OLED #000000</string>
     <string name="wupp_theme_mode_synthwave_label">Synthwave</string>
     <string name="wupp_theme_mode_synthwave_tagline">Coucher de soleil néon rétro et magenta</string>

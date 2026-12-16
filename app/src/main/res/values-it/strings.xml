@@ -1581,6 +1581,8 @@
     <string name="scheduled_repeat_type_custom_days_label">Giorni personalizzati</string>
     <string name="wupp_theme_mode_light_label">Chiaro</string>
     <string name="wupp_theme_mode_light_tagline">Bianco diurno nitido e smeraldo</string>
+    <string name="wupp_theme_mode_dark_label">Scuro</string>
+    <string name="wupp_theme_mode_dark_tagline">Grigio bluastro morbido, riposante per gli occhi</string>
     <string name="wupp_theme_mode_amoled_tagline">Vero nero OLED #000000</string>
     <string name="wupp_theme_mode_synthwave_label">Synthwave</string>
     <string name="wupp_theme_mode_synthwave_tagline">Tramonto neon rétro e magenta</string>
