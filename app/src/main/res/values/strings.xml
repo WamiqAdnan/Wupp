@@ -2276,6 +2276,8 @@
     <string name="call_full_screen_not_now">Not now</string>
     <string name="home_appearance_default_filter_title">Chats opens on</string>
     <string name="notification_action_mute">Mute</string>
+    <string name="notification_voice_message_sent_duration">🎤 Sent a voice message (%1$s)</string>
+    <string name="notification_voice_message_sent">🎤 Sent a voice message</string>
     <string name="notification_action_muted">Chat muted</string>
     <string name="notification_action_mute_failed">Couldn’t mute this chat</string>
     <string name="settings_look_meta_ai_button_title">Meta AI button</string>

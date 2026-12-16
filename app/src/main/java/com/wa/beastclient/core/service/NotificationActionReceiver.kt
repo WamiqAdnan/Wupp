@@ -191,6 +191,21 @@ internal fun resolveNotificationActionPolicy(
     )
 }
 
+/** A button under a chat notification. */
+internal enum class NotificationActionKind { REPLY, MARK_READ, MUTE }
+
+/**
+ * The buttons a chat notification shows, left to right as in WhatsApp: Reply, Mark as read, Mute.
+ * Mute shows wherever Mark as read does, so it also shows in groups only admins can write in.
+ */
+internal fun notificationActionOrder(policy: NotificationActionPolicy): List<NotificationActionKind> = buildList {
+    if (policy.showReplyAction) add(NotificationActionKind.REPLY)
+    if (policy.showMarkReadAction) {
+        add(NotificationActionKind.MARK_READ)
+        add(NotificationActionKind.MUTE)
+    }
+}
+
 internal fun shouldSendReadReceiptOnNotificationAction(
     sendReadReceipts: Boolean,
     offlineMode: Boolean

@@ -2174,6 +2174,8 @@
     <string name="call_full_screen_not_now">Non ora</string>
     <string name="home_appearance_default_filter_title">Chat si apre su</string>
     <string name="notification_action_mute">Silenzia</string>
+    <string name="notification_voice_message_sent_duration">🎤 Ha inviato un messaggio vocale (%1$s)</string>
+    <string name="notification_voice_message_sent">🎤 Ha inviato un messaggio vocale</string>
     <string name="notification_action_muted">Chat silenziata</string>
     <string name="notification_action_mute_failed">Impossibile silenziare questa chat</string>
     <string name="settings_look_meta_ai_button_title">Pulsante Meta AI</string>
