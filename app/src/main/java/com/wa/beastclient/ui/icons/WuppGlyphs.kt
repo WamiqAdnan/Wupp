@@ -130,11 +130,6 @@ object WuppGlyphs {
         "M8 3.5V6a4 4 0 0 0 1.6 3.2L12 11l2.4-1.8A4 4 0 0 0 16 6V3.5",
         "M8 20.5V18a4 4 0 0 1 1.6-3.2L12 13l2.4 1.8A4 4 0 0 1 16 18v2.5"
     )
-    val Mask = glyph(
-        "Mask",
-        "M3 9c3-1.5 6-1 9 .5c3-1.5 6-2 9-.5c0 4-2 7-5 7c-1.7 0-2.8-1-4-2.5C10.8 15 9.7 16 8 16c-3 0-5-3-5-7z",
-        "M7 11l2 .5", "M15 11.5l2-.5"
-    )
     val NameTag = glyph(
         "NameTag",
         "M3.5 7.5A1.5 1.5 0 0 1 5 6h14a1.5 1.5 0 0 1 1.5 1.5v9A1.5 1.5 0 0 1 19 18H5a1.5 1.5 0 0 1-1.5-1.5z",
@@ -270,13 +265,6 @@ object WuppGlyphs {
         "BadgeSlash", "M4.5 7A2.5 2.5 0 0 1 7 4.5h6", "M19.5 11v6a2.5 2.5 0 0 1-2.5 2.5H7A2.5 2.5 0 0 1 4.5 17V7",
         c(18f, 6f, 2.5f), SLASH
     )
-    val GroupsSplit = glyph(
-        "GroupsSplit", c(6.5f, 9f, 2.5f), "M2.5 18a4 4 0 0 1 8 0", c(17.5f, 9f, 2.5f), "M13.5 18a4 4 0 0 1 8 0",
-        "M12 4v16"
-    )
-    val ChannelSplit = glyph(
-        "ChannelSplit", "M3 10v4h2.5l5 3.5v-11L5.5 10z", "M13 9.5a3 3 0 0 1 0 5", "M17 4v16", "M20 8v8"
-    )
     val AddressBook = glyph(
         "AddressBook", BOOK, c(11.5f, 10f, 2.2f), "M8 16a3.5 3.5 0 0 1 7 0", "M18.5 7.5H20", "M18.5 12H20"
     )
@@ -401,19 +389,6 @@ object WuppGlyphs {
     val CatUpdates = glyph("CatUpdates", "M12 4v10", "M8 10.5l4 4l4-4", "M5 15.5V18a1.5 1.5 0 0 0 1.5 1.5h11A1.5 1.5 0 0 0 19 18v-2.5")
 
     // Settings landing: quick rows
-    val QuickStarred = glyph(
-        "QuickStarred", "M12 4l2.4 4.9l5.4.8l-3.9 3.8l.9 5.4L12 16.4l-4.8 2.5l.9-5.4l-3.9-3.8l5.4-.8z"
-    )
-    val QuickHistory = glyph("QuickHistory", "M4.5 12a7.5 7.5 0 1 0 2.2-5.3", "M4.5 4.5v3.5H8", "M12 8.5V12l2.5 2")
-    val QuickVault = glyph(
-        "QuickVault", "M3.5 10h17v8.5a1.5 1.5 0 0 1-1.5 1.5H5a1.5 1.5 0 0 1-1.5-1.5z",
-        "M3.5 10V8a4 4 0 0 1 4-4h9a4 4 0 0 1 4 4v2", "M10.5 10v3h3v-3"
-    )
-    val QuickStickers = glyph(
-        "QuickStickers",
-        "M6 4.5h12A1.5 1.5 0 0 1 19.5 6v7l-6.5 6.5H6A1.5 1.5 0 0 1 4.5 18V6A1.5 1.5 0 0 1 6 4.5z",
-        "M13 19.5V14.5a1.5 1.5 0 0 1 1.5-1.5h5", "M9 13.5a3.5 3.5 0 0 0 4.5 0", c(9.5f, 9.5f, .8f), c(14.5f, 9.5f, .8f)
-    )
     val QuickQr = glyph(
         "QuickQr", "M4 8V5a1 1 0 0 1 1-1h3", "M16 4h3a1 1 0 0 1 1 1v3", "M20 16v3a1 1 0 0 1-1 1h-3",
         "M8 20H5a1 1 0 0 1-1-1v-3", "M8 8h3v3H8z", "M13 13h3v3h-3z", "M13 8h3", "M8 13v3"
@@ -444,13 +419,5 @@ object WuppGlyphs {
     val AttachSticker = glyph(
         "AttachSticker", "M12 3.5a8.5 8.5 0 1 0 8.5 8.5", "M12 3.5v5a3.5 3.5 0 0 0 3.5 3.5h5",
         "M8.5 15a4 4 0 0 0 6 .5", c(9f, 10f, .7f)
-    )
-    val AttachPrivacy = glyph(
-        "AttachPrivacy", SHIELD, "M9 10.5h6", "M9 14h6", c(10.5f, 10.5f, .9f), c(13.5f, 14f, .9f)
-    )
-    val AttachWallpaper = glyph(
-        "AttachWallpaper",
-        "M7 2.5h10A1.5 1.5 0 0 1 18.5 4v16a1.5 1.5 0 0 1-1.5 1.5H7A1.5 1.5 0 0 1 5.5 20V4A1.5 1.5 0 0 1 7 2.5z",
-        "M5.5 16L9 12.5l3 3l2-2l4.5 4.5", c(14.5f, 8f, 1.3f)
     )
 }

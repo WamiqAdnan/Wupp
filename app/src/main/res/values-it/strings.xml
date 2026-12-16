@@ -196,10 +196,6 @@
     <string name="settings_look_hide_camera_subtitle">Alleggerisce la barra superiore della scheda Chat</string>
     <string name="settings_look_hide_badges_title">Nascondi i badge della modalità invisibile</string>
     <string name="settings_look_hide_badges_subtitle">Nasconde i badge Fantasma / Online dalla Home per un aspetto più pulito</string>
-    <string name="settings_look_separate_groups_title">Separa Chat e Gruppi</string>
-    <string name="settings_look_separate_groups_subtitle">Mostra una scheda Gruppi dedicata invece di mescolare i gruppi con le chat</string>
-    <string name="settings_look_separate_channels_title">Scheda Canali separata</string>
-    <string name="settings_look_separate_channels_subtitle">Sposta i canali che segui da Aggiornamenti a una scheda tutta loro</string>
     <string name="settings_look_hide_channels_title">Nascondi canali</string>
     <string name="settings_look_hide_channels_subtitle">Nasconde i canali che segui nella scheda Aggiornamenti</string>
 
@@ -463,7 +459,6 @@
     <string name="ui_theme_picker_bubble_corner_roundness">Arrotondamento dei fumetti</string>
     <string name="ui_theme_picker_bubble_tails">Punte dei fumetti</string>
     <string name="ui_theme_picker_point_the_last_bubble_in">L’ultimo fumetto di una serie punta verso chi l’ha inviato</string>
-    <string name="ui_theme_picker_themes_oled_fonts">Temi, OLED e font</string>
     <string name="ui_theme_picker_from_gallery">Dalla galleria</string>
     <string name="ui_theme_picker_presets">Preimpostati</string>
     <string name="ui_theme_picker_show_doodle_overlay">Mostra motivo di sfondo</string>
@@ -552,11 +547,6 @@
     <string name="ui_home_linked_devices">Dispositivi collegati</string>
     <string name="ui_home_switch_account">Cambia account</string>
     <string name="ui_home_starred_messages">Messaggi importanti</string>
-    <string name="ui_home_check_for_updates">Controlla aggiornamenti</string>
-    <string name="ui_home_report_bug_feedback">Segnala un bug / feedback</string>
-    <string name="ui_home_message_history">Cronologia messaggi</string>
-    <string name="ui_home_media_vault">Archivio media</string>
-    <string name="ui_home_sticker_studio">Studio sticker</string>
     <string name="ui_home_crash_log_captured">Log di arresto anomalo salvato</string>
     <string name="ui_home_wupp_saved_a_crash_report">Wupp ha salvato un report di arresto anomalo dalla sessione precedente, così puoi salvarlo o condividerlo con gli sviluppatori.</string>
     <string name="ui_home_view_share_logs">Vedi / condividi log</string>
@@ -1239,12 +1229,8 @@
     <string name="home_save_or_share_app_and_runtime">Salva o condividi i file di log dell’app</string>
     <string name="home_view_once_mode_active_save_logs">Modalità Visualizza una volta attiva · Salva i log o regola la versione</string>
     <string name="home_crash_report_available_save_or_share">Report di arresto anomalo disponibile: salvalo o condividilo con gli sviluppatori</string>
-    <string name="home_share_thoughts_on_github">Condividi le tue idee su GitHub</string>
     <string name="home_give_feedback">Lascia un feedback</string>
-    <string name="home_suggest_improvements_on_github">Suggerisci miglioramenti su GitHub</string>
-    <string name="home_request_a_feature">Richiedi una funzione</string>
-    <string name="home_open_a_pre_filled_bug_report">Apri una segnalazione bug precompilata su GitHub</string>
-    <string name="home_report_a_bug_issue">Segnala un bug</string>
+    <string name="settings_help_feedback_sub">Segnala un bug, richiedi una funzione o condividi un\'idea su GitHub</string>
     <string name="home_tester_channel_fetches_github_pre_releases">Canale tester: scarica le versioni preliminari da GitHub prima del rilascio pubblico.</string>
     <string name="settings_update_popup_title">Avviso di aggiornamento</string>
     <string name="settings_update_popup_subtitle">Mostra un avviso quando esce una nuova versione. Se è disattivato, le nuove versioni compaiono solo qui.</string>
@@ -1286,10 +1272,6 @@
     <string name="settings_group_incoming_calls">Chiamate in arrivo</string>
     <string name="settings_group_during_call">Durante una chiamata</string>
     <string name="settings_group_gallery">Galleria</string>
-    <string name="settings_tile_starred">Importanti</string>
-    <string name="settings_tile_history">Cronologia</string>
-    <string name="settings_tile_vault">Cassaforte</string>
-    <string name="settings_tile_stickers">Sticker</string>
     <plurals name="settings_page_stealth_count">
         <item quantity="one">%d opzione attiva</item>
         <item quantity="many">%d opzioni attive</item>
@@ -1360,7 +1342,6 @@
     <string name="home_hide_profile_pictures_dps_in_chats">Nascondi le foto profilo nelle chat</string>
     <string name="home_replaces_contact_group_and_sender_names">Sostituisce i nomi di contatti, gruppi e mittenti con etichette neutre nelle chat aperte.</string>
     <string name="home_hide_contact_names_in_chats">Nascondi i nomi dei contatti nelle chat</string>
-    <string name="home_turns_on_both_contact_name_masking">Attiva insieme l’oscuramento dei nomi e delle foto profilo nelle conversazioni.</string>
     <string name="home_prevents_ephemeral_timers_from_expiring_messages">Tiene i messaggi effimeri dopo la fine del timer. Disattivalo per farli sparire in tempo, anche quelli salvati nella cronologia.</string>
     <string name="home_disappearing_message_immunity">Immunità ai messaggi effimeri</string>
     <string name="home_receives_opens_and_saves_view_once">Riceve, apre e salva foto, video e note vocali a visualizzazione singola. Attivarlo o disattivarlo richiede di ricollegare l’account.</string>
@@ -1420,7 +1401,6 @@
     <string name="home_edit_profile">Modifica profilo</string>
     <string name="home_new_call">Nuova chiamata</string>
     <string name="home_new_chat">Nuova chat</string>
-    <string name="home_theme">Tema · %1$s</string>
     <string name="home_home_appearance">Aspetto della Home · %1$s</string>
     <string name="home_menu">Menu</string>
     <string name="home_more_actions">Altre azioni</string>

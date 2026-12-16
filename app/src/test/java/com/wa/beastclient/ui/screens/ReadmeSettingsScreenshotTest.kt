@@ -225,8 +225,7 @@ class ReadmeSettingsScreenshotTest {
             Switch(WuppGlyphs.Flask, R.string.home_receive_pre_release_updates, true)
             Action(WuppGlyphs.CloudUp, R.string.settings_backup_row_title, subtitle = stringResource(R.string.settings_backup_row_subtitle))
             Action(WuppGlyphs.CloudDown, R.string.settings_restore_row_title, subtitle = stringResource(R.string.settings_restore_row_subtitle))
-            Action(WuppGlyphs.Bug, R.string.home_report_a_bug_issue, subtitle = stringResource(R.string.home_open_a_pre_filled_bug_report))
-            Action(WuppGlyphs.Bulb, R.string.home_request_a_feature, subtitle = stringResource(R.string.home_suggest_improvements_on_github))
+            Action(WuppGlyphs.FeedbackStar, R.string.home_give_feedback, subtitle = stringResource(R.string.settings_help_feedback_sub))
             Action(WuppGlyphs.CommunityRing, R.string.home_join_telegram_community, subtitle = stringResource(R.string.home_chat_with_users_share_ideas_and))
             Action(WuppGlyphs.CodeBranch, R.string.home_github_repository, ExpressiveSegmentPosition.BOTTOM)
         }

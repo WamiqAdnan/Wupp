@@ -4,12 +4,7 @@ import android.app.Application
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -45,7 +40,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * Screenshots of the redesigned Settings, built from the same rows, tiles and hero the app uses:
+ * Screenshots of the redesigned Settings, built from the same rows and hero the app uses:
  * the main list, the Stealth page and the Chats page, in dark and light, plus Arabic (right to left).
  * Recorded on every CI run into app/build/outputs/roborazzi.
  */
@@ -97,16 +92,6 @@ class SettingsRedesignScreenshotTest {
             onClick = {},
             onQrClick = {}
         )
-        Row(
-            modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            val tile = Modifier.weight(1f).fillMaxHeight()
-            SettingsQuickTile(WuppGlyphs.QuickStarred, stringResource(R.string.settings_tile_starred), {}, tile)
-            SettingsQuickTile(WuppGlyphs.QuickHistory, stringResource(R.string.settings_tile_history), {}, tile)
-            SettingsQuickTile(WuppGlyphs.QuickVault, stringResource(R.string.settings_tile_vault), {}, tile)
-            SettingsQuickTile(WuppGlyphs.QuickStickers, stringResource(R.string.settings_tile_stickers), {}, tile)
-        }
         ExpressiveSegmentedGroup(title = "") {
             Entry(WuppGlyphs.CatAccount, R.string.settings_category_account_label, stringResource(R.string.settings_page_account_sub))
             Entry(WuppGlyphs.CatPrivacy, R.string.chat_privacy, stringResource(R.string.settings_page_privacy_sub))
