@@ -11,6 +11,7 @@
 ### 🐛 Fixes
 - The dot on a playing voice message now glides along the wave from the first tap, at every speed, and reaches the very end.
 - Fixed a crash that could close Wupp when a call started, switched to video, or a video call was answered as voice.
+- A status posted in HD no longer shows up twice in the status viewer.
 
 ## [1.1.4-pre.10] - 2026-12-16
 

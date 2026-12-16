@@ -361,6 +361,8 @@ class WaRealtimeService : Service() {
     private var lastLidHealElapsedMs: Long = 0L
     @Volatile
     private var lastStatusSweepElapsedMs: Long = 0L
+    /** #676: the HD copy of a status kept before its normal copy arrived, by the normal copy's id. */
+    private val hdStatusCopyByParent = ConcurrentHashMap<String, String>()
     private val typingExpiryJobs = ConcurrentHashMap<String, Job>()
     @Volatile private var lastSeenSaveJob: Job? = null
     private var postConnectSyncJob: Job? = null
@@ -2200,32 +2202,57 @@ class WaRealtimeService : Service() {
             val statusesArr = json.optJSONArray("statuses")
             if (statusesArr != null && statusesArr.length() > 0) {
                 val rawStatusIds = ArrayList<String>(statusesArr.length())
+                val statusPairs = ArrayList<Pair<String, String>>(statusesArr.length())
                 for (i in 0 until statusesArr.length()) {
-                    val sid = statusesArr.optJSONObject(i)?.optString("id").orEmpty()
-                    if (sid.isNotBlank()) rawStatusIds.add(sid)
+                    val stObj = statusesArr.optJSONObject(i) ?: continue
+                    val sid = stObj.optString("id")
+                    if (sid.isBlank()) continue
+                    rawStatusIds.add(sid)
+                    statusPairs.add(sid to stObj.optString("hdParentId"))
                 }
-                val existingById = if (rawStatusIds.isNotEmpty()) {
-                    rawStatusIds.distinct().chunked(250).flatMap { chunk ->
+                // Also look up each HD copy's normal copy, so an HD status is saved once (#676).
+                val lookupIds = (
+                    rawStatusIds +
+                        statusPairs.map { it.second }.filter { it.isNotBlank() } +
+                        rawStatusIds.mapNotNull { hdStatusCopyByParent[it] }
+                    ).distinct()
+                val existingById = if (lookupIds.isNotEmpty()) {
+                    lookupIds.chunked(250).flatMap { chunk ->
                         dao.getStatusesByIds(chunk)
                     }.associateBy { it.id }
                 } else {
                     emptyMap()
                 }
+                val hdDropped = hdStatusDuplicates(statusPairs, { it in existingById }, { hdStatusCopyByParent[it] })
+                val viewedViaDroppedCopy = LinkedHashSet<String>()
                 val statusMap = LinkedHashMap<String, StatusEntity>(rawStatusIds.size)
                 for (i in 0 until statusesArr.length()) {
                     val stObj = statusesArr.optJSONObject(i) ?: continue
                     val sid = stObj.optString("id")
                     if (sid.isBlank()) continue
+                    val keptInstead = hdDropped[sid]
+                    if (keptInstead != null) {
+                        if (stObj.optBoolean("isViewed", false)) viewedViaDroppedCopy.add(keptInstead)
+                        continue
+                    }
                     val prev = statusMap[sid] ?: existingById[sid]
                     buildMergedStatusEntity(stObj, prev)?.let { built ->
                         statusMap[sid] = built
                     }
+                    val hdParent = stObj.optString("hdParentId")
+                    if (hdParent.isNotBlank()) rememberHdStatusCopy(hdParent, sid)
+                }
+                for (kept in viewedViaDroppedCopy) {
+                    statusMap[kept]?.let { statusMap[kept] = it.copy(isViewed = true) }
                 }
                 if (statusMap.isNotEmpty()) {
                     runChunkedBulkWrites(statusMap.values.toList(), BULK_DB_TX_BATCH_SIZE) { chunk ->
                         dao.upsertStatuses(chunk)
                     }
                     sweepExpiredStatuses()
+                }
+                for (kept in viewedViaDroppedCopy) {
+                    if (kept !in statusMap) dao.markStatusViewed(kept)
                 }
             }
             val historyDb = WaUiDatabase.getInstance(applicationContext)
@@ -3082,12 +3109,36 @@ class WaRealtimeService : Service() {
     private suspend fun handleStatusUpsert(json: JSONObject) {
         val id = json.optString("id")
         if (id.isBlank()) return
+        if (dropHdStatusCopy(id, json.optString("hdParentId"), json.optBoolean("isViewed", false))) return
         val status = buildMergedStatusEntity(json, dao.getStatusById(id)) ?: return
         dao.upsertStatus(status)
         sweepExpiredStatuses()
         if (status.senderJid.isNotBlank() && dao.getChat(status.senderJid)?.avatarPath.isNullOrBlank()) {
             requestSingleAvatarIfNeeded(status.senderJid)
         }
+    }
+
+    /**
+     * #676: a photo or video status posted in HD comes as two messages, so the second copy is
+     * dropped and the status shows once. True when [id] is that second copy.
+     */
+    private suspend fun dropHdStatusCopy(id: String, hdParentId: String, isViewed: Boolean): Boolean {
+        val hdCopy = hdStatusCopyByParent[id]
+        val saved = listOfNotNull(id, hdParentId.takeIf { it.isNotBlank() }, hdCopy)
+            .filterTo(HashSet()) { dao.getStatusById(it) != null }
+        val keptInstead = hdStatusDuplicates(listOf(id to hdParentId), { it in saved }, { hdCopy })[id]
+        if (keptInstead != null) {
+            if (isViewed) dao.markStatusViewed(keptInstead)
+            return true
+        }
+        if (hdParentId.isNotBlank()) rememberHdStatusCopy(hdParentId, id)
+        return false
+    }
+
+    /** Notes that the HD copy [copyId] was kept for [parentId], so the normal copy is dropped later. */
+    private fun rememberHdStatusCopy(parentId: String, copyId: String) {
+        if (hdStatusCopyByParent.size > 2_000) hdStatusCopyByParent.clear()
+        hdStatusCopyByParent[parentId] = copyId
     }
 
     private suspend fun handleMessageRevoke(json: JSONObject, allowParkOrphan: Boolean = true) {
@@ -9498,6 +9549,40 @@ internal fun mergePollOptions(incoming: List<String>, storedJson: String?): List
         (0 until arr.length()).mapNotNull { arr.optString(it).takeIf(String::isNotBlank) }
     }.getOrDefault(emptyList())
     return (incoming + stored).distinct()
+}
+
+/**
+ * A photo or video status posted in HD reaches us as two messages: the normal copy and an HD copy
+ * that points back to it (its `hdParentId`). WhatsApp shows it once, so Wupp keeps one (#676):
+ * - the HD copy is dropped when its normal copy is in the same batch or already saved;
+ * - if the HD copy came first and is already saved, the normal copy is dropped instead.
+ *
+ * [items] are (status id, hdParentId) pairs, [isSaved] says whether a status is stored already,
+ * and [savedHdCopyOf] gives the HD copy kept earlier for a normal copy, if known.
+ * Returns each dropped id with the id kept in its place.
+ */
+internal fun hdStatusDuplicates(
+    items: List<Pair<String, String>>,
+    isSaved: (String) -> Boolean,
+    savedHdCopyOf: (String) -> String? = { null }
+): Map<String, String> {
+    val inBatch = items.mapTo(HashSet()) { it.first }
+    val dropped = LinkedHashMap<String, String>()
+    for ((id, parent) in items) {
+        if (parent.isBlank() || parent == id) continue
+        if (isSaved(id) && !isSaved(parent)) {
+            // The HD copy came first and is on screen already, so it stays.
+            if (parent in inBatch) dropped[parent] = id
+        } else if (parent in inBatch || isSaved(parent)) {
+            dropped[id] = parent
+        }
+    }
+    for ((id, parent) in items) {
+        if (parent.isNotBlank() || id in dropped || isSaved(id)) continue
+        val hdCopy = savedHdCopyOf(id) ?: continue
+        if (hdCopy != id && isSaved(hdCopy)) dropped[id] = hdCopy
+    }
+    return dropped
 }
 
 /** Longest the app keeps a download spinning while the bridge still reports it in progress. */
