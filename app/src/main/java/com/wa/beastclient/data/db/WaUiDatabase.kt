@@ -8,7 +8,6 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.wa.beastclient.domain.accounts.AccountManager
-import java.io.File
 
 @Database(
     entities = [

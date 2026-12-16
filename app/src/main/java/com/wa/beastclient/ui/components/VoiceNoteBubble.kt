@@ -392,7 +392,7 @@ fun VoiceNoteBubble(
                             modifier = if (canOpenProfile) {
                                 Modifier
                                     .clip(CircleShape)
-                                    .clickable { onClickAvatar?.invoke() }
+                                    .clickable { onClickAvatar() }
                             } else {
                                 Modifier
                             }

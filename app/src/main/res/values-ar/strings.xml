@@ -1,15 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="channel_realtime_name">مزامنة Wupp الفورية</string>
-    <string name="channel_realtime_desc">تحافظ على جلسة الجهاز المرتبط المشفرة وخزنة الوسائط المحلية</string>
     <string name="common_cancel">إلغاء</string>
     <string name="common_ok">موافق</string>
     <string name="common_save">حفظ</string>
     <string name="common_done">تم</string>
     <string name="common_close">إغلاق</string>
     <string name="common_reset">إعادة تعيين</string>
-    <string name="common_enabled">مفعّل</string>
-    <string name="common_disabled">معطّل</string>
     <string name="nav_chats">الدردشات</string>
     <string name="nav_groups">المجموعات</string>
     <string name="nav_updates">المستجدات</string>
@@ -31,7 +28,6 @@
     <string name="nav_tab_edit_bar">تعديل شريط التنقل…</string>
     <string name="home_search_placeholder">ابحث في الدردشات أو جهات الاتصال…</string>
     <string name="home_archived_chats">المؤرشفة</string>
-    <string name="home_archived_row_title">المؤرشفة (%1$d)</string>
     <string name="home_archived_empty">لا توجد دردشات مؤرشفة</string>
     <string name="home_archived_groups">المجموعات المؤرشفة</string>
     <string name="home_archived_groups_empty">لا توجد مجموعات مؤرشفة</string>
@@ -42,13 +38,10 @@
     <string name="home_filter_unread">غير مقروءة</string>
     <string name="home_filter_groups">المجموعات</string>
     <string name="home_filter_contacts">جهات الاتصال</string>
-    <string name="home_filter_channels">القنوات</string>
     <string name="home_filter_favorites">المفضلة</string>
     <string name="home_filter_locked">المقفلة</string>
     <string name="home_empty_chats">لا توجد دردشات بعد</string>
-    <string name="home_empty_archived">لا توجد دردشات مؤرشفة</string>
     <string name="home_empty_updates">لا توجد تحديثات حالة بعد</string>
-    <string name="home_empty_communities">لا توجد مجتمعات بعد</string>
     <string name="chat_action_pin">تثبيت الدردشة</string>
     <string name="chat_action_unpin">إلغاء تثبيت الدردشة</string>
     <string name="pin_message">تثبيت</string>
@@ -63,7 +56,6 @@
     <string name="chat_action_unmute">إلغاء كتم الإشعارات</string>
     <string name="chat_action_archive">أرشفة محليًا</string>
     <string name="chat_action_unarchive">إلغاء أرشفة الدردشة</string>
-    <string name="chat_action_delete_local">حذف النسخة المحلية</string>
     <string name="chat_peek_open">فتح</string>
     <string name="chat_peek_mark_read">تعليم كمقروءة</string>
     <string name="chat_peek_mark_unread">تعليم كغير مقروءة</string>
@@ -75,7 +67,6 @@
     <string name="chat_input_placeholder">رسالة</string>
     <string name="chat_announce_only_hint">المشرفون فقط يمكنهم إرسال الرسائل</string>
     <string name="chat_no_messages">لم تتم مزامنة أي رسائل في هذه الدردشة بعد</string>
-    <string name="chat_replying_to">الرد على %1$s</string>
     <string name="chat_status_online">متصل الآن</string>
     <string name="chat_status_typing">يكتب…</string>
     <string name="chat_status_recording">يسجل مقطعًا صوتيًا…</string>
@@ -83,16 +74,12 @@
     <string name="chat_status_member_recording">%1$s يسجل مقطعًا صوتيًا…</string>
     <string name="chat_switch_to_emoji">الرموز التعبيرية</string>
     <string name="chat_switch_to_keyboard">لوحة المفاتيح</string>
-    <string name="chat_emoji_panel_title">الرموز التعبيرية</string>
     <string name="chat_emoji_backspace">حذف</string>
     <string name="chat_sticker_panel_title">الملصقات</string>
-    <string name="chat_sticker_empty_title">لا توجد ملصقات بعد</string>
-    <string name="chat_sticker_empty_desc">ستظهر هنا تلقائيًا الملصقات التي تستلمها أو ترسلها في دردشات واتساب.</string>
     <string name="chat_sticker_favorites_title">المفضلة</string>
     <string name="chat_sticker_favorites_empty">لا توجد ملصقات مفضلة بعد. اضغط مطولاً على ملصق لإضافته. الملصقات التي تضيفها إلى المفضلة على هاتفك تظهر هنا أيضاً.</string>
     <string name="chat_sticker_recent_title">الأخيرة</string>
     <string name="chat_sticker_create_title">إنشاء ملصق</string>
-    <string name="chat_sticker_empty_favorites">لا توجد ملصقات مفضلة بعد.\nاضغط مطولًا على أي ملصق لإضافته إلى المفضلة.</string>
     <string name="chat_sticker_add_favorite">إضافة إلى المفضلة</string>
     <string name="chat_sticker_remove_favorite">إزالة من المفضلة</string>
     <string name="chat_sticker_send">إرسال</string>
@@ -104,8 +91,6 @@
     <string name="chat_doc_no_viewer">لا يوجد تطبيق لفتح هذا الملف</string>
     <string name="chat_media_add_caption">أضف تعليقًا…</string>
     <string name="chat_media_add_more">إضافة المزيد</string>
-    <string name="chat_attach_gallery">المعرض (صور وفيديو)</string>
-    <string name="chat_attach_document">مستند / ملف</string>
     <string name="reaction_dialog_title">رموز التفاعل السريع</string>
     <string name="reaction_dialog_subtitle">انقر على الخانة رقم %1$d لاستبدالها، أو اختر أو اكتب أي رمز تعبيري بالأسفل.</string>
     <string name="reaction_custom_hint">اكتب أو الصق أي رمز تعبيري…</string>
@@ -163,7 +148,6 @@
     <string name="language_french">Français (الفرنسية)</string>
     <string name="language_italian">Italiano (الإيطالية)</string>
     <string name="language_arabic">العربية</string>
-    <string name="settings_section_security">الأمان والقفل</string>
     <string name="settings_applock_row_title">قفل التطبيق والدردشات المقفلة</string>
     <string name="settings_applock_row_subtitle_off">معطّل · انقر لتعيين قفل التطبيق أو الرمز السري</string>
     <string name="settings_applock_row_subtitle_secret">الرمز السري نشط · الدردشات المخفية وتنبيهاتها ومكالماتها صامتة</string>
@@ -174,13 +158,10 @@
     <string name="settings_section_appearance">المظهر والشكل</string>
     <string name="settings_theme_title">سمة التطبيق</string>
     <string name="settings_wallpaper_title">خلفية الدردشة وموضعها</string>
-    <string name="settings_wallpaper_subtitle">اختر صورة، وكبّرها أو حرّكها لضبط الإطار، وأضف الرسومات والتعتيم</string>
     <string name="settings_system_font_title">استخدام خط النظام</string>
     <string name="settings_system_font_subtitle">اتباع خط جهاز أندرويد بدلًا من خط Roboto المدمج</string>
     <string name="settings_reactions_title">رموز التفاعل السريع</string>
-    <string name="settings_reactions_subtitle">خصّص رموز التفاعل السريع السبعة الظاهرة في الدردشات</string>
     <string name="settings_language_title">لغة التطبيق</string>
-    <string name="settings_section_looks">تخصيص الشكل</string>
     <string name="settings_look_vertical_status_title">عرض الحالات عموديًا</string>
     <string name="settings_look_vertical_status_subtitle">عرض قائمة الحالات في المستجدات بشكل عمودي بدلًا من البطاقات الأفقية</string>
     <string name="settings_look_always_bio_title">إظهار النبذة المحفوظة دائمًا</string>
@@ -206,8 +187,6 @@
     <string name="settings_look_separate_channels_subtitle">نقل القنوات المشترك بها من المستجدات إلى تبويب خاص بها</string>
     <string name="settings_look_hide_channels_title">إخفاء القنوات</string>
     <string name="settings_look_hide_channels_subtitle">إخفاء القنوات المشترك بها من تبويب المستجدات</string>
-    <string name="wallpaper_zoom_label">التكبير (%1$.2fx)</string>
-    <string name="wallpaper_pan_hint">قرّب بإصبعين أو اسحب المعاينة بالأعلى لضبط إطار الصورة</string>
     <string name="wallpaper_reset_fit">إعادة الضبط</string>
     <string name="setup_welcome_title">مرحبًا بك في Wupp</string>
     <string name="setup_welcome_subtitle">قبل أن نبدأ، اسمح لـ Wupp بتوصيل الرسائل بشكل موثوق، وتشغيل الوسائط وحفظها، والبقاء متصلًا في الخلفية.</string>
@@ -251,8 +230,6 @@
     <string name="chat_delete_for_everyone">حذف لدى الجميع</string>
     <string name="chat_delete_for_me">حذف لدي</string>
     <string name="chat_delete_from_device">حذف من الجهاز</string>
-    <string name="settings_section_account_privacy">الحساب والخصوصية</string>
-    <string name="settings_section_chats">الدردشات والكتابة</string>
     <string name="settings_wa_privacy_title">خصوصية حساب واتساب</string>
     <string name="settings_wa_privacy_subtitle">آخر ظهور، صورة الملف الشخصي، النبذة، المجموعات، كتم المتصلين المجهولين والمؤقت الافتراضي</string>
     <string name="settings_blocked_contacts_title">جهات الاتصال المحظورة</string>
@@ -435,15 +412,6 @@
     <string name="ui_scheduled_messages_no_scheduled_messages">لا توجد رسائل مجدولة</string>
     <string name="ui_scheduled_messages_compose_a_message_and_set">اكتب رسالة واضبطها لتُرسل تلقائيًا في أي تاريخ أو بشكل متكرر.</string>
     <string name="ui_scheduled_messages_schedule_a_message">جدولة رسالة</string>
-    <string name="ui_settings_backup_export_import_settings">تصدير / استيراد الإعدادات</string>
-    <string name="ui_settings_backup_save_your_current_settings_as">احفظ إعداداتك الحالية كملف JSON، أو حمّل الإعدادات من ملف.</string>
-    <string name="ui_settings_backup_save_file">حفظ الملف</string>
-    <string name="ui_settings_backup_copy_json">نسخ JSON</string>
-    <string name="ui_settings_backup_choose_json_file">اختيار ملف JSON</string>
-    <string name="ui_settings_backup_or_paste_settings_json">أو الصق JSON الإعدادات</string>
-    <string name="ui_settings_backup_import_pasted_json">استيراد JSON الملصوق</string>
-    <string name="ui_settings_backup_replace_your_settings">استبدال إعداداتك؟</string>
-    <string name="ui_settings_backup_replace">استبدال</string>
     <string name="ui_sticker_studio_sticker_studio">استوديو الملصقات</string>
     <string name="ui_sticker_studio_make_transparent_stickers_right_on">اصنع ملصقات شفافة مباشرة على هاتفك</string>
     <string name="ui_sticker_studio_tap_to_choose_photo">انقر لاختيار صورة</string>
@@ -582,9 +550,6 @@
     <string name="ui_home_clear_search">مسح البحث</string>
     <string name="ui_home_anti_call_protection">الحماية من المكالمات</string>
     <string name="ui_home_time_format">تنسيق الوقت</string>
-    <string name="ui_home_customize_navigation_bar">تخصيص شريط التنقل</string>
-    <string name="ui_home_choose_which_tabs_appear_on">اختر التبويبات التي تظهر في شريط التنقل السفلي. يجب أن يبقى تبويب واحد على الأقل ظاهرًا.</string>
-    <string name="ui_home_restore_default">استعادة الافتراضي</string>
     <string name="ui_home_hide_constant_banner">إخفاء الإشعار الدائم</string>
     <string name="ui_home_android_requires_a_background_service">يتطلب أندرويد خدمة في الخلفية لمزامنة واتساب على مدار الساعة، ولا يسمح للتطبيقات بكتم إشعار هذه الحالة تلقائيًا.</string>
     <string name="ui_home_on_the_next_screen_1">في الشاشة التالية (نقرة واحدة):</string>
@@ -677,8 +642,6 @@
     <string name="account_switcher_remove">إزالة %1$s؟</string>
     <string name="account_switcher_remove_account">إزالة الحساب</string>
     <string name="account_switcher_not_linked_yet">لم يُربط بعد</string>
-    <string name="reaction_quick_add_react">تفاعل</string>
-    <string name="reaction_quick_add_type_or_paste_an_emoji_or">اكتب أو الصق رمزًا تعبيريًا، أو اكتب كلمة وانقر على الرمز الذي تقترحه لوحة المفاتيح.</string>
     <string name="reaction_quick_add_react_with_any_emoji">تفاعل بأي رمز تعبيري</string>
     <string name="whats_app_settings_large">كبير</string>
     <string name="whats_app_settings_medium_default">متوسط (افتراضي)</string>
@@ -1147,8 +1110,6 @@
     <string name="chat_tap_to_play">%1$s · انقر للتشغيل</string>
     <string name="chat_opened">تم الفتح%1$s</string>
     <string name="chat_view_once_opened">تم فتح العرض لمرة واحدة</string>
-    <string name="chat_opened_on_phone">تم الفتح على الهاتف</string>
-    <string name="chat_opened_saved">تم الفتح · محفوظة</string>
     <string name="chat_photo_2">" · صورة"</string>
     <string name="chat_voice_message">" · رسالة صوتية"</string>
     <string name="chat_video">" · فيديو"</string>
@@ -1159,11 +1120,7 @@
     <string name="chat_already_opened_on_phone">فُتحت مسبقًا على الهاتف</string>
     <string name="chat_view_once_open_in_official_whatsapp">افتحها في واتساب الرسمي</string>
     <string name="chat_official_whatsapp_not_installed">واتساب الرسمي غير مثبّت على هذا الهاتف.</string>
-    <string name="chat_opened_saved_in_gallery_amp_media">تم الفتح · محفوظة في المعرض وخزنة الوسائط</string>
     <string name="chat_downloading_view_once_media">جارٍ تنزيل وسائط العرض لمرة واحدة...</string>
-    <string name="chat_download_amp_mark_opened">تنزيل وتعليم كمفتوحة</string>
-    <string name="chat_try_download_amp_mark_opened">محاولة التنزيل والتعليم كمفتوحة</string>
-    <string name="chat_download_this_view_once_media_to">نزّل وسائط العرض لمرة واحدة هذه إلى المعرض وعلّمها كمفتوحة في واتساب.</string>
     <string name="chat_whatsapp_did_not_include_decryption_keys">لم يرسل واتساب مفاتيح فك التشفير لجلسة الويب المرتبطة هذه. جرّب طلب تنزيل استرداد من هاتفك الأساسي، أو افتحها في تطبيق واتساب الأصلي.</string>
     <string name="chat_view_once_photo">صورة للعرض لمرة واحدة</string>
     <string name="chat_view_once_voice_message">رسالة صوتية للعرض لمرة واحدة</string>
@@ -1194,7 +1151,6 @@
     <string name="chat_hd_quality">جودة عالية</string>
     <string name="chat_schedule_nmessage">جدولة\nرسالة</string>
     <string name="chat_record_voice_note">تسجيل رسالة صوتية</string>
-    <string name="chat_take_photo">التقاط صورة</string>
     <string name="chat_cancel_reply">إلغاء الرد</string>
     <string name="chat_attach">إرفاق</string>
     <string name="chat_show_keyboard">إظهار لوحة المفاتيح</string>
@@ -1336,7 +1292,6 @@
     <string name="home_allow_unrestricted_background_use">السماح بالاستخدام غير المقيد في الخلفية</string>
     <string name="home_allowed_android_won_t_kill_background">مسموح · لن يوقف أندرويد المزامنة في الخلفية</string>
     <string name="home_unrestricted_battery_24_7_sync">بطارية غير مقيدة (مزامنة على مدار الساعة)</string>
-    <string name="home_1_tap_guide">دليل بنقرة واحدة</string>
     <string name="home_hide_constant_notification_without_breaking_sync">إخفاء الإشعار الدائم دون تعطيل المزامنة</string>
     <string name="home_hidden_24_7_sync_amp_alerts">مخفي · المزامنة والتنبيهات نشطة على مدار الساعة</string>
     <string name="home_hide_persistent_sync_banner">إخفاء إشعار المزامنة الدائم</string>
@@ -1344,7 +1299,6 @@
     <string name="home_play_audio_effects_for_incoming_and">تشغيل مؤثرات صوتية للرسائل الواردة والصادرة.</string>
     <string name="home_conversation_sounds">أصوات المحادثة</string>
     <string name="home_play_audio_effects_for_incoming_and_2">تشغيل مؤثرات صوتية للرسائل الواردة والصادرة</string>
-    <string name="home_notifications_amp_background_sync">الإشعارات والمزامنة في الخلفية</string>
     <string name="home_of_tabs_visible">%1$s من %2$s تبويبات ظاهرة</string>
     <string name="home_turn_on_local_contact_names_fallback">فعّل أسماء جهات الاتصال المحلية لمزامنة دفتر الهاتف</string>
     <string name="home_re_scan_your_device_contacts_and">إعادة فحص جهات اتصال جهازك وتحديث أسماء الدردشات</string>
@@ -1366,7 +1320,6 @@
     <string name="home_when_connected_on_wi_fi">عند الاتصال بشبكة Wi-Fi</string>
     <string name="home_when_using_mobile_data">عند استخدام بيانات الجوال</string>
     <string name="home_automatically_downloads_incoming_photos_audio_videos">ينزّل تلقائيًا الصور والصوت والفيديوهات والملفات الواردة حسب قواعد الشبكة أدناه.</string>
-    <string name="home_storage_amp_media">التخزين والوسائط</string>
     <string name="home_create_transparent_webp_stickers">إنشاء ملصقات WebP شفافة</string>
     <string name="home_private_folders_for_view_once_statuses">مجلدات خاصة للعرض لمرة واحدة والحالات والمكالمات</string>
     <string name="home_media_vault_amp_call_recordings">خزنة الوسائط وتسجيلات المكالمات</string>
@@ -1410,7 +1363,6 @@
     <string name="home_outbound_activity_confirmation">تأكيد النشاط الصادر</string>
     <string name="home_keeps_your_online_status_typing_indicator">يُبقي حالة اتصالك ومؤشر الكتابة وآخر ظهور مخفية حتى عند إرسال الرسائل. لأن Wupp يبقى خاملًا في الخلفية، قد يرى المرسلون علامة واحدة إذا كان تطبيق واتساب الرسمي غير متصل.</string>
     <string name="home_ghost_mode_freeze_last_seen">وضع الشبح (تجميد آخر ظهور)</string>
-    <string name="home_disconnects_whatsapp_sync_while_keeping_internet">يقطع مزامنة واتساب مع إبقاء الإنترنت نشطًا لبقية تطبيقات هاتفك.</string>
     <string name="home_offline_mode_pause_sync">وضع عدم الاتصال (إيقاف المزامنة)</string>
     <string name="home_privacy_stealth_amp_security">الخصوصية والتخفي والأمان</string>
     <string name="home_switch_or_add_whatsapp_account">تبديل أو إضافة حساب واتساب</string>
@@ -1418,8 +1370,6 @@
     <string name="home_1_account_tap_to_add">حساب واحد · انقر للإضافة</string>
     <string name="home_no_settings_match">لا توجد إعدادات مطابقة لـ \"%1$s\"</string>
     <string name="home_my_qr_code_amp_scan">رمز QR الخاص بي والمسح</string>
-    <string name="home_sticker_studio">استوديو الملصقات (%1$s)</string>
-    <string name="home_message_history">سجل الرسائل (%1$s)</string>
     <string name="home_back_to_all_settings">العودة إلى كل الإعدادات</string>
     <string name="home_contacts_permission_not_granted_showing_server">لم يُمنح إذن جهات الاتصال — تُعرض أسماء الخادم والأرقام فقط</string>
     <string name="home_unread_mention">إشارة غير مقروءة</string>
@@ -1447,7 +1397,6 @@
     <string name="home_d_elapsed_d_h_before_meta">مضى %1$s يوم · %2$s يوم (%3$s ساعة) قبل أن تفصل Meta الأجهزة المرتبطة. افتح واتساب الرسمي على الجهاز الأساسي.</string>
     <string name="home_no_recent_calls_yet_tap_any">لا توجد مكالمات حديثة بعد — انقر على أي جهة اتصال بالأسفل لبدء مكالمة.</string>
     <string name="home_no_matching_call_history">لا يوجد سجل مكالمات مطابق</string>
-    <string name="home_recent_favorites">المفضلة الأخيرة</string>
     <string name="home_setup">الإعداد</string>
     <string name="home_delete_chats">حذف %1$s دردشات؟</string>
     <string name="home_delete_this_chat">حذف هذه الدردشة؟</string>
@@ -1546,7 +1495,6 @@
     <string name="main_view_model_channel_muted">تم كتم القناة</string>
     <string name="main_view_model_chats_deleted_on_whatsapp">تم حذف %1$s دردشات في واتساب</string>
     <string name="main_view_model_chat_deleted_on_whatsapp">تم حذف الدردشة في واتساب</string>
-    <string name="main_view_model_you_can_only_pin_up_to">يمكنك تثبيت %1$s دردشات كحد أقصى</string>
     <string name="main_view_model_whatsapp_chat_with_n_n">دردشة واتساب مع %1$s\n\n</string>
     <string name="main_view_model_sticker_deleted_from_my_stickers">تم حذف الملصق من ملصقاتي</string>
     <string name="main_view_model_failed_to_save_sticker">فشل حفظ الملصق: %1$s</string>
@@ -1726,16 +1674,8 @@
     <string name="home_layout_preset_compact_subtitle">صفوف كثيفة ورأس نحيف وأكبر عدد من الدردشات على الشاشة</string>
     <string name="settings_category_all_label">كل الإعدادات</string>
     <string name="settings_category_account_label">الحساب</string>
-    <string name="settings_category_account_subtitle">الملف الشخصي، الجهاز المرتبط، خصوصية واتساب</string>
-    <string name="settings_category_privacy_subtitle">وضع الشبح، العلامتان الزرقاوان، قفل التطبيق</string>
-    <string name="settings_category_calls_subtitle">محرك VoIP، الحماية من المكالمات، التسجيل</string>
-    <string name="settings_category_media_label">الوسائط والتخزين</string>
-    <string name="settings_category_media_subtitle">التنزيل التلقائي، الخزنات، الملصقات</string>
     <string name="settings_category_appearance_label">المظهر</string>
-    <string name="settings_category_appearance_subtitle">السمات، الخلفية، شريط التنقل</string>
-    <string name="settings_category_alerts_subtitle">التنبيهات، المعاينات، الاهتزاز</string>
     <string name="settings_category_updates_label">المساعدة والتحديثات</string>
-    <string name="settings_category_updates_subtitle">تحديثات التطبيق، الملاحظات، التشخيص</string>
     <string name="sticker_studio_source_text_label">نص ورموز تعبيرية</string>
     <string name="sticker_cut_shape_square_label">كامل</string>
     <string name="sticker_cut_shape_rounded_label">مستدير</string>
@@ -1755,7 +1695,6 @@
     <string name="full_screen_media_viewer_audio_message">رسالة صوتية</string>
     <string name="profile_photo_lightbox_channel_icon">أيقونة القناة</string>
     <string name="profile_photo_lightbox_group_icon">أيقونة المجموعة</string>
-    <string name="chat_opened_saved_in_gallery">تم الفتح · محفوظة في المعرض</string>
     <string name="chat_member">عضو</string>
     <string name="home_view_contact">عرض جهة الاتصال</string>
     <string name="home_channel_info">معلومات القناة</string>
@@ -2248,7 +2187,6 @@
     <string name="call_full_screen_prompt_body">يمنع Android شاشة المكالمات في Wupp، لذلك تظهر المكالمات كإشعار فقط عندما يكون هاتفك مقفلاً. فعّل إشعارات ملء الشاشة لـ Wupp لحل ذلك.</string>
     <string name="call_full_screen_allow">سماح</string>
     <string name="call_full_screen_not_now">ليس الآن</string>
-    <string name="call_full_screen_badge_on">مفعّل</string>
     <string name="home_appearance_default_filter_title">تفتح الدردشات على</string>
     <string name="notification_action_mute">كتم</string>
     <string name="notification_action_muted">تم كتم الدردشة</string>

@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="channel_realtime_name">Synchronisation en temps réel de Wupp</string>
-    <string name="channel_realtime_desc">Maintient la session chiffrée de l’appareil associé et le coffre local de médias</string>
     <!-- Common -->
     <string name="common_cancel">Annuler</string>
     <string name="common_ok">OK</string>
@@ -9,8 +8,6 @@
     <string name="common_done">OK</string>
     <string name="common_close">Fermer</string>
     <string name="common_reset">Réinitialiser</string>
-    <string name="common_enabled">Activé</string>
-    <string name="common_disabled">Désactivé</string>
 
     <!-- Navigation & Home -->
     <string name="nav_chats">Discussions</string>
@@ -34,7 +31,6 @@
     <string name="nav_tab_edit_bar">Modifier la barre de navigation…</string>
     <string name="home_search_placeholder">Rechercher une discussion ou un contact…</string>
     <string name="home_archived_chats">Archivées</string>
-    <string name="home_archived_row_title">Archivées (%1$d)</string>
     <string name="home_archived_empty">Aucune discussion archivée</string>
     <string name="home_archived_groups">Groupes archivés</string>
     <string name="home_archived_groups_empty">Aucun groupe archivé</string>
@@ -45,13 +41,10 @@
     <string name="home_filter_unread">Non lues</string>
     <string name="home_filter_groups">Groupes</string>
     <string name="home_filter_contacts">Contacts</string>
-    <string name="home_filter_channels">Chaînes</string>
     <string name="home_filter_favorites">Favoris</string>
     <string name="home_filter_locked">Verrouillées</string>
     <string name="home_empty_chats">Aucune discussion pour le moment</string>
-    <string name="home_empty_archived">Aucune discussion archivée</string>
     <string name="home_empty_updates">Aucun statut pour le moment</string>
-    <string name="home_empty_communities">Aucune communauté pour le moment</string>
 
     <!-- Chat Actions -->
     <string name="chat_action_pin">Épingler la discussion</string>
@@ -68,7 +61,6 @@
     <string name="chat_action_unmute">Réactiver les notifications</string>
     <string name="chat_action_archive">Archiver sur cet appareil</string>
     <string name="chat_action_unarchive">Désarchiver la discussion</string>
-    <string name="chat_action_delete_local">Supprimer la copie locale</string>
     <string name="chat_peek_open">Ouvrir</string>
     <string name="chat_peek_mark_read">Marquer comme lu</string>
     <string name="chat_peek_mark_unread">Marquer comme non lu</string>
@@ -80,7 +72,6 @@
     <string name="chat_input_placeholder">Message</string>
     <string name="chat_announce_only_hint">Seuls les administrateurs peuvent envoyer des messages</string>
     <string name="chat_no_messages">Aucun message synchronisé dans cette discussion pour le moment</string>
-    <string name="chat_replying_to">Réponse à %1$s</string>
     <string name="chat_status_online">en ligne</string>
     <string name="chat_status_typing">écrit…</string>
     <string name="chat_status_recording">enregistre un audio…</string>
@@ -88,16 +79,12 @@
     <string name="chat_status_member_recording">%1$s enregistre un audio…</string>
     <string name="chat_switch_to_emoji">Émoji</string>
     <string name="chat_switch_to_keyboard">Clavier</string>
-    <string name="chat_emoji_panel_title">Émoji</string>
     <string name="chat_emoji_backspace">Effacer</string>
     <string name="chat_sticker_panel_title">Stickers</string>
-    <string name="chat_sticker_empty_title">Aucun sticker pour le moment</string>
-    <string name="chat_sticker_empty_desc">Les stickers reçus ou envoyés dans vos discussions WhatsApp apparaîtront ici automatiquement.</string>
     <string name="chat_sticker_favorites_title">Favoris</string>
     <string name="chat_sticker_favorites_empty">Pas encore de stickers favoris. Appuyez longuement sur un sticker pour l\'ajouter. Ceux que vous ajoutez aux favoris sur votre téléphone apparaissent aussi ici.</string>
     <string name="chat_sticker_recent_title">Récents</string>
     <string name="chat_sticker_create_title">Créer un sticker</string>
-    <string name="chat_sticker_empty_favorites">Aucun sticker favori pour le moment.\nAppuyez longuement sur un sticker pour l’ajouter aux favoris.</string>
     <string name="chat_sticker_add_favorite">Ajouter aux favoris</string>
     <string name="chat_sticker_remove_favorite">Retirer des favoris</string>
     <string name="chat_sticker_send">Envoyer</string>
@@ -109,8 +96,6 @@
     <string name="chat_doc_no_viewer">Aucune application ne peut ouvrir ce fichier</string>
     <string name="chat_media_add_caption">Ajouter une légende…</string>
     <string name="chat_media_add_more">Ajouter plus</string>
-    <string name="chat_attach_gallery">Galerie (photos et vidéos)</string>
-    <string name="chat_attach_document">Document / fichier</string>
 
     <!-- Reaction Customizer (#24) -->
     <string name="reaction_dialog_title">Émojis de réaction rapide</string>
@@ -176,7 +161,6 @@
     <string name="language_arabic">العربية (arabe)</string>
 
     <!-- Settings / Appearance / Looks (#14, #16, #17, #18, #21, #24) -->
-    <string name="settings_section_security">SÉCURITÉ ET VERROUILLAGE</string>
     <string name="settings_applock_row_title">Verrouillage et discussions verrouillées</string>
     <string name="settings_applock_row_subtitle_off">Désactivé · Touchez pour configurer le verrouillage ou un code secret</string>
     <string name="settings_applock_row_subtitle_secret">Code secret actif · Discussions masquées, sans alertes ni appels</string>
@@ -188,14 +172,11 @@
     <string name="settings_section_appearance">APPARENCE ET STYLE</string>
     <string name="settings_theme_title">Thème de l’app</string>
     <string name="settings_wallpaper_title">Fond d’écran et cadrage</string>
-    <string name="settings_wallpaper_subtitle">Choisissez une image, réglez le zoom et le cadrage, le motif et l’assombrissement</string>
     <string name="settings_system_font_title">Utiliser la police du système</string>
     <string name="settings_system_font_subtitle">Utilise la police de votre appareil Android au lieu de la police Roboto intégrée</string>
     <string name="settings_reactions_title">Émojis de réaction rapide</string>
-    <string name="settings_reactions_subtitle">Personnalisez les 7 émojis de réaction rapide affichés dans les discussions</string>
     <string name="settings_language_title">Langue de l’app</string>
 
-    <string name="settings_section_looks">PERSONNALISER LE STYLE</string>
     <string name="settings_look_vertical_status_title">Statuts en liste verticale</string>
     <string name="settings_look_vertical_status_subtitle">Affiche les statuts de l’onglet Actualités en liste verticale plutôt qu’en cartes horizontales</string>
     <string name="settings_look_always_bio_title">Toujours afficher l’Info en cache</string>
@@ -223,8 +204,6 @@
     <string name="settings_look_hide_channels_subtitle">Masque les chaînes suivies dans l’onglet Actualités</string>
 
     <!-- Wallpaper Positioning (#21) -->
-    <string name="wallpaper_zoom_label">Zoom (%1$.2fx)</string>
-    <string name="wallpaper_pan_hint">Pincez ou faites glisser l’aperçu ci-dessus pour cadrer la photo</string>
     <string name="wallpaper_reset_fit">Réinitialiser le cadrage</string>
 
     <!-- Onboarding & Device Linking (#17) -->
@@ -273,8 +252,6 @@
     <string name="chat_delete_from_device">Supprimer de l’appareil</string>
 
     <!-- WhatsApp Daily-Driver Settings (#36) -->
-    <string name="settings_section_account_privacy">COMPTE ET CONFIDENTIALITÉ</string>
-    <string name="settings_section_chats">DISCUSSIONS ET SAISIE</string>
     <string name="settings_wa_privacy_title">Confidentialité du compte WhatsApp</string>
     <string name="settings_wa_privacy_subtitle">Dernière connexion, photo de profil, Info, groupes, appels d’inconnus en silencieux et minuteur par défaut</string>
     <string name="settings_blocked_contacts_title">Contacts bloqués</string>
@@ -461,15 +438,6 @@
     <string name="ui_scheduled_messages_no_scheduled_messages">Aucun message programmé</string>
     <string name="ui_scheduled_messages_compose_a_message_and_set">Rédigez un message et programmez son envoi automatique à une date précise ou de façon récurrente.</string>
     <string name="ui_scheduled_messages_schedule_a_message">Programmer un message</string>
-    <string name="ui_settings_backup_export_import_settings">Exporter / importer les paramètres</string>
-    <string name="ui_settings_backup_save_your_current_settings_as">Enregistrez vos paramètres actuels dans un fichier JSON, ou chargez des paramètres depuis un fichier.</string>
-    <string name="ui_settings_backup_save_file">Enregistrer le fichier</string>
-    <string name="ui_settings_backup_copy_json">Copier le JSON</string>
-    <string name="ui_settings_backup_choose_json_file">Choisir un fichier JSON</string>
-    <string name="ui_settings_backup_or_paste_settings_json">Ou collez le JSON des paramètres</string>
-    <string name="ui_settings_backup_import_pasted_json">Importer le JSON collé</string>
-    <string name="ui_settings_backup_replace_your_settings">Remplacer vos paramètres ?</string>
-    <string name="ui_settings_backup_replace">Remplacer</string>
     <string name="ui_sticker_studio_sticker_studio">Atelier de stickers</string>
     <string name="ui_sticker_studio_make_transparent_stickers_right_on">Créez des stickers transparents directement sur votre téléphone</string>
     <string name="ui_sticker_studio_tap_to_choose_photo">Touchez pour choisir une photo</string>
@@ -608,9 +576,6 @@
     <string name="ui_home_clear_search">Effacer la recherche</string>
     <string name="ui_home_anti_call_protection">Protection anti-appels</string>
     <string name="ui_home_time_format">Format de l’heure</string>
-    <string name="ui_home_customize_navigation_bar">Personnaliser la barre de navigation</string>
-    <string name="ui_home_choose_which_tabs_appear_on">Choisissez les onglets affichés dans la barre de navigation du bas. Au moins un onglet doit rester visible.</string>
-    <string name="ui_home_restore_default">Rétablir par défaut</string>
     <string name="ui_home_hide_constant_banner">Masquer la notification permanente</string>
     <string name="ui_home_android_requires_a_background_service">Android exige un service en arrière-plan pour synchroniser WhatsApp 24 h/24 et ne laisse pas les apps masquer automatiquement cette notification.</string>
     <string name="ui_home_on_the_next_screen_1">Sur l’écran suivant (un seul appui) :</string>
@@ -696,8 +661,6 @@
     <string name="account_switcher_remove">Retirer %1$s ?</string>
     <string name="account_switcher_remove_account">Retirer le compte</string>
     <string name="account_switcher_not_linked_yet">Pas encore associé</string>
-    <string name="reaction_quick_add_react">Réagir</string>
-    <string name="reaction_quick_add_type_or_paste_an_emoji_or">Saisissez ou collez un émoji, ou tapez un mot et touchez l’émoji proposé par votre clavier.</string>
     <string name="reaction_quick_add_react_with_any_emoji">Réagir avec n’importe quel émoji</string>
     <string name="whats_app_settings_large">Grande</string>
     <string name="whats_app_settings_medium_default">Moyenne (par défaut)</string>
@@ -1166,8 +1129,6 @@
     <string name="chat_tap_to_play">%1$s · Touchez pour lire</string>
     <string name="chat_opened">Ouvert%1$s</string>
     <string name="chat_view_once_opened">Vue unique ouverte</string>
-    <string name="chat_opened_on_phone">Ouvert sur le téléphone</string>
-    <string name="chat_opened_saved">Ouvert · Enregistré</string>
     <string name="chat_photo_2">" · Photo"</string>
     <string name="chat_voice_message">" · Message vocal"</string>
     <string name="chat_video">" · Vidéo"</string>
@@ -1178,11 +1139,7 @@
     <string name="chat_already_opened_on_phone">Déjà ouvert sur le téléphone</string>
     <string name="chat_view_once_open_in_official_whatsapp">Ouvrir dans WhatsApp officiel</string>
     <string name="chat_official_whatsapp_not_installed">WhatsApp officiel n’est pas installé sur ce téléphone.</string>
-    <string name="chat_opened_saved_in_gallery_amp_media">Ouvert · enregistré dans la galerie et le coffre de médias</string>
     <string name="chat_downloading_view_once_media">Téléchargement du média à vue unique…</string>
-    <string name="chat_download_amp_mark_opened">Télécharger et marquer comme ouvert</string>
-    <string name="chat_try_download_amp_mark_opened">Essayer de télécharger et marquer comme ouvert</string>
-    <string name="chat_download_this_view_once_media_to">Téléchargez ce média à vue unique dans votre galerie et marquez-le comme ouvert sur WhatsApp.</string>
     <string name="chat_whatsapp_did_not_include_decryption_keys">WhatsApp n’a pas fourni les clés de déchiffrement pour cette session web associée. Essayez de demander un téléchargement de récupération depuis votre téléphone principal, ou ouvrez-le dans votre application WhatsApp d’origine.</string>
     <string name="chat_view_once_photo">Photo à vue unique</string>
     <string name="chat_view_once_voice_message">Message vocal à vue unique</string>
@@ -1213,7 +1170,6 @@
     <string name="chat_hd_quality">Qualité HD</string>
     <string name="chat_schedule_nmessage">Programmer\nun message</string>
     <string name="chat_record_voice_note">Enregistrer une note vocale</string>
-    <string name="chat_take_photo">Prendre une photo</string>
     <string name="chat_cancel_reply">Annuler la réponse</string>
     <string name="chat_attach">Joindre</string>
     <string name="chat_show_keyboard">Afficher le clavier</string>
@@ -1352,7 +1308,6 @@
     <string name="home_allow_unrestricted_background_use">Autoriser l’utilisation en arrière-plan sans restriction</string>
     <string name="home_allowed_android_won_t_kill_background">Autorisé · Android n’arrêtera pas la synchronisation</string>
     <string name="home_unrestricted_battery_24_7_sync">Batterie sans restriction (synchro 24 h/24)</string>
-    <string name="home_1_tap_guide">GUIDE EN 1 GESTE</string>
     <string name="home_hide_constant_notification_without_breaking_sync">Masque la notification permanente sans casser la synchronisation</string>
     <string name="home_hidden_24_7_sync_amp_alerts">Masquée · Synchro et alertes actives 24 h/24</string>
     <string name="home_hide_persistent_sync_banner">Masquer la notification de synchronisation</string>
@@ -1360,7 +1315,6 @@
     <string name="home_play_audio_effects_for_incoming_and">Joue des effets sonores pour les messages reçus et envoyés.</string>
     <string name="home_conversation_sounds">Sons des conversations</string>
     <string name="home_play_audio_effects_for_incoming_and_2">Joue des effets sonores pour les messages reçus et envoyés</string>
-    <string name="home_notifications_amp_background_sync">Notifications et synchronisation en arrière-plan</string>
     <string name="home_of_tabs_visible">%1$s onglets visibles sur %2$s</string>
     <string name="home_turn_on_local_contact_names_fallback">Activez les noms de contacts locaux pour synchroniser le répertoire</string>
     <string name="home_re_scan_your_device_contacts_and">Relit les contacts de l’appareil et met à jour le nom des discussions</string>
@@ -1382,7 +1336,6 @@
     <string name="home_when_connected_on_wi_fi">En Wi-Fi</string>
     <string name="home_when_using_mobile_data">Avec les données mobiles</string>
     <string name="home_automatically_downloads_incoming_photos_audio_videos">Télécharge automatiquement les photos, audios, vidéos et fichiers reçus selon les règles réseau ci-dessous.</string>
-    <string name="home_storage_amp_media">Stockage et médias</string>
     <string name="home_create_transparent_webp_stickers">Créer des stickers WebP transparents</string>
     <string name="home_private_folders_for_view_once_statuses">Dossiers privés pour les vues uniques, statuts et appels</string>
     <string name="home_media_vault_amp_call_recordings">Coffre de médias et enregistrements d’appels</string>
@@ -1426,7 +1379,6 @@
     <string name="home_outbound_activity_confirmation">Confirmer l’activité sortante</string>
     <string name="home_keeps_your_online_status_typing_indicator">Garde masqués votre statut en ligne, l’indicateur de saisie et votre dernière connexion, même quand vous envoyez des messages. Comme Wupp reste discret en arrière-plan, vos correspondants peuvent voir une seule coche si votre application WhatsApp officielle est hors ligne.</string>
     <string name="home_ghost_mode_freeze_last_seen">Mode Fantôme (figer la dernière connexion)</string>
-    <string name="home_disconnects_whatsapp_sync_while_keeping_internet">Coupe la synchronisation WhatsApp tout en gardant internet actif pour les autres apps du téléphone.</string>
     <string name="home_offline_mode_pause_sync">Mode hors ligne (pause de la synchro)</string>
     <string name="home_privacy_stealth_amp_security">Confidentialité, discrétion et sécurité</string>
     <string name="home_switch_or_add_whatsapp_account">Changer ou ajouter un compte WhatsApp</string>
@@ -1434,8 +1386,6 @@
     <string name="home_1_account_tap_to_add">1 compte · Touchez pour ajouter</string>
     <string name="home_no_settings_match">Aucun paramètre ne correspond à « %1$s »</string>
     <string name="home_my_qr_code_amp_scan">Mon code QR et scanner</string>
-    <string name="home_sticker_studio">Atelier de stickers (%1$s)</string>
-    <string name="home_message_history">Historique des messages (%1$s)</string>
     <string name="home_back_to_all_settings">Retour à tous les paramètres</string>
     <string name="home_contacts_permission_not_granted_showing_server">Accès aux contacts non accordé : seuls les noms et numéros du serveur s’affichent</string>
     <string name="home_unread_mention">Mention non lue</string>
@@ -1463,7 +1413,6 @@
     <string name="home_d_elapsed_d_h_before_meta">%1$s j écoulés · %2$s j (%3$s h) avant que Meta ne dissocie les appareils compagnons. Ouvrez l’application WhatsApp officielle sur l’appareil principal.</string>
     <string name="home_no_recent_calls_yet_tap_any">Aucun appel récent. Touchez un contact ci-dessous pour appeler.</string>
     <string name="home_no_matching_call_history">Aucun appel correspondant</string>
-    <string name="home_recent_favorites">Favoris récents</string>
     <string name="home_setup">Configurer</string>
     <string name="home_delete_chats">Supprimer %1$s discussions ?</string>
     <string name="home_delete_this_chat">Supprimer cette discussion ?</string>
@@ -1562,7 +1511,6 @@
     <string name="main_view_model_channel_muted">Chaîne mise en sourdine</string>
     <string name="main_view_model_chats_deleted_on_whatsapp">%1$s discussions supprimées sur WhatsApp</string>
     <string name="main_view_model_chat_deleted_on_whatsapp">Discussion supprimée sur WhatsApp</string>
-    <string name="main_view_model_you_can_only_pin_up_to">Vous ne pouvez épingler que %1$s discussions maximum</string>
     <string name="main_view_model_whatsapp_chat_with_n_n">Discussion WhatsApp avec %1$s\n\n</string>
     <string name="main_view_model_sticker_deleted_from_my_stickers">Sticker supprimé de Mes stickers</string>
     <string name="main_view_model_failed_to_save_sticker">Échec de l’enregistrement du sticker : %1$s</string>
@@ -1742,16 +1690,8 @@
     <string name="home_layout_preset_compact_subtitle">Lignes serrées, en-tête fin et un maximum de discussions à l’écran</string>
     <string name="settings_category_all_label">Tous les paramètres</string>
     <string name="settings_category_account_label">Compte</string>
-    <string name="settings_category_account_subtitle">Profil, appareil associé, confidentialité WhatsApp</string>
-    <string name="settings_category_privacy_subtitle">Mode Fantôme, coches bleues, verrouillage</string>
-    <string name="settings_category_calls_subtitle">Moteur VoIP, anti-appels, enregistrement</string>
-    <string name="settings_category_media_label">Médias et stockage</string>
-    <string name="settings_category_media_subtitle">Téléchargement auto, coffres, stickers</string>
     <string name="settings_category_appearance_label">Apparence</string>
-    <string name="settings_category_appearance_subtitle">Thèmes, fond d’écran, barre de navigation</string>
-    <string name="settings_category_alerts_subtitle">Alertes, aperçus, vibration</string>
     <string name="settings_category_updates_label">Aide et mises à jour</string>
-    <string name="settings_category_updates_subtitle">Mises à jour de l’app, avis, diagnostic</string>
     <string name="sticker_studio_source_text_label">Texte et émoji</string>
     <string name="sticker_cut_shape_square_label">Plein</string>
     <string name="sticker_cut_shape_rounded_label">Arrondi</string>
@@ -1771,7 +1711,6 @@
     <string name="full_screen_media_viewer_audio_message">Message audio</string>
     <string name="profile_photo_lightbox_channel_icon">Icône de la chaîne</string>
     <string name="profile_photo_lightbox_group_icon">Icône du groupe</string>
-    <string name="chat_opened_saved_in_gallery">Ouvert · Enregistré dans la galerie</string>
     <string name="chat_member">Membre</string>
     <string name="home_view_contact">Voir le contact</string>
     <string name="home_channel_info">Infos de la chaîne</string>
@@ -2253,7 +2192,6 @@
     <string name="call_full_screen_prompt_body">Android bloque l\'écran d\'appel de Wupp : quand le téléphone est verrouillé, vous ne voyez qu\'une notification. Activez les notifications plein écran pour Wupp pour corriger ça.</string>
     <string name="call_full_screen_allow">Autoriser</string>
     <string name="call_full_screen_not_now">Pas maintenant</string>
-    <string name="call_full_screen_badge_on">Activé</string>
     <string name="home_appearance_default_filter_title">Discussions s’ouvre sur</string>
     <string name="notification_action_mute">Couper le son</string>
     <string name="notification_action_muted">Discussion en sourdine</string>

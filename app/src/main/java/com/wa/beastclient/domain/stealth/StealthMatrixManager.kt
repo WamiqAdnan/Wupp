@@ -1208,11 +1208,6 @@ object StealthMatrixManager {
         updateConfig { it.copy(primaryLastSeenEpochMs = timestampMs) }
     }
 
-    fun simulateElapsedDays(days: Int) {
-        val offsetMs = TimeUnit.DAYS.toMillis(days.toLong())
-        updateConfig { it.copy(primaryLastSeenEpochMs = System.currentTimeMillis() - offsetMs) }
-    }
-
     fun computeHeartbeatStatus(cfg: GlobalStealthConfig = _config.value): PrimaryHeartbeatStatus {
         val now = System.currentTimeMillis()
         val elapsedMs = max(0L, now - cfg.primaryLastSeenEpochMs)

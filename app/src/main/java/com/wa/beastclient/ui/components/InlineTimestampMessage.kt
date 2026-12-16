@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -28,10 +27,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.foundation.Canvas
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.fadeIn
-import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.Alignment
@@ -69,7 +66,6 @@ import com.wa.beastclient.domain.stealth.ChatTextDirection
 import com.wa.beastclient.ui.theme.LocalWuppShowSeconds
 import com.wa.beastclient.ui.theme.LocalWuppUse24Hour
 import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -240,7 +236,7 @@ fun InlineTimestampMessage(
         readMoreForCut == null || !readMoreForCut.canCollapse(msg) || readMoreForCut.openedSteps(msg.id) > 0
         )
     val wholeText by androidx.compose.runtime.produceState<String?>(null, msg.id, needsWholeText) {
-        if (needsWholeText) value = runCatching { fullTextLoader?.invoke(msg.id) }.getOrNull()
+        if (needsWholeText) value = runCatching { fullTextLoader(msg.id) }.getOrNull()
     }
     val sourceText = wholeText?.takeIf { it.length >= msg.body.length } ?: msg.body
     val displayText = if (msg.mentionsCsv.isNotBlank() && mentionDisplayResolver != null) {

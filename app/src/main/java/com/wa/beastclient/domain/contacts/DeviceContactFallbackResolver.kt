@@ -245,10 +245,6 @@ object DeviceContactFallbackResolver {
         cachedAtMs = 0L
     }
 
-    internal fun clearCacheForTest() {
-        clearCache()
-    }
-
     fun isFallbackEnabled(): Boolean =
         StealthMatrixManager.config.value.localContactFallbackEnabled
 

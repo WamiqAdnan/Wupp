@@ -33,8 +33,6 @@ import org.json.JSONObject
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
-import java.net.HttpURLConnection
-import java.net.URL
 
 data class AppReleaseInfo(
     val tagName: String,
@@ -150,15 +148,6 @@ object WuppUpdater {
         _includePreReleases.value = prefs.getBoolean(KEY_INCLUDE_PRE_RELEASES, false)
         _promptEnabled.value = prefs.getBoolean(KEY_SHOW_PROMPT, true)
         initialized = true
-    }
-
-    fun setAutoCheckEnabled(context: Context, @Suppress("UNUSED_PARAMETER") enabled: Boolean) {
-        init(context)
-        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .putBoolean(KEY_AUTO_CHECK, true)
-            .apply()
-        _autoCheckEnabled.value = true
     }
 
     fun setPromptEnabled(context: Context, enabled: Boolean) {

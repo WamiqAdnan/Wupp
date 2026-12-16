@@ -40,7 +40,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Reply
@@ -53,7 +52,6 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import com.wa.beastclient.ui.icons.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -229,7 +227,7 @@ fun FullScreenMediaViewer(
         if (!closing) {
             closing = true
             zoomScope.launch {
-                if (zoomFromBubble && currentId == msg.id && originBounds != null) {
+                if (zoomFromBubble && currentId == msg.id) {
                     openProgress.animateTo(0f, androidx.compose.animation.core.tween(MEDIA_ZOOM_CLOSE_MS, easing = WuppMotion.ScreenEasing))
                 }
                 onDismiss()
@@ -331,7 +329,7 @@ fun FullScreenMediaViewer(
                     )
                 }
                 closing = true
-                if (zoomFromBubble && currentId == msg.id && originBounds != null) {
+                if (zoomFromBubble && currentId == msg.id) {
                     openProgress.animateTo(
                         0f,
                         androidx.compose.animation.core.tween(MEDIA_ZOOM_CLOSE_MS, easing = WuppMotion.ScreenEasing)

@@ -11,7 +11,6 @@ import coil3.gif.GifDecoder
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import com.wa.beastclient.core.calling.CallStateManager
 import com.wa.beastclient.core.logging.AppLogManager
-import com.wa.beastclient.core.service.WaRealtimeService
 import com.wa.beastclient.data.db.WaUiDatabase
 import com.wa.beastclient.data.media.EagerMediaVault
 import com.wa.beastclient.data.media.SoundPoolManager

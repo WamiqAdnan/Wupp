@@ -232,7 +232,7 @@ object VoiceTranscriptionManager {
                     if (!response.isSuccessful) {
                         throw IllegalStateException("HTTP ${response.code}")
                     }
-                    val body = response.body ?: throw IllegalStateException("Empty response")
+                    val body = response.body
                     val total = body.contentLength().takeIf { it > 0L } ?: MODEL_EXPECTED_BYTES
                     var downloaded = 0L
                     var lastEmitMs = 0L
