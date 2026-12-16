@@ -43,6 +43,9 @@ enum class WuppThemeMode(
     @androidx.annotation.StringRes val taglineRes: Int
 ) {
     LIGHT("light", R.string.wupp_theme_mode_light_label, R.string.wupp_theme_mode_light_tagline),
+    // Soft blue-grey dark, the phone-dark-mode default. "dark" stays mapped to AMOLED below so
+    // nobody who picked the old dark theme is moved; this one has its own key.
+    DARK("night", R.string.wupp_theme_mode_dark_label, R.string.wupp_theme_mode_dark_tagline),
     AMOLED("amoled", R.string.wupp_theme_mode_amoled_label, R.string.wupp_theme_mode_amoled_tagline),
     SYNTHWAVE("synthwave", R.string.wupp_theme_mode_synthwave_label, R.string.wupp_theme_mode_synthwave_tagline),
     SAKURA("sakura", R.string.wupp_theme_mode_sakura_label, R.string.wupp_theme_mode_sakura_tagline),
@@ -277,7 +280,37 @@ val WaAmoledColors = WaColors(
     divider = Color(0xFF1F2429),
     mediaScrim = Color(0x80000000),
     doodleColor = Color(0xFFCBD5E1),
-    doodleTintAlpha = 0.055f
+    // Visible but quiet on true black (it was 0.055, which nobody could see).
+    doodleTintAlpha = 0.085f
+)
+
+/**
+ * Dark: a soft blue-grey night theme, Wupp's own colors (B6). What the phone's dark mode uses
+ * when "Follow phone theme" is on. AMOLED stays the true-black choice.
+ */
+val WaDarkColors = WaColors(
+    themeMode = WuppThemeMode.DARK,
+    isDark = true,
+    chatCanvas = Color(0xFF0D1519),
+    appSurface = Color(0xFF101A1F),
+    elevatedBar = Color(0xFF1A262D),
+    outgoingBubble = Color(0xFF0D4F42),
+    incomingBubble = Color(0xFF1C2930),
+    accentGreen = Color(0xFF00C49A),
+    brightGreen = Color(0xFF2BC46D),
+    blueTick = Color(0xFF4FB3E8),
+    textPrimary = Color(0xFFE6EBED),
+    textSecondary = Color(0xFF8D9BA3),
+    pillActiveBg = Color(0xFF0E3A31),
+    pillActiveText = Color(0xFF52E39A),
+    pillInactiveBg = Color(0xFF1C2930),
+    antiDeleteRed = Color(0xFFFF5C72),
+    warningAmber = Color(0xFFFFB74D),
+    quotedBg = Color(0x33000000),
+    divider = Color(0xFF223139),
+    mediaScrim = Color(0x80000000),
+    doodleColor = Color(0xFFB9C6CD),
+    doodleTintAlpha = 0.075f
 )
 
 
@@ -443,7 +476,7 @@ fun resolveFollowSystemTheme(picked: WuppThemeMode, follow: Boolean, systemDark:
     if (!follow) return picked
     return when {
         colorsForTheme(picked).isDark == systemDark -> picked
-        systemDark -> WuppThemeMode.AMOLED
+        systemDark -> WuppThemeMode.DARK
         else -> WuppThemeMode.LIGHT
     }
 }
@@ -458,6 +491,7 @@ fun colorsForTheme(
 ): WaColors {
     val base = when (mode) {
         WuppThemeMode.LIGHT -> WaLightColors
+        WuppThemeMode.DARK -> WaDarkColors
         WuppThemeMode.AMOLED -> WaAmoledColors
         WuppThemeMode.SYNTHWAVE -> WaSynthwaveColors
         WuppThemeMode.SAKURA -> WaSakuraColors
@@ -508,7 +542,7 @@ fun colorsForTheme(
             pillActiveText = resolved.brightGreen,
             pillInactiveBg = Color(0xFF12161B),
             divider = Color(0xFF161B20),
-            doodleTintAlpha = 0.045f
+            doodleTintAlpha = 0.075f
         )
     }
 

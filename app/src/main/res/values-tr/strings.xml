@@ -1234,6 +1234,8 @@
     <string name="scheduled_repeat_type_custom_days_label">Özel günler</string>
     <string name="wupp_theme_mode_light_label">Açık</string>
     <string name="wupp_theme_mode_light_tagline">Canlı gün ışığı beyazı ve zümrüt</string>
+    <string name="wupp_theme_mode_dark_label">Koyu</string>
+    <string name="wupp_theme_mode_dark_tagline">Yumuşak mavi-gri gece, göz yormaz</string>
     <string name="wupp_theme_mode_amoled_tagline">Gerçek #000000 OLED zifiri siyah</string>
     <string name="wupp_theme_mode_synthwave_label">Synthwave</string>
     <string name="wupp_theme_mode_synthwave_tagline">Retro neon gün batımı ve eflatun</string>

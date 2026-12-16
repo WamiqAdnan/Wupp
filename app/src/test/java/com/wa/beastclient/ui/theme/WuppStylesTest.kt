@@ -30,7 +30,7 @@ class WuppStylesTest {
         assertEquals(WuppThemeMode.GLACIER, WuppThemeMode.fromStorageKey("aurora", legacyDarkFallback = false))
         assertEquals(WuppThemeMode.SAKURA, WuppThemeMode.fromStorageKey("lavender", legacyDarkFallback = false))
         assertEquals(WuppThemeMode.LIGHT, WuppThemeMode.fromStorageKey("ios", legacyDarkFallback = true))
-        assertEquals(8, WuppThemeMode.entries.size)
+        assertEquals(9, WuppThemeMode.entries.size)
     }
 
     @Test

@@ -25,6 +25,15 @@ class FollowSystemThemeTest {
 
     @Test
     fun aLightPickInDarkModeTurnsDark() {
-        assertEquals(WuppThemeMode.AMOLED, resolveFollowSystemTheme(WuppThemeMode.PAPER_INK, follow = true, systemDark = true))
+        assertEquals(WuppThemeMode.DARK, resolveFollowSystemTheme(WuppThemeMode.PAPER_INK, follow = true, systemDark = true))
+    }
+
+    @Test
+    fun darkAndAmoledAreSeparateThemesAndBothKeptInDarkMode() {
+        assertEquals(WuppThemeMode.DARK, resolveFollowSystemTheme(WuppThemeMode.DARK, follow = true, systemDark = true))
+        assertEquals(WuppThemeMode.AMOLED, resolveFollowSystemTheme(WuppThemeMode.AMOLED, follow = true, systemDark = true))
+        assertEquals(WuppThemeMode.DARK, WuppThemeMode.fromStorageKey("night", legacyDarkFallback = false))
+        // The old "dark" key keeps meaning AMOLED, so nobody's theme changes on update.
+        assertEquals(WuppThemeMode.AMOLED, WuppThemeMode.fromStorageKey("dark", legacyDarkFallback = false))
     }
 }

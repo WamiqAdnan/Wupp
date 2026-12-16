@@ -1647,6 +1647,8 @@
     <!-- WuppThemeMode labels -->
     <string name="wupp_theme_mode_light_label">Light</string>
     <string name="wupp_theme_mode_light_tagline">Crisp daylight white &amp; emerald</string>
+    <string name="wupp_theme_mode_dark_label">Dark</string>
+    <string name="wupp_theme_mode_dark_tagline">Soft blue-grey night, easy on the eyes</string>
     <string name="wupp_theme_mode_amoled_tagline">True #000000 OLED pitch black</string>
     <string name="wupp_theme_mode_synthwave_label">Synthwave</string>
     <string name="wupp_theme_mode_synthwave_tagline">Retro neon sunset &amp; magenta</string>

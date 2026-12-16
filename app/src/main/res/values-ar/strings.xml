@@ -1565,6 +1565,8 @@
     <string name="scheduled_repeat_type_custom_days_label">أيام مخصصة</string>
     <string name="wupp_theme_mode_light_label">فاتح</string>
     <string name="wupp_theme_mode_light_tagline">أبيض نهاري ناصع وزمردي</string>
+    <string name="wupp_theme_mode_dark_label">داكن</string>
+    <string name="wupp_theme_mode_dark_tagline">رمادي مزرق هادئ ومريح للعين</string>
     <string name="wupp_theme_mode_amoled_tagline">أسود OLED حقيقي ‎#000000</string>
     <string name="wupp_theme_mode_synthwave_label">سينث ويف</string>
     <string name="wupp_theme_mode_synthwave_tagline">غروب نيون كلاسيكي وأرجواني</string>
