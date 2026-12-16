@@ -1103,12 +1103,37 @@ object MessageOutbox {
         timer.start()
     }
 
+    /**
+     * Tells the bridge what the replied-to message is, so the quote reaches WhatsApp as a voice
+     * note, photo, poll and so on instead of empty text. Built again on every try, so it also
+     * works for a reply that waited in the queue across a restart. Phone-only; never fails a send.
+     */
+    private suspend fun sendQuoteHint(dao: WaDao, send: OutboxSend) {
+        val quotedId = when (send) {
+            is OutboxSend.Text -> send.quotedId
+            is OutboxSend.Contact -> send.quotedId
+            is OutboxSend.Location -> send.quotedId
+            is OutboxSend.Media -> send.quotedId
+        }
+        if (quotedId.isBlank()) return
+        runCatching {
+            val quoted = dao.getMessage(quotedId) ?: return
+            val poll = if (quoted.msgType == "POLL") dao.getPoll(quotedId) else null
+            Whatsbridge.setQuoteHint(quotedId, quoteHintJson(quoted, poll))
+        }.onFailure {
+            if (it is kotlinx.coroutines.CancellationException) throw it
+            // An older native build without the call, or a missing row: the reply still goes, with a text quote.
+            Log.w(TAG, "quote hint skipped: ${it.javaClass.simpleName}")
+        }
+    }
+
     /** The bridge call for one queued message, under its own id. Throws when it didn't go out. */
     private suspend fun sendNow(context: Context, dao: WaDao, messageId: String, send: OutboxSend) {
         // Part A4.5: every try goes under the id the message was written with. A blank one would
         // let the bridge pick a new id on each try, and a retry could arrive as a second copy.
         check(messageId.isNotBlank()) { "queued message has no id" }
         WaRealtimeService.markChatReadBeforeOutboundReplyIfNeeded(dao, send.chatJid)
+        sendQuoteHint(dao, send)
         val sentId = when (send) {
             is OutboxSend.Text -> Whatsbridge.sendTextMessage(
                 send.chatJid,

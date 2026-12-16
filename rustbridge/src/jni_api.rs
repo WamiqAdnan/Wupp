@@ -1751,6 +1751,23 @@ pub extern "system" fn Java_com_wa_bridge_whatsbridge_Whatsbridge_nativeSetOutbo
     );
 }
 
+/// What the app knows about message [quoted_id] (its kind, length, file name, place, contact
+/// card or poll), for the quote of a reply to it. Kept for later replies too. Bad JSON is ignored:
+/// the reply then quotes it from the bridge's own details or as text, as before.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_wa_bridge_whatsbridge_Whatsbridge_nativeSetQuoteHint<'a>(
+    mut env: JNIEnv<'a>,
+    _cls: JClass<'a>,
+    quoted_id: JString<'a>,
+    hint_json: JString<'a>,
+) {
+    let id = jstr(&mut env, &quoted_id);
+    let json = jstr(&mut env, &hint_json);
+    if let Some(hint) = messaging::QuoteHint::from_json(&json) {
+        messaging::set_quote_hint(&id, hint);
+    }
+}
+
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_com_wa_bridge_whatsbridge_Whatsbridge_nativeSetOutboundStickerSound<'a>(
     mut env: JNIEnv<'a>,

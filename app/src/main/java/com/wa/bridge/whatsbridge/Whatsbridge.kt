@@ -509,6 +509,13 @@ object Whatsbridge {
         albumVideoCount: Int = 0
     ) = nativeSetOutboundMediaMeta(filePath, width, height, thumbnailPath, albumParentId, albumImageCount, albumVideoCount)
 
+    /**
+     * What the message being replied to is (type, length, place, poll...), so the bridge can send the
+     * quote as that kind of message instead of blank text. Older native builds don't have it; callers catch that.
+     */
+    @JvmStatic
+    fun setQuoteHint(quotedId: String, hintJson: String) = nativeSetQuoteHint(quotedId, hintJson)
+
     /** Audio clip attached to the next send of [stickerPath]. Consumed once by the bridge. */
     @JvmStatic
     fun setOutboundStickerSound(stickerPath: String, audioPath: String, audioMime: String, durationSec: Int) =
@@ -818,6 +825,8 @@ object Whatsbridge {
     private external fun nativeFetchNewsletterMessages(nlJid: String)
     private external fun nativeFetchGroupLockState(groupJid: String): Boolean
     private external fun nativeGetGroupInfoJson(groupJid: String): String?
+    private external fun nativeSetQuoteHint(quotedId: String, hintJson: String)
+
     private external fun nativeSetOutboundMediaMeta(
         filePath: String,
         width: Int,
