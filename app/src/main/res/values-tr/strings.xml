@@ -1712,7 +1712,6 @@
     <string name="ui_chat_no_matches_found">Eşleşme bulunamadı</string>
     <string name="ui_chat_unsaved_number_0_prior_messages">Kayıtsız numara · Önceki mesaj yok. İlk mesaj Hata 463 riski taşır.</string>
     <string name="ui_chat_has_read_your_message">Mesajınızı okudu</string>
-    <string name="ui_chat_notify_all_group_members">Tüm grup üyelerini bilgilendir</string>
     <string name="ui_chat_sticker">Çıkartma</string>
     <string name="ui_chat_no_reactions_yet">Henüz tepki yok</string>
     <string name="ui_chat_tap_to_remove">Kaldırmak için dokunun</string>
@@ -2105,6 +2104,7 @@
     <string name="settings_privacy_in_attach_subtitle">Ekle menüsüne bu sohbetin gizlilik ayarlarını açan bir Gizlilik düğmesi ekler.</string>
     <string name="home_open_locked_chats">Kilitli sohbetleri aç</string>
     <string name="chat_select_text">Metni seç</string>
+    <string name="chat_mention_all_subtitle">Bu sohbetteki tüm üyelerden bahset</string>
     <string name="chat_mark_read_up_to_here">Buraya kadar okundu yap</string>
     <string name="chat_select_text_hint">Kelimeleri seçmek için basılı tutun, sonra kopyalayın veya paylaşın.</string>
     <string name="chat_copy_all_text">Tümünü kopyala</string>

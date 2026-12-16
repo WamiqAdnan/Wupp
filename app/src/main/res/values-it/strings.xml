@@ -498,7 +498,6 @@
     <string name="ui_chat_no_matches_found">Nessun risultato</string>
     <string name="ui_chat_unsaved_number_0_prior_messages">Numero non salvato · 0 messaggi precedenti. Il primo messaggio rischia l’errore 463.</string>
     <string name="ui_chat_has_read_your_message">Ha letto il tuo messaggio</string>
-    <string name="ui_chat_notify_all_group_members">Avvisa tutti i membri del gruppo</string>
     <string name="ui_chat_sticker">Sticker</string>
     <string name="ui_chat_no_reactions_yet">Ancora nessuna reazione</string>
     <string name="ui_chat_tap_to_remove">Tocca per rimuovere</string>
@@ -2113,6 +2112,7 @@
     <string name="settings_privacy_in_attach_subtitle">Aggiunge un pulsante Privacy al menu allega che apre la privacy di questa chat.</string>
     <string name="home_open_locked_chats">Apri chat bloccate</string>
     <string name="chat_select_text">Seleziona testo</string>
+    <string name="chat_mention_all_subtitle">Menziona tutti i membri di questa chat</string>
     <string name="chat_mark_read_up_to_here">Segna come letto fino a qui</string>
     <string name="chat_select_text_hint">Tieni premuto per scegliere le parole, poi copiale o condividile.</string>
     <string name="chat_copy_all_text">Copia tutto</string>

@@ -472,7 +472,6 @@
     <string name="ui_chat_no_matches_found">لم يتم العثور على نتائج</string>
     <string name="ui_chat_unsaved_number_0_prior_messages">رقم غير محفوظ · 0 رسائل سابقة. أول رسالة معرضة لخطر الخطأ 463.</string>
     <string name="ui_chat_has_read_your_message">قرأ رسالتك</string>
-    <string name="ui_chat_notify_all_group_members">تنبيه كل أعضاء المجموعة</string>
     <string name="ui_chat_sticker">ملصق</string>
     <string name="ui_chat_no_reactions_yet">لا توجد تفاعلات بعد</string>
     <string name="ui_chat_tap_to_remove">انقر للإزالة</string>
@@ -2108,6 +2107,7 @@
     <string name="settings_privacy_in_attach_subtitle">إضافة زر الخصوصية إلى قائمة الإرفاق لفتح إعدادات الخصوصية لهذه الدردشة.</string>
     <string name="home_open_locked_chats">فتح الدردشات المقفلة</string>
     <string name="chat_select_text">تحديد النص</string>
+    <string name="chat_mention_all_subtitle">الإشارة إلى كل الأعضاء في هذه الدردشة</string>
     <string name="chat_mark_read_up_to_here">تحديد كمقروء حتى هنا</string>
     <string name="chat_select_text_hint">اضغط مطولًا لتحديد الكلمات، ثم انسخها أو شاركها.</string>
     <string name="chat_copy_all_text">نسخ الكل</string>

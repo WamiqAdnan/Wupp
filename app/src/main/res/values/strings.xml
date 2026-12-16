@@ -501,8 +501,6 @@
     <string name="ui_chat_no_matches_found">No matches found</string>
     <string name="ui_chat_unsaved_number_0_prior_messages">Unsaved number · 0 prior messages. First message carries Error 463 risk.</string>
     <string name="ui_chat_has_read_your_message">Has read your message</string>
-    <string name="ui_chat_everyone" translatable="false">\@everyone</string>
-    <string name="ui_chat_notify_all_group_members">Notify all group members</string>
     <string name="ui_chat_all" translatable="false">\@all</string>
     <string name="ui_chat_sticker">Sticker</string>
     <string name="ui_chat_no_reactions_yet">No reactions yet</string>
@@ -2211,6 +2209,8 @@
     <string name="settings_privacy_in_attach_subtitle">Add a Privacy button to the attach menu that opens this chat\'s privacy controls.</string>
     <string name="home_open_locked_chats">Open locked chats</string>
     <string name="chat_select_text">Select text</string>
+    <string name="chat_mention_all_title" translatable="false">all</string>
+    <string name="chat_mention_all_subtitle">Mention all members in this chat</string>
     <string name="chat_mark_read_up_to_here">Mark read up to here</string>
     <string name="chat_select_text_hint">Press and hold to pick words, then copy or share them.</string>
     <string name="chat_copy_all_text">Copy all</string>

@@ -497,7 +497,6 @@
     <string name="ui_chat_no_matches_found">No hay resultados</string>
     <string name="ui_chat_unsaved_number_0_prior_messages">Número no guardado · 0 mensajes previos. El primer mensaje puede provocar el error 463.</string>
     <string name="ui_chat_has_read_your_message">Ha leído tu mensaje</string>
-    <string name="ui_chat_notify_all_group_members">Avisar a todos los miembros del grupo</string>
     <string name="ui_chat_sticker">Sticker</string>
     <string name="ui_chat_no_reactions_yet">Todavía no hay reacciones</string>
     <string name="ui_chat_tap_to_remove">Toca para quitar</string>
@@ -2112,6 +2111,7 @@
     <string name="settings_privacy_in_attach_subtitle">Añade un botón de Privacidad al menú adjuntar que abre la privacidad de este chat.</string>
     <string name="home_open_locked_chats">Abrir chats bloqueados</string>
     <string name="chat_select_text">Seleccionar texto</string>
+    <string name="chat_mention_all_subtitle">Mencionar a todos los miembros de este chat</string>
     <string name="chat_mark_read_up_to_here">Marcar como leído hasta aquí</string>
     <string name="chat_select_text_hint">Mantén pulsado para elegir palabras y luego cópialas o compártelas.</string>
     <string name="chat_copy_all_text">Copiar todo</string>

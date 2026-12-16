@@ -498,7 +498,6 @@
     <string name="ui_chat_no_matches_found">Aucun résultat</string>
     <string name="ui_chat_unsaved_number_0_prior_messages">Numéro non enregistré · 0 message précédent. Le premier message risque de provoquer l’erreur 463.</string>
     <string name="ui_chat_has_read_your_message">A lu votre message</string>
-    <string name="ui_chat_notify_all_group_members">Notifier tous les membres du groupe</string>
     <string name="ui_chat_sticker">Sticker</string>
     <string name="ui_chat_no_reactions_yet">Aucune réaction pour le moment</string>
     <string name="ui_chat_tap_to_remove">Touchez pour retirer</string>
@@ -2113,6 +2112,7 @@
     <string name="settings_privacy_in_attach_subtitle">Ajoute un bouton Confidentialité au menu joindre qui ouvre la confidentialité de cette discussion.</string>
     <string name="home_open_locked_chats">Ouvrir les discussions verrouillées</string>
     <string name="chat_select_text">Sélectionner le texte</string>
+    <string name="chat_mention_all_subtitle">Mentionner tous les membres de cette discussion</string>
     <string name="chat_mark_read_up_to_here">Marquer comme lu jusqu\'ici</string>
     <string name="chat_select_text_hint">Appuyez longuement pour choisir des mots, puis copiez-les ou partagez-les.</string>
     <string name="chat_copy_all_text">Tout copier</string>

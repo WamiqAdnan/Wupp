@@ -7040,10 +7040,23 @@ class WaRealtimeService : Service() {
                     val cleanM = m.trim()
                     if (cleanM.isNotBlank()) mentionSet.add(cleanM)
                 }
-                val mentionEveryone = ghostMentionEveryone && effectiveChatJid.endsWith("@g.us")
+                val ownUser = _bridgeStatus.value.ownJid.substringBefore("@").substringBefore(":")
+                val ownLidUser = _bridgeStatus.value.ownLid.substringBefore("@").substringBefore(":")
+                // #766: "@all" in a group is WhatsApp's own mention-all. The group's JID in the
+                // mentions tells the bridge to send it that way. Over 32 people it's for admins.
+                val isGroupChat = effectiveChatJid.endsWith("@g.us")
+                val realMentionAll = isGroupChat && textHasMentionAll(text) && runCatching {
+                    val saved = dao.getGroupMembersOnce(effectiveChatJid)
+                    val selfAdmin = saved.any { m ->
+                        (m.isAdmin || m.isSuperAdmin) &&
+                            (isOwnUser(m.memberJid, ownUser, ownLidUser) || isOwnUser(m.phoneJid, ownUser, ownLidUser))
+                    }
+                    canMentionAll(saved.size, selfAdmin)
+                }.getOrDefault(true)
+                if (realMentionAll) mentionSet.add(effectiveChatJid)
+                // Wupp's silent @everyone lists each member instead; not needed on top of @all.
+                val mentionEveryone = ghostMentionEveryone && isGroupChat && !realMentionAll
                 if (mentionEveryone) {
-                    val ownUser = _bridgeStatus.value.ownJid.substringBefore("@").substringBefore(":")
-                    val ownLidUser = _bridgeStatus.value.ownLid.substringBefore("@").substringBefore(":")
                     runCatching {
                         // Part A4.1: the bubble never waits on WhatsApp. Members come from Room
                         // (Part A3.11), or from who has written here when none are saved yet; the
