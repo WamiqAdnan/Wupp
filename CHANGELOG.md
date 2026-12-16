@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### 🐛 Fixes
+- The @mention list in groups now opens above the message box instead of under it, sorted A to Z with each person's About, like WhatsApp.
+
 ## [1.1.4-pre.11] - 2026-12-16
 
 ### ⚡ Improvements
