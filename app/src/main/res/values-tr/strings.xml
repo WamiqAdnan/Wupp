@@ -834,6 +834,7 @@
     <string name="chat_mute_channel">Kanalı sessize al</string>
     <string name="chat_unmute_channel">Kanalın sesini aç</string>
     <string name="chat_last_seen">son görülme %1$s</string>
+    <string name="chat_last_seen_hidden_ghost">Hayalet Modda son görülme gizli</string>
     <string name="chat_public_channel">Herkese açık kanal</string>
     <string name="chat_participants">%1$s katılımcı</string>
     <string name="chat_profile_pictures_hidden_in_privacy_mode">Gizlilik modunda profil fotoğrafları gizli</string>

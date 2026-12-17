@@ -2316,6 +2316,14 @@ fun ChatScreen(
                                                 isChannel -> appString(R.string.chat_public_channel)
                                                 chat?.isGroup == true && groupMembersSubtitle.isNotBlank() -> groupMembersSubtitle
                                                 livePresence.isOnline -> stringResource(R.string.chat_status_online)
+                                                // #789: WhatsApp only sends online / last seen to people who show as
+                                                // online themselves, so with Ghost Mode on nothing ever arrives. Say
+                                                // why instead of an old last seen or a blank line.
+                                                showsGhostLastSeenHint(
+                                                    ghostModeOn = stealthConfig.ghostPresence,
+                                                    chatJid = chatJid,
+                                                    ownJid = bridgeStatus.ownJid
+                                                ) -> stringResource(R.string.chat_last_seen_hidden_ghost)
                                                 lastSeen > 0L -> appString(
                                                     R.string.chat_last_seen,
                                                     formatLastSeenWhen(lastSeen, includeSeconds = showSeconds, use24Hour = use24Hour)
@@ -10618,6 +10626,14 @@ internal fun extractActiveMentionQuery(text: String, cursorIndex: Int): ActiveMe
     }
     return null
 }
+
+/**
+ * The chat header says "Last seen hidden in Ghost Mode" for a person's chat while Ghost Mode is on
+ * (#789). WhatsApp sends someone's online and last seen only to people who show as online
+ * themselves, and Ghost Mode never does. Not for groups, channels or your own chat.
+ */
+internal fun showsGhostLastSeenHint(ghostModeOn: Boolean, chatJid: String, ownJid: String): Boolean =
+    ghostModeOn && com.wa.beastclient.core.service.isPresenceSubscribable(chatJid, ownJid)
 
 /** What the "all" row puts in the message: WhatsApp's own "@all" token (#766). */
 internal const val MENTION_ALL_TOKEN = "all"

@@ -1178,6 +1178,7 @@
     <string name="chat_mute_channel">Silenciar canal</string>
     <string name="chat_unmute_channel">Activar sonido del canal</string>
     <string name="chat_last_seen">últ. vez %1$s</string>
+    <string name="chat_last_seen_hidden_ghost">última vez oculta en modo Fantasma</string>
     <string name="chat_public_channel">Canal público</string>
     <string name="chat_participants">%1$s participantes</string>
     <string name="chat_profile_pictures_hidden_in_privacy_mode">Fotos de perfil ocultas en el modo Privacidad</string>

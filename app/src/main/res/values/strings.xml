@@ -1238,6 +1238,7 @@
     <string name="chat_mute_channel">Mute channel</string>
     <string name="chat_unmute_channel">Unmute channel</string>
     <string name="chat_last_seen">last seen %1$s</string>
+    <string name="chat_last_seen_hidden_ghost">last seen hidden in Ghost Mode</string>
     <string name="chat_public_channel">Public channel</string>
     <string name="chat_participants">%1$s participants</string>
     <string name="chat_profile_pictures_hidden_in_privacy_mode">Profile pictures hidden in Privacy Mode</string>

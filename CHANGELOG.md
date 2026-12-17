@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### ⚡ Improvements
+- With Ghost Mode on, a chat's header now says last seen is hidden, since WhatsApp doesn't share it while you're hidden.
+
 ## [1.1.4] - 2026-12-17
 
 Everything from the 1.1.4 test builds, now stable.

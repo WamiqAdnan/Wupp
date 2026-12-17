@@ -1160,6 +1160,7 @@
     <string name="chat_mute_channel">كتم القناة</string>
     <string name="chat_unmute_channel">إلغاء كتم القناة</string>
     <string name="chat_last_seen">آخر ظهور %1$s</string>
+    <string name="chat_last_seen_hidden_ghost">آخر ظهور مخفي في وضع الشبح</string>
     <string name="chat_public_channel">قناة عامة</string>
     <string name="chat_participants">%1$s مشارك</string>
     <string name="chat_profile_pictures_hidden_in_privacy_mode">صور الملفات الشخصية مخفية في وضع الخصوصية</string>
