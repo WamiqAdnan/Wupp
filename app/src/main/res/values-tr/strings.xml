@@ -706,6 +706,10 @@
     <string name="contact_info_restricted_chat">Kısıtlı sohbet</string>
     <string name="contact_info_lock_and_hide_this_chat_on">Bu sohbeti bu cihazda kilitleyin ve gizleyin.</string>
     <string name="contact_info_chat_lock">Sohbet kilidi</string>
+    <string name="locked_chat_gate_title">Bu sohbet kilitli</string>
+    <string name="locked_chat_gate_unlock">Sohbetin kilidini aç</string>
+    <string name="locked_chat_gate_secret_code_label">Gizli kod</string>
+    <string name="locked_chat_gate_wrong_code">Bu kod doğru değil</string>
     <string name="contact_info_signals_end_to_end_encrypted_protocol">Signal uçtan uca şifreleme protokolü etkin</string>
     <string name="contact_info_messages_and_calls_are_end_to">Mesajlar ve aramalar uçtan uca şifrelidir. Daha fazla bilgi</string>
     <string name="contact_info_encryption">Şifreleme</string>

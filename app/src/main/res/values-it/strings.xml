@@ -1051,6 +1051,10 @@
     <string name="contact_info_restricted_chat">Chat limitata</string>
     <string name="contact_info_lock_and_hide_this_chat_on">Blocca e nascondi questa chat su questo dispositivo.</string>
     <string name="contact_info_chat_lock">Blocco chat</string>
+    <string name="locked_chat_gate_title">Questa chat è bloccata</string>
+    <string name="locked_chat_gate_unlock">Sblocca chat</string>
+    <string name="locked_chat_gate_secret_code_label">Codice segreto</string>
+    <string name="locked_chat_gate_wrong_code">Il codice non è corretto</string>
     <string name="contact_info_signals_end_to_end_encrypted_protocol">Protocollo di crittografia end-to-end Signal attivo</string>
     <string name="contact_info_messages_and_calls_are_end_to">Messaggi e chiamate sono protetti dalla crittografia end-to-end. Scopri di più</string>
     <string name="contact_info_encryption">Crittografia</string>

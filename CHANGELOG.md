@@ -4,6 +4,11 @@
 
 ### ⚡ Improvements
 - With Ghost Mode on, a chat's header now says last seen is hidden, since WhatsApp doesn't share it while you're hidden.
+- People you pick from the @ list now show in color in the message box, like WhatsApp.
+
+### 🐛 Fixes
+- Mentions of names with spaces, like "@John Smith", are now colored in full instead of only the first word.
+- A hidden locked chat now asks you to unlock it when opened from New chat, search, a link or a notification.
 
 ## [1.1.4] - 2026-12-17
 

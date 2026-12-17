@@ -80,6 +80,25 @@ object AppLockManager {
     private val _lockedChatsRevealed = MutableStateFlow(false)
     val lockedChatsRevealed: StateFlow<Boolean> = _lockedChatsRevealed.asStateFlow()
 
+    /**
+     * Locked chats opened one by one from somewhere other than the Locked list (New chat, search,
+     * a link, a notification) after the user unlocked them (#649). Forgotten whenever locked chats
+     * hide again: Wupp goes to the background, locks, or the user hides them.
+     */
+    private val _unlockedChats = MutableStateFlow<Set<String>>(emptySet())
+    val unlockedChats: StateFlow<Set<String>> = _unlockedChats.asStateFlow()
+
+    fun markChatUnlocked(chatJid: String) {
+        val clean = chatJid.trim()
+        if (clean.isNotEmpty()) _unlockedChats.value = _unlockedChats.value + clean
+    }
+
+    /** Hides locked chats again and forgets the ones opened one by one. */
+    private fun hideLockedChatsAgain() {
+        _lockedChatsRevealed.value = false
+        _unlockedChats.value = emptySet()
+    }
+
     @Volatile
     private var initialized = false
 
@@ -116,7 +135,7 @@ object AppLockManager {
             )
             _config.value = loaded
             _isLocked.value = loaded.mode != AppLockMode.OFF
-            _lockedChatsRevealed.value = false
+            hideLockedChatsAgain()
             initialized = true
         }
     }
@@ -124,7 +143,7 @@ object AppLockManager {
     fun isLockActive(cfg: AppLockConfig = _config.value): Boolean = cfg.mode != AppLockMode.OFF
 
     fun setLockedChatsRevealed(revealed: Boolean) {
-        _lockedChatsRevealed.value = revealed
+        if (revealed) _lockedChatsRevealed.value = true else hideLockedChatsAgain()
     }
 
     internal fun normalizeSecretCode(raw: String): String? {
@@ -164,7 +183,7 @@ object AppLockManager {
             lastBackgroundElapsedMs = SystemClock.elapsedRealtime()
             return
         }
-        _lockedChatsRevealed.value = false
+        hideLockedChatsAgain()
         if (isLockActive()) {
             lastBackgroundElapsedMs = SystemClock.elapsedRealtime()
         }
@@ -186,12 +205,12 @@ object AppLockManager {
         val elapsed = SystemClock.elapsedRealtime() - bgAt
         if (elapsed >= cfg.timeout.timeoutMs) {
             _isLocked.value = true
-            _lockedChatsRevealed.value = false
+            hideLockedChatsAgain()
         }
     }
 
     fun lockNow() {
-        _lockedChatsRevealed.value = false
+        hideLockedChatsAgain()
         if (isLockActive()) {
             _isLocked.value = true
         }
@@ -231,7 +250,7 @@ object AppLockManager {
             hasSecretCode = true,
             hideLockedChatsBehindLock = true
         )
-        _lockedChatsRevealed.value = false
+        hideLockedChatsAgain()
         return true
     }
 
@@ -242,7 +261,7 @@ object AppLockManager {
             .remove(KEY_SECRET_CODE_HASH)
             .apply()
         _config.value = _config.value.copy(hasSecretCode = false)
-        _lockedChatsRevealed.value = false
+        hideLockedChatsAgain()
     }
 
     fun verifySecretCode(searchQuery: String): Boolean {
@@ -318,7 +337,7 @@ object AppLockManager {
         prefs.edit().putBoolean(KEY_HIDE_LOCKED_CHATS, effectiveHide).apply()
         _config.value = _config.value.copy(hideLockedChatsBehindLock = effectiveHide)
         if (!effectiveHide) {
-            _lockedChatsRevealed.value = false
+            hideLockedChatsAgain()
         }
     }
 

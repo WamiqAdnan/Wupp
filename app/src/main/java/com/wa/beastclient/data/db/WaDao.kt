@@ -545,6 +545,10 @@ interface WaDao {
     @Query("UPDATE chats SET is_locked = :locked WHERE jid = :chatJid")
     suspend fun updateChatLock(chatJid: String, locked: Boolean)
 
+    /** JIDs of locked chats, so a locked chat can't be opened from outside the Locked list (#649). */
+    @Query("SELECT jid FROM chats WHERE is_locked = 1")
+    fun observeLockedChatJids(): Flow<List<String>>
+
     @Query("UPDATE chats SET unread_count = :unreadCount WHERE jid = :chatJid AND unread_count != :unreadCount")
     suspend fun updateUnreadCount(chatJid: String, unreadCount: Int): Int
 

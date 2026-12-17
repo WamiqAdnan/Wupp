@@ -1051,6 +1051,10 @@
     <string name="contact_info_restricted_chat">Discussion restreinte</string>
     <string name="contact_info_lock_and_hide_this_chat_on">Verrouille et masque cette discussion sur cet appareil.</string>
     <string name="contact_info_chat_lock">Verrouillage de la discussion</string>
+    <string name="locked_chat_gate_title">Cette discussion est verrouillée</string>
+    <string name="locked_chat_gate_unlock">Déverrouiller la discussion</string>
+    <string name="locked_chat_gate_secret_code_label">Code secret</string>
+    <string name="locked_chat_gate_wrong_code">Ce code n\'est pas correct</string>
     <string name="contact_info_signals_end_to_end_encrypted_protocol">Protocole de chiffrement de bout en bout Signal actif</string>
     <string name="contact_info_messages_and_calls_are_end_to">Les messages et les appels sont chiffrés de bout en bout. En savoir plus</string>
     <string name="contact_info_encryption">Chiffrement</string>

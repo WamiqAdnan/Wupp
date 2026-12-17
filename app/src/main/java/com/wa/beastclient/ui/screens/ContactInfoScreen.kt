@@ -1536,6 +1536,7 @@ fun ContactInfoScreen(
                                 Switch(
                                     checked = isLocked,
                                     onCheckedChange = { locked ->
+                                        if (locked) keepOpenAfterLocking(chatJid, chat?.jid)
                                         viewModel.setChatLock(chatJid, locked)
                                     },
                                     colors = SwitchDefaults.colors(
@@ -1545,6 +1546,7 @@ fun ContactInfoScreen(
                                 )
                             },
                             onClick = {
+                                if (!isLocked) keepOpenAfterLocking(chatJid, chat?.jid)
                                 viewModel.setChatLock(chatJid, !isLocked)
                             }
                         )
@@ -2150,7 +2152,12 @@ fun ContactInfoScreen(
             onTogglePin = { chat?.let { viewModel.togglePinChat(it) } },
             onToggleMute = { chat?.let { viewModel.muteChats(listOf(it.jid), !it.isMuted) } },
             onToggleFavorite = { chat?.let { viewModel.toggleFavoriteChat(it) } },
-            onToggleLock = { chat?.let { viewModel.setChatLock(it.jid, !it.isLocked) } },
+            onToggleLock = {
+                chat?.let {
+                    if (!it.isLocked) keepOpenAfterLocking(chatJid, it.jid)
+                    viewModel.setChatLock(it.jid, !it.isLocked)
+                }
+            },
             onOpenWallpaper = { showWallpaperDialog = true },
             onOpenChatHistory = { showChatHistorySheet = true },
             onSetHideChatNames = { enabled -> viewModel.setChatHideNames(chatJid, enabled) },
@@ -2314,4 +2321,10 @@ private fun SettingsCard(
             }
         }
     }
+}
+
+/** Locking the chat you're looking at keeps it open until Wupp goes to the background (#649). */
+private fun keepOpenAfterLocking(routeJid: String, chatJid: String?) {
+    com.wa.beastclient.domain.security.AppLockManager.markChatUnlocked(routeJid)
+    chatJid?.let { com.wa.beastclient.domain.security.AppLockManager.markChatUnlocked(it) }
 }

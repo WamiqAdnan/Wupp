@@ -651,13 +651,15 @@ open class MainActivity : FragmentActivity() {
                                                     reducedMotion = reducedMotionNav
                                                 )
                                         ) {
-                                            ChatScreen(
-                                                chatJid = route.chatJid,
-                                                viewModel = vm,
-                                                onBack = { WuppBackStackOps.popBack(backStack) },
-                                                onOpenContactInfo = { jid -> WuppBackStackOps.openContactInfo(backStack, jid) },
-                                                onNavigateToChat = { jid -> WuppBackStackOps.pushChat(backStack, jid) }
-                                            )
+                                            LockedChatGateFor(vm, route.chatJid, onBack = { WuppBackStackOps.popBack(backStack) }) {
+                                                ChatScreen(
+                                                    chatJid = route.chatJid,
+                                                    viewModel = vm,
+                                                    onBack = { WuppBackStackOps.popBack(backStack) },
+                                                    onOpenContactInfo = { jid -> WuppBackStackOps.openContactInfo(backStack, jid) },
+                                                    onNavigateToChat = { jid -> WuppBackStackOps.pushChat(backStack, jid) }
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -672,12 +674,14 @@ open class MainActivity : FragmentActivity() {
                                                 reducedMotion = reducedMotionNav
                                             )
                                     ) {
-                                        ContactInfoScreen(
-                                            chatJid = route.chatJid,
-                                            viewModel = vm,
-                                            onBack = { WuppBackStackOps.popBack(backStack) },
-                                            onOpenChat = { jid -> WuppBackStackOps.pushChat(backStack, jid) }
-                                        )
+                                        LockedChatGateFor(vm, route.chatJid, onBack = { WuppBackStackOps.popBack(backStack) }) {
+                                            ContactInfoScreen(
+                                                chatJid = route.chatJid,
+                                                viewModel = vm,
+                                                onBack = { WuppBackStackOps.popBack(backStack) },
+                                                onOpenChat = { jid -> WuppBackStackOps.pushChat(backStack, jid) }
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -896,3 +900,33 @@ private fun FullScreenCallsPrompt(onClose: () -> Unit) {
 
 /** Seen-flag for the "WhatsApp is on this phone too" prompt. v2 added message notifications. */
 private const val PREF_OFFICIAL_COEXISTENCE_PROMPTED = "official_call_coexistence_prompted_v2"
+
+/** #649: a hidden locked chat asks to be unlocked first, however it was opened. */
+@androidx.compose.runtime.Composable
+private fun LockedChatGateFor(
+    vm: com.wa.beastclient.ui.MainViewModel,
+    chatJid: String,
+    onBack: () -> Unit,
+    content: @androidx.compose.runtime.Composable () -> Unit
+) {
+    val lockedJids by vm.lockedChatJids.collectAsStateWithLifecycle()
+    val unlocked by vm.unlockedChats.collectAsStateWithLifecycle()
+    val lockCfg by vm.appLockConfig.collectAsStateWithLifecycle()
+    val revealed by vm.lockedChatsRevealed.collectAsStateWithLifecycle()
+    com.wa.beastclient.ui.components.LockedChatGate(
+        chatJid = chatJid,
+        lockedChatJids = lockedJids,
+        unlockedChats = unlocked,
+        appLockConfig = lockCfg,
+        lockedChatsRevealed = revealed,
+        aliasOf = ::lockedChatAlias,
+        onBack = onBack,
+        content = content
+    )
+}
+
+/** The same person's other address: LID to phone number, or phone number to LID. */
+private fun lockedChatAlias(jid: String): String? {
+    val map = com.wa.beastclient.core.service.WaRealtimeService.persistedLidToPn
+    return map[jid] ?: map.entries.firstOrNull { it.value == jid }?.key
+}

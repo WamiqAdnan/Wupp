@@ -239,11 +239,14 @@ fun InlineTimestampMessage(
         if (needsWholeText) value = runCatching { fullTextLoader(msg.id) }.getOrNull()
     }
     val sourceText = wholeText?.takeIf { it.length >= msg.body.length } ?: msg.body
-    val displayText = if (msg.mentionsCsv.isNotBlank() && mentionDisplayResolver != null) {
-        resolveMentionsInText(sourceText, msg.mentionsCsv, mentionDisplayResolver)
+    // #723/#724: keep the names we put in, so a name with spaces ("@John Smith") is colored whole.
+    val resolvedMentions = if (msg.mentionsCsv.isNotBlank() && mentionDisplayResolver != null) {
+        resolveMentions(sourceText, msg.mentionsCsv, mentionDisplayResolver)
     } else {
-        sourceText
+        ResolvedMentions(sourceText, emptyList())
     }
+    val displayText = resolvedMentions.text
+    val mentionTokens = resolvedMentions.tokens
     val timeText = formatMessageClock(msg.timestamp, includeSeconds = showSeconds, use24Hour = use24Hour)
     val linkColor = colors.accentGreen
     val codeBg = colors.elevatedBar.copy(alpha = 0.65f)
@@ -257,12 +260,13 @@ fun InlineTimestampMessage(
         null
     }
     val readMoreLabel = stringResource(R.string.chat_read_more)
-    val styledText = androidx.compose.runtime.remember(displayText, shortText, msg.mentionsCsv, linkColor, codeBg, emojiFamily, readMoreLabel) {
+    val styledText = androidx.compose.runtime.remember(displayText, shortText, msg.mentionsCsv, mentionTokens, linkColor, codeBg, emojiFamily, readMoreLabel) {
         val body = formatWhatsAppBody(
             text = shortText ?: displayText,
             linkColor = linkColor,
             codeBg = codeBg,
-            highlightMentions = msg.mentionsCsv.isNotBlank()
+            highlightMentions = msg.mentionsCsv.isNotBlank(),
+            mentionTokens = mentionTokens
         )
         if (shortText == null) {
             body.withEmojiFont(emojiFamily)
@@ -734,6 +738,9 @@ internal fun findPhoneLinks(text: String): List<Pair<IntRange, String>> =
         if (digits.length in 7..15) m.range to digits else null
     }.toList()
 
+/** Message text with mentions swapped for names, plus each `@token` that is a real mention. */
+internal data class ResolvedMentions(val text: String, val tokens: List<String>)
+
 /**
  * Replaces raw `@<jid_user>` placeholders in message text using resolved display names from [mentionsCsv].
  */
@@ -741,26 +748,76 @@ internal fun resolveMentionsInText(
     text: String,
     mentionsCsv: String,
     resolveName: (String) -> String?
-): String {
-    if (text.isBlank() || mentionsCsv.isBlank() || !text.contains('@')) return text
+): String = resolveMentions(text, mentionsCsv, resolveName).text
+
+/**
+ * Same as [resolveMentionsInText], and also returns the `@Name` tokens it knows are mentions
+ * (longest first), so the highlight can cover names with spaces, like "@John Smith" (#723).
+ */
+internal fun resolveMentions(
+    text: String,
+    mentionsCsv: String,
+    resolveName: (String) -> String?
+): ResolvedMentions {
+    if (text.isBlank() || mentionsCsv.isBlank() || !text.contains('@')) return ResolvedMentions(text, emptyList())
     var result = text
+    val tokens = LinkedHashSet<String>()
     val seenUsers = HashSet<String>()
     for (rawJid in mentionsCsv.split(',')) {
         val cleanJid = rawJid.trim()
         if (cleanJid.isBlank()) continue
         val bareUser = cleanJid.substringBefore("@").substringBefore(":").trim()
         if (bareUser.isBlank() || !seenUsers.add(bareUser)) continue
+        val pattern = Regex("""(?<![\w])@${Regex.escape(bareUser)}(?![\w])""")
+        if (!pattern.containsMatchIn(result)) continue
         val resolved = if (cleanJid.endsWith("@g.us", ignoreCase = true)) {
             "everyone"
         } else {
             resolveName(cleanJid)?.trim().orEmpty()
         }
-        if (resolved.isBlank() || resolved == bareUser) continue
-        val pattern = Regex("""(?<![\w])@${Regex.escape(bareUser)}(?![\w])""")
+        if (resolved.isBlank() || resolved == bareUser) {
+            tokens += "@$bareUser"
+            continue
+        }
         result = pattern.replace(result) { "@$resolved" }
+        tokens += "@$resolved"
     }
-    return result
+    return ResolvedMentions(result, tokens.sortedByDescending { it.length })
 }
+
+/**
+ * Length of the known mention at [index] in [text] (which holds an `@`), or 0. A token only counts
+ * when a letter or digit doesn't follow it, so "@Ali" never takes the start of "@Alina".
+ */
+internal fun knownMentionLengthAt(text: String, index: Int, tokens: List<String>): Int {
+    for (token in tokens) {
+        if (token.length < 2 || !text.startsWith(token, index)) continue
+        val after = index + token.length
+        if (after < text.length && text[after].isLetterOrDigit()) continue
+        return token.length
+    }
+    return 0
+}
+
+/** Ranges of the known mentions in [text]; [tokens] come longest first. */
+internal fun knownMentionRanges(text: String, tokens: List<String>): List<IntRange> {
+    if (tokens.isEmpty()) return emptyList()
+    val ranges = ArrayList<IntRange>()
+    var i = text.indexOf('@')
+    while (i >= 0) {
+        val prevOk = i == 0 || isMentionLead(text[i - 1])
+        val len = if (prevOk) knownMentionLengthAt(text, i, tokens) else 0
+        if (len > 0) {
+            ranges += i until i + len
+            i = text.indexOf('@', i + len)
+        } else {
+            i = text.indexOf('@', i + 1)
+        }
+    }
+    return ranges
+}
+
+private fun isMentionLead(ch: Char): Boolean = ch.isWhitespace() || ch in "([{\"'*_"
 
 /**
  * Formats WhatsApp inline markdown (*bold*, _italic_, ~strikethrough~, `mono`, ```code```)
@@ -770,15 +827,20 @@ fun formatWhatsAppBody(
     text: String,
     linkColor: Color,
     codeBg: Color,
-    highlightMentions: Boolean = false
+    highlightMentions: Boolean = false,
+    mentionTokens: List<String> = emptyList()
 ): AnnotatedString {
     if (text.isEmpty()) return AnnotatedString("")
+    val tokens = if (highlightMentions) mentionTokens else emptyList()
     return buildAnnotatedString {
         var pos = 0
-        // URLs first; phone numbers only where they don't sit inside a URL.
+        // URLs first; phone numbers only where they don't sit inside a URL. A mention shown as a
+        // phone number ("@+92 300 1234567") stays a mention, not a phone link.
+        val mentionRanges = knownMentionRanges(text, tokens)
         val urlRanges = WA_URL_REGEX.findAll(text).map { it.range to it.value }.toList()
         val phoneRanges = findPhoneLinks(text)
             .filter { (range, _) -> urlRanges.none { (u, _) -> range.first <= u.last && u.first <= range.last } }
+            .filter { (range, _) -> mentionRanges.none { m -> range.first <= m.last && m.first <= range.last } }
             .map { (range, digits) -> range to "$MESSAGE_PHONE_PREFIX$digits" }
         val linkMatches = (urlRanges.map { (r, v) -> Triple(r, v, false) } + phoneRanges.map { (r, t) -> Triple(r, t, true) })
             .sortedBy { it.first.first }
@@ -789,7 +851,8 @@ fun formatWhatsAppBody(
                     this,
                     text.substring(pos, range.first),
                     codeBg,
-                    mentionColor = if (highlightMentions) linkColor else null
+                    mentionColor = if (highlightMentions) linkColor else null,
+                    mentionTokens = tokens
                 )
             }
             val matchText = text.substring(range)
@@ -817,7 +880,8 @@ fun formatWhatsAppBody(
                 this,
                 text.substring(pos),
                 codeBg,
-                mentionColor = if (highlightMentions) linkColor else null
+                mentionColor = if (highlightMentions) linkColor else null,
+                mentionTokens = tokens
             )
         }
     }
@@ -827,7 +891,8 @@ private fun appendFormattedSegment(
     builder: AnnotatedString.Builder,
     segment: String,
     codeBg: Color,
-    mentionColor: Color? = null
+    mentionColor: Color? = null,
+    mentionTokens: List<String> = emptyList()
 ) {
     var i = 0
     val n = segment.length
@@ -845,7 +910,15 @@ private fun appendFormattedSegment(
         }
         val ch = segment[i]
         if (mentionColor != null && ch == '@') {
-            val prevOk = i == 0 || segment[i - 1].isWhitespace() || segment[i - 1] in "([{\"'*_"
+            val prevOk = i == 0 || isMentionLead(segment[i - 1])
+            val knownLength = if (prevOk) knownMentionLengthAt(segment, i, mentionTokens) else 0
+            if (knownLength > 0) {
+                builder.withStyle(SpanStyle(color = mentionColor, fontWeight = FontWeight.SemiBold)) {
+                    append(segment, i, i + knownLength)
+                }
+                i += knownLength
+                continue
+            }
             if (prevOk && i + 1 < n && !segment[i + 1].isWhitespace()) {
                 var end = i + 1
                 if (segment[end] == '+') {
