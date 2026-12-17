@@ -1021,88 +1021,119 @@ private fun StatusGroupPage(
                 }
             } else {
                 if (isReplying) {
-                    Row(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .imePadding(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        IconButton(
-                            onClick = {
-                                isReplying = false
-                                replyText = ""
-                            },
-                            modifier = Modifier
-                                .size(42.dp)
-                                .clip(CircleShape)
-                                .background(WuppFixedColors.Control.copy(alpha = 0.92f))
+                        // WhatsApp's quick reactions. Like WhatsApp, each one goes to the author as a
+                        // reply to this status, so it shows in your chat with them.
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceEvenly
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = appString(R.string.full_screen_status_viewer_cancel_reply),
-                                tint = Color.White,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-
-                        BasicTextField(
-                            value = replyText,
-                            onValueChange = { replyText = it },
-                            textStyle = TextStyle(
-                                color = Color.White,
-                                fontSize = WuppTextSize.BodyLarge
-                            ),
-                            cursorBrush = SolidColor(WuppFixedColors.Accent),
-                            singleLine = true,
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(46.dp)
-                                .clip(RoundedCornerShape(WuppRadius.XXLarge))
-                                .background(WuppFixedColors.Control.copy(alpha = 0.92f))
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
-                            decorationBox = { innerTextField ->
-                                Box(contentAlignment = Alignment.CenterStart) {
-                                    if (replyText.isEmpty()) {
-                                        Text(
-                                            text = appString(R.string.full_screen_status_viewer_reply_to, group.senderName.ifBlank { appString(R.string.full_screen_status_viewer_status_lower) }),
-                                            color = Color(0xFF8A979F),
-                                            fontSize = WuppTextSize.BodyLarge
-                                        )
-                                    }
-                                    innerTextField()
+                            com.wa.beastclient.core.service.StatusReactions.QUICK.forEach { emoji ->
+                                Box(
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .clip(CircleShape)
+                                        .clickable {
+                                            if (onSendReply != null) {
+                                                onSendReply(current, emoji)
+                                            } else {
+                                                onReply?.invoke(current)
+                                            }
+                                            isReplying = false
+                                            replyText = ""
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(text = emoji, fontSize = WuppTextSize.Headline)
                                 }
                             }
-                        )
-
-                        IconButton(
-                            onClick = {
-                                if (replyText.isNotBlank()) {
-                                    val textToSend = replyText.trim()
-                                    if (onSendReply != null) {
-                                        onSendReply(current, textToSend)
-                                    } else {
-                                        onReply?.invoke(current)
-                                    }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            IconButton(
+                                onClick = {
                                     isReplying = false
                                     replyText = ""
-                                }
-                            },
-                            enabled = replyText.isNotBlank(),
-                            modifier = Modifier
-                                .size(46.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    if (replyText.isNotBlank()) WuppFixedColors.Accent
-                                    else WuppFixedColors.Control.copy(alpha = 0.7f)
+                                },
+                                modifier = Modifier
+                                    .size(42.dp)
+                                    .clip(CircleShape)
+                                    .background(WuppFixedColors.Control.copy(alpha = 0.92f))
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = appString(R.string.full_screen_status_viewer_cancel_reply),
+                                    tint = Color.White,
+                                    modifier = Modifier.size(20.dp)
                                 )
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.Send,
-                                contentDescription = appString(R.string.full_screen_status_viewer_send_status_reply),
-                                tint = if (replyText.isNotBlank()) WuppFixedColors.OnAccent else Color(0xFF8A979F),
-                                modifier = Modifier.size(20.dp)
+                            }
+
+                            BasicTextField(
+                                value = replyText,
+                                onValueChange = { replyText = it },
+                                textStyle = TextStyle(
+                                    color = Color.White,
+                                    fontSize = WuppTextSize.BodyLarge
+                                ),
+                                cursorBrush = SolidColor(WuppFixedColors.Accent),
+                                singleLine = true,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(46.dp)
+                                    .clip(RoundedCornerShape(WuppRadius.XXLarge))
+                                    .background(WuppFixedColors.Control.copy(alpha = 0.92f))
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                decorationBox = { innerTextField ->
+                                    Box(contentAlignment = Alignment.CenterStart) {
+                                        if (replyText.isEmpty()) {
+                                            Text(
+                                                text = appString(R.string.full_screen_status_viewer_reply_to, group.senderName.ifBlank { appString(R.string.full_screen_status_viewer_status_lower) }),
+                                                color = Color(0xFF8A979F),
+                                                fontSize = WuppTextSize.BodyLarge
+                                            )
+                                        }
+                                        innerTextField()
+                                    }
+                                }
                             )
+
+                            IconButton(
+                                onClick = {
+                                    if (replyText.isNotBlank()) {
+                                        val textToSend = replyText.trim()
+                                        if (onSendReply != null) {
+                                            onSendReply(current, textToSend)
+                                        } else {
+                                            onReply?.invoke(current)
+                                        }
+                                        isReplying = false
+                                        replyText = ""
+                                    }
+                                },
+                                enabled = replyText.isNotBlank(),
+                                modifier = Modifier
+                                    .size(46.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (replyText.isNotBlank()) WuppFixedColors.Accent
+                                        else WuppFixedColors.Control.copy(alpha = 0.7f)
+                                    )
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.Send,
+                                    contentDescription = appString(R.string.full_screen_status_viewer_send_status_reply),
+                                    tint = if (replyText.isNotBlank()) WuppFixedColors.OnAccent else Color(0xFF8A979F),
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
                         }
                     }
                 } else {
@@ -1129,40 +1160,24 @@ private fun StatusGroupPage(
                                 fontSize = WuppTextSize.BodyLarge
                             )
                         }
-                        listOf("❤️", "👍", "😮", "😂").forEach { emoji ->
-                            Box(
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(CircleShape)
-                                    .background(WuppFixedColors.Control.copy(alpha = 0.92f))
-                                    .clickable {
-                                        onSendReaction?.invoke(current, emoji)
-                                        Toast.makeText(context, appString(R.string.full_screen_status_viewer_reacted_to_status_2, emoji), Toast.LENGTH_SHORT).show()
-                                    },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(text = emoji, fontSize = WuppTextSize.TitleLarge)
-                            }
-                        }
                         Box(
                             modifier = Modifier
                                 .size(46.dp)
                                 .clip(CircleShape)
                                 .background(WuppFixedColors.Control.copy(alpha = 0.92f))
                                 .clickable {
+                                    // WhatsApp's status like: a green heart only the author sees.
+                                    // Tapping again takes it back.
                                     liked = !liked
-                                    val emoji = if (liked) "❤️" else ""
+                                    val emoji = if (liked) com.wa.beastclient.core.service.StatusReactions.LIKE else ""
                                     onSendReaction?.invoke(current, emoji)
-                                    if (liked) {
-                                        Toast.makeText(context, appString(R.string.full_screen_status_viewer_reacted_to_status), Toast.LENGTH_SHORT).show()
-                                    }
                                 },
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                                 contentDescription = appString(R.string.full_screen_status_viewer_like_status),
-                                tint = if (liked) Color(0xFFFF4D6D) else Color.White,
+                                tint = if (liked) WuppFixedColors.Accent else Color.White,
                                 modifier = Modifier.size(22.dp)
                             )
                         }

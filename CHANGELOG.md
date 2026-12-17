@@ -9,6 +9,8 @@
 ### 🐛 Fixes
 - Mentions of names with spaces, like "@John Smith", are now colored in full instead of only the first word.
 - A hidden locked chat now asks you to unlock it when opened from New chat, search, a link or a notification.
+- Liking a status now sends WhatsApp's green heart, so the person sees your like in their viewers list.
+- The quick emoji reactions on a status now reach the person as a reply in your chat, like on WhatsApp.
 
 ## [1.1.4] - 2026-12-17
 

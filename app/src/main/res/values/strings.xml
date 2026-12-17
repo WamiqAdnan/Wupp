@@ -808,8 +808,6 @@
     <string name="full_screen_status_viewer_1_minute_ago">1 minute ago</string>
     <string name="full_screen_status_viewer_just_now">Just now</string>
     <string name="full_screen_status_viewer_like_status">Like status</string>
-    <string name="full_screen_status_viewer_reacted_to_status">Reacted ❤️ to status</string>
-    <string name="full_screen_status_viewer_reacted_to_status_2">Reacted %1$s to status</string>
     <string name="full_screen_status_viewer_send_status_reply">Send status reply</string>
     <string name="full_screen_status_viewer_cancel_reply">Cancel reply</string>
     <string name="full_screen_status_viewer_more">More</string>
@@ -1577,6 +1575,7 @@
     <string name="wa_realtime_deleted_locally_but_whatsapp_isn_t">Deleted locally, but WhatsApp isn\'t connected</string>
     <string name="wa_realtime_download_this_media_before_forwarding">Download this media before forwarding</string>
     <string name="wa_realtime_invalid_status_sender_jid">Invalid status sender JID</string>
+    <string name="wa_realtime_status_like_offline">Not connected to WhatsApp. Try again in a moment.</string>
     <string name="wa_realtime_open_wupp_and_reconnect_before_sending">Open Wupp and reconnect before sending location</string>
     <string name="wa_realtime_open_wupp_and_reconnect_before_sending_2">Open Wupp and reconnect before sending contact</string>
     <string name="wa_realtime_open_wupp_and_reconnect_before_replying">Open Wupp and reconnect before replying</string>
