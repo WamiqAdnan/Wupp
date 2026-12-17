@@ -441,8 +441,6 @@
     <string name="full_screen_status_viewer_1_minute_ago">1 dakika önce</string>
     <string name="full_screen_status_viewer_just_now">Az önce</string>
     <string name="full_screen_status_viewer_like_status">Durumu beğen</string>
-    <string name="full_screen_status_viewer_reacted_to_status">Duruma ❤️ ile tepki verdiniz</string>
-    <string name="full_screen_status_viewer_reacted_to_status_2">Duruma %1$s ile tepki verdiniz</string>
     <string name="full_screen_status_viewer_send_status_reply">Durum yanıtını gönder</string>
     <string name="full_screen_status_viewer_cancel_reply">Yanıtı iptal et</string>
     <string name="full_screen_status_viewer_more">Diğer</string>
@@ -1170,6 +1168,7 @@
     <string name="wa_realtime_deleted_locally_but_whatsapp_isn_t">Yerel olarak silindi, ancak WhatsApp bağlı değil</string>
     <string name="wa_realtime_download_this_media_before_forwarding">İletmeden önce bu medyayı indirin</string>
     <string name="wa_realtime_invalid_status_sender_jid">Geçersiz durum göndereni</string>
+    <string name="wa_realtime_status_like_offline">WhatsApp\'a bağlı değil. Birazdan tekrar dene.</string>
     <string name="wa_realtime_open_wupp_and_reconnect_before_sending">Konum göndermeden önce Wupp\'ı açıp yeniden bağlanın</string>
     <string name="wa_realtime_open_wupp_and_reconnect_before_sending_2">Kişi göndermeden önce Wupp\'ı açıp yeniden bağlanın</string>
     <string name="wa_realtime_open_wupp_and_reconnect_before_replying">Yanıtlamadan önce Wupp\'ı açıp yeniden bağlanın</string>

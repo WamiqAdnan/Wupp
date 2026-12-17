@@ -7560,6 +7560,11 @@ class WaRealtimeService : Service() {
             else -> appString(R.string.status_post_failed)
         }
 
+        /**
+         * Likes a status (or takes the like back with an empty [emoji]): a reaction on the status
+         * that only its author sees, next to your name in their viewers list. WhatsApp's like is
+         * the green heart, [StatusReactions.LIKE].
+         */
         suspend fun sendStatusReaction(
             context: Context,
             status: StatusEntity,
@@ -7567,33 +7572,21 @@ class WaRealtimeService : Service() {
         ): Result<Unit> = withContext(Dispatchers.IO) {
             runCatching {
                 ensureOnlineForOutbound()
-                val targetChatJid = status.senderJid.ifBlank { return@runCatching }
-                if (runCatching { Whatsbridge.isLoggedIn() }.getOrDefault(false)) {
-                    val success = runCatching {
-                        val method = Whatsbridge::class.java.getMethod(
-                            "sendStatusReaction",
-                            String::class.java,
-                            String::class.java,
-                            String::class.java
-                        )
-                        method.invoke(null, targetChatJid, status.id, emoji)
-                        true
-                    }.getOrDefault(false)
-
-                    if (!success) {
-                        Whatsbridge::class.java
-                            .getMethod(
-                                "sendReaction",
-                                String::class.java,
-                                String::class.java,
-                                String::class.java,
-                                Boolean::class.javaPrimitiveType,
-                                String::class.java
-                            )
-                            .invoke(null, "status@broadcast", status.id, targetChatJid, false, emoji)
-                    }
+                val targetChatJid = status.senderJid.ifBlank { error(appString(R.string.wa_realtime_invalid_status_sender_jid)) }
+                // It used to report success while logged out and send nothing.
+                check(runCatching { Whatsbridge.isLoggedIn() }.getOrDefault(false)) {
+                    appString(R.string.wa_realtime_status_like_offline)
                 }
+                // One typed call. This went through reflection with a second, wrong fallback.
+                Whatsbridge.sendStatusReaction(targetChatJid, status.id, emoji)
+                com.wa.beastclient.core.logging.AppLogManager.log(
+                    "INFO",
+                    TAG,
+                    if (emoji.isBlank()) "Status like removed" else "Status like sent"
+                )
                 Unit
+            }.onFailure { err ->
+                com.wa.beastclient.core.logging.AppLogManager.log("WARN", TAG, "Status like failed: ${err.message}")
             }
         }
 

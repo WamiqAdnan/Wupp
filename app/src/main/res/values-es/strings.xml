@@ -785,8 +785,6 @@
     <string name="full_screen_status_viewer_1_minute_ago">Hace 1 minuto</string>
     <string name="full_screen_status_viewer_just_now">Ahora mismo</string>
     <string name="full_screen_status_viewer_like_status">Me gusta el estado</string>
-    <string name="full_screen_status_viewer_reacted_to_status">Reaccionaste ❤️ al estado</string>
-    <string name="full_screen_status_viewer_reacted_to_status_2">Reaccionaste %1$s al estado</string>
     <string name="full_screen_status_viewer_send_status_reply">Enviar respuesta al estado</string>
     <string name="full_screen_status_viewer_cancel_reply">Cancelar respuesta</string>
     <string name="full_screen_status_viewer_more">Más</string>
@@ -1515,6 +1513,7 @@
     <string name="wa_realtime_deleted_locally_but_whatsapp_isn_t">Eliminado en este dispositivo, pero WhatsApp no está conectado</string>
     <string name="wa_realtime_download_this_media_before_forwarding">Descarga este archivo antes de reenviarlo</string>
     <string name="wa_realtime_invalid_status_sender_jid">Remitente del estado no válido</string>
+    <string name="wa_realtime_status_like_offline">No hay conexión con WhatsApp. Inténtalo de nuevo en un momento.</string>
     <string name="wa_realtime_open_wupp_and_reconnect_before_sending">Abre Wupp y vuelve a conectar antes de enviar la ubicación</string>
     <string name="wa_realtime_open_wupp_and_reconnect_before_sending_2">Abre Wupp y vuelve a conectar antes de enviar el contacto</string>
     <string name="wa_realtime_open_wupp_and_reconnect_before_replying">Abre Wupp y vuelve a conectar antes de responder</string>

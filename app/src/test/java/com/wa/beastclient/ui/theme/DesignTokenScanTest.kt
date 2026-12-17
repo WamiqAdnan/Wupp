@@ -88,7 +88,7 @@ class DesignTokenScanTest {
             "com/wa/beastclient/ui/components/DoodleBackground.kt" to 12,
             "com/wa/beastclient/ui/components/ExpressiveKit.kt" to 1,
             "com/wa/beastclient/ui/components/FullScreenMediaViewer.kt" to 13,
-            "com/wa/beastclient/ui/components/FullScreenStatusViewer.kt" to 10,
+            "com/wa/beastclient/ui/components/FullScreenStatusViewer.kt" to 9,
             "com/wa/beastclient/ui/components/GlassChrome.kt" to 6,
             "com/wa/beastclient/ui/components/HomeAppearanceSheet.kt" to 4,
             "com/wa/beastclient/ui/components/InlineTimestampMessage.kt" to 1,

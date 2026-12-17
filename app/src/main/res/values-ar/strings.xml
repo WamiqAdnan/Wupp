@@ -767,8 +767,6 @@
     <string name="full_screen_status_viewer_1_minute_ago">قبل دقيقة</string>
     <string name="full_screen_status_viewer_just_now">الآن</string>
     <string name="full_screen_status_viewer_like_status">الإعجاب بالحالة</string>
-    <string name="full_screen_status_viewer_reacted_to_status">تفاعلت بـ ❤️ مع الحالة</string>
-    <string name="full_screen_status_viewer_reacted_to_status_2">تفاعلت بـ %1$s مع الحالة</string>
     <string name="full_screen_status_viewer_send_status_reply">إرسال رد على الحالة</string>
     <string name="full_screen_status_viewer_cancel_reply">إلغاء الرد</string>
     <string name="full_screen_status_viewer_more">المزيد</string>
@@ -1500,6 +1498,7 @@
     <string name="wa_realtime_deleted_locally_but_whatsapp_isn_t">تم الحذف محليًا، لكن واتساب غير متصل</string>
     <string name="wa_realtime_download_this_media_before_forwarding">نزّل هذه الوسائط قبل إعادة توجيهها</string>
     <string name="wa_realtime_invalid_status_sender_jid">معرّف JID لمرسل الحالة غير صالح</string>
+    <string name="wa_realtime_status_like_offline">غير متصل بواتساب. حاول مرة أخرى بعد قليل.</string>
     <string name="wa_realtime_open_wupp_and_reconnect_before_sending">افتح Wupp وأعد الاتصال قبل إرسال الموقع</string>
     <string name="wa_realtime_open_wupp_and_reconnect_before_sending_2">افتح Wupp وأعد الاتصال قبل إرسال جهة الاتصال</string>
     <string name="wa_realtime_open_wupp_and_reconnect_before_replying">افتح Wupp وأعد الاتصال قبل الرد</string>
