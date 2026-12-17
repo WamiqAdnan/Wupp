@@ -2,48 +2,38 @@
 
 ## [Unreleased]
 
-### ⚡ Improvements
-- With Ghost Mode on, a chat's header now says last seen is hidden, since WhatsApp doesn't share it while you're hidden.
-- People you pick from the @ list now show in color in the message box, like WhatsApp.
-
-### 🐛 Fixes
-- Mentions of names with spaces, like "@John Smith", are now colored in full instead of only the first word.
-- A hidden locked chat now asks you to unlock it when opened from New chat, search, a link or a notification.
-- Liking a status now sends WhatsApp's green heart, so the person sees your like in their viewers list.
-- The quick emoji reactions on a status now reach the person as a reply in your chat, like on WhatsApp.
-
 ## [1.1.4] - 2026-12-17
 
-Everything from the 1.1.4 test builds, now stable.
-
 ### ✨ New
-- Hold the mic to record a voice message. Slide to cancel, or slide up to keep recording hands-free.
-- Read voice messages as text. Transcripts are made offline on your phone (Settings > Chats).
-- A real @all in groups that mentions everyone on WhatsApp too.
-- "Mark read up to here" sends blue ticks up to the message you pick and leaves newer ones unread.
-- New Dark theme with WhatsApp's dark colors and a redrawn chat doodle.
-- Upload progress on photos and videos, with buttons to stop or resend.
+- Hold the mic to record voice messages, with slide to cancel or lock.
+- Voice messages can be turned into text, offline on your phone.
+- @all in groups now mentions everyone, on WhatsApp too.
+- Mark chats read up to a chosen message.
+- New Dark theme with WhatsApp's colors.
+- Upload progress on photos and videos, with stop and resend.
 
 ### ⚡ Improvements
-- Messages, photos and videos show in the chat the moment you tap Send, and uploads start right away.
-- One grey tick now means WhatsApp really has your message, and a refused message shows "Not sent".
-- Switching between Wi-Fi and mobile data reconnects in seconds instead of getting stuck on "Linking".
-- Big chats open and scroll faster and use less memory, and new messages arrive right away even during a big sync.
-- Blue ticks go out only for messages you actually saw, and "typing…" shows and clears almost instantly.
-- Group members, admins, your profile and privacy settings open instantly from your phone.
-- Voice messages look like WhatsApp's, with the profile picture and a dot that glides smoothly.
-- Notifications match WhatsApp: voice length, Reply / Mark as read / Mute, and your saved names.
-- Tidier menus with no repeated buttons. Per-chat wallpaper and privacy stay in each chat's menu.
-- An incoming call rings as a banner while you use another app, and calls hold up better on weak connections.
-- The photo send screen and the @mention list look and work like WhatsApp's.
+- Messages and media send instantly.
+- Chats are faster and smoother.
+- Reconnects faster after switching networks.
+- Ticks are more accurate.
+- Blue ticks only for messages you actually saw.
+- Group info, profile and privacy open instantly.
+- New voice message look, with smooth playback.
+- Notifications look and work like WhatsApp's.
+- Cleaner menus.
+- Calls are more reliable.
+- Mentions are colored in full while you type and in chats.
+- Ghost Mode now explains why last seen is hidden.
 
 ### 🐛 Fixes
-- Replies to photos, voice messages and other media show the quoted message on WhatsApp too.
-- Fixed a crash when a call started or switched to video.
-- Fixed out-of-memory crashes and lag with large contact lists or huge messages.
-- Voice messages switch to the earpiece at your ear on more phones, including Samsung.
-- Fewer messages stuck on "Waiting for this message", and fewer failed group sends.
-- An HD status no longer shows up twice.
+- Quoted photos and voice messages show on WhatsApp too.
+- Status likes and quick reactions now reach the person.
+- Locked chats can't be opened from New chat or search without unlocking.
+- Voice messages switch to the earpiece on more phones.
+- Fewer "Waiting for this message" errors.
+- Fixed crashes in calls and with large contact lists.
+- HD statuses no longer show twice.
 
 ## [1.1.4-pre.12] - 2026-12-16
 
