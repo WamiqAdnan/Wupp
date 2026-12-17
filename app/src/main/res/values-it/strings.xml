@@ -1179,6 +1179,7 @@
     <string name="chat_mute_channel">Silenzia canale</string>
     <string name="chat_unmute_channel">Riattiva audio del canale</string>
     <string name="chat_last_seen">ultimo accesso %1$s</string>
+    <string name="chat_last_seen_hidden_ghost">ultimo accesso nascosto in modalità Fantasma</string>
     <string name="chat_public_channel">Canale pubblico</string>
     <string name="chat_participants">%1$s partecipanti</string>
     <string name="chat_profile_pictures_hidden_in_privacy_mode">Foto profilo nascoste in modalità Privacy</string>

@@ -1179,6 +1179,7 @@
     <string name="chat_mute_channel">Couper le son de la chaîne</string>
     <string name="chat_unmute_channel">Réactiver le son de la chaîne</string>
     <string name="chat_last_seen">dernière connexion %1$s</string>
+    <string name="chat_last_seen_hidden_ghost">dernière connexion masquée en mode Fantôme</string>
     <string name="chat_public_channel">Chaîne publique</string>
     <string name="chat_participants">%1$s participants</string>
     <string name="chat_profile_pictures_hidden_in_privacy_mode">Photos de profil masquées en mode Confidentialité</string>
