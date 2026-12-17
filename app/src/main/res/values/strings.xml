@@ -1109,6 +1109,10 @@
     <string name="contact_info_restricted_chat">Restricted chat</string>
     <string name="contact_info_lock_and_hide_this_chat_on">Lock and hide this chat on this device.</string>
     <string name="contact_info_chat_lock">Chat lock</string>
+    <string name="locked_chat_gate_title">This chat is locked</string>
+    <string name="locked_chat_gate_unlock">Unlock chat</string>
+    <string name="locked_chat_gate_secret_code_label">Secret code</string>
+    <string name="locked_chat_gate_wrong_code">That code isn\'t right</string>
     <string name="contact_info_signals_end_to_end_encrypted_protocol">Signals end-to-end encrypted protocol active</string>
     <string name="contact_info_messages_and_calls_are_end_to">Messages and calls are end-to-end encrypted. Learn more</string>
     <string name="contact_info_encryption">Encryption</string>

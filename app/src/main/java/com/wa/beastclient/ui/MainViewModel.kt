@@ -459,6 +459,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val updatePopupEnabled: StateFlow<Boolean> = WuppUpdater.promptEnabled
 
     val lockedChatsRevealed: StateFlow<Boolean> = AppLockManager.lockedChatsRevealed
+    val unlockedChats: StateFlow<Set<String>> = AppLockManager.unlockedChats
+
+    /** Locked chats' JIDs; null until the first read, so nothing shows before we know (#649). */
+    val lockedChatJids: StateFlow<Set<String>?> = activeDaoFlow
+        .flatMapLatest { it.observeLockedChatJids() }
+        .map<List<String>, Set<String>?> { it.toSet() }
+        .distinctUntilChanged()
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     /** True while the separate Archived chats screen is open (Home never mixes archived chats in). */
     private val _archivedScreenOpen = MutableStateFlow(false)

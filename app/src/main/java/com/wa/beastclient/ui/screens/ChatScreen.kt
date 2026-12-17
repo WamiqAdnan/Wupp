@@ -4934,6 +4934,15 @@ fun ChatScreen(
                                                                 }
                                                             ),
                                                             cursorBrush = SolidColor(colors.brightGreen),
+                                                            // #724: picked people show in color while you type, like WhatsApp.
+                                                            visualTransformation = com.wa.beastclient.ui.components.MentionHighlightTransformation(
+                                                                tokens = composerMentionTokens(
+                                                                    picked = pendingMentions.keys,
+                                                                    allowMentionAll = chatJid.endsWith("@g.us") &&
+                                                                        com.wa.beastclient.core.service.canMentionAll(groupMembers.size, isSelfGroupAdmin)
+                                                                ),
+                                                                color = colors.accentGreen
+                                                            ),
                                                             maxLines = 6,
                                                             keyboardOptions = KeyboardOptions(
                                                                 capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Sentences,
@@ -5453,7 +5462,16 @@ fun ChatScreen(
             onTogglePin = { chat?.let { viewModel.togglePinChat(it) } },
             onToggleMute = { chat?.let { viewModel.muteChats(listOf(it.jid), !it.isMuted) } },
             onToggleFavorite = { chat?.let { viewModel.toggleFavoriteChat(it) } },
-            onToggleLock = { chat?.let { viewModel.setChatLock(it.jid, !it.isLocked) } },
+            onToggleLock = {
+                chat?.let {
+                    // Locking the chat you're in keeps it open until Wupp goes to the background (#649).
+                    if (!it.isLocked) {
+                        com.wa.beastclient.domain.security.AppLockManager.markChatUnlocked(chatJid)
+                        com.wa.beastclient.domain.security.AppLockManager.markChatUnlocked(it.jid)
+                    }
+                    viewModel.setChatLock(it.jid, !it.isLocked)
+                }
+            },
             onOpenWallpaper = { showWallpaperDialog = true },
             onOpenChatHistory = { showChatHistorySheet = true },
             onSetHideChatNames = { enabled -> viewModel.setChatHideNames(chatJid, enabled) },
@@ -10714,6 +10732,13 @@ internal fun applyMentionSelection(
     return updated to (safeStart + insertion.length)
 }
 
+/** `@Name` tokens to color in the message box: the people picked from the list, and "@all" where allowed. */
+internal fun composerMentionTokens(picked: Collection<String>, allowMentionAll: Boolean): List<String> {
+    val tokens = picked.map { it.trim() }.filter { it.length > 1 }.toMutableList()
+    if (allowMentionAll) tokens += "@$MENTION_ALL_TOKEN"
+    return tokens.distinct().sortedByDescending { it.length }
+}
+
 internal fun buildOutboundMentionPayload(
     text: String,
     selectedMentions: Map<String, String>
@@ -10721,17 +10746,19 @@ internal fun buildOutboundMentionPayload(
     if (selectedMentions.isEmpty() || !text.contains('@')) return text to ""
     var wireText = text
     val mentionedJids = linkedSetOf<String>()
-    for ((token, jid) in selectedMentions) {
-        val cleanToken = token.trim()
-        val cleanJid = jid.trim()
-        if (cleanToken.isBlank() || cleanJid.isBlank()) continue
-        if (wireText.contains(cleanToken)) {
-            val bareUser = cleanJid.substringBefore("@").substringBefore(":")
-            if (bareUser.isNotBlank()) {
-                wireText = wireText.replace(cleanToken, "@$bareUser")
-                mentionedJids.add(cleanJid)
-            }
-        }
+    // Longest name first, and only where no letter or digit follows, so "@Ali" never eats the
+    // start of "@Alina" and "@John" never cuts "@John Smith" short (#724).
+    val ordered = selectedMentions.entries
+        .map { (token, jid) -> token.trim() to jid.trim() }
+        .filter { (token, jid) -> token.length > 1 && jid.isNotBlank() }
+        .sortedByDescending { (token, _) -> token.length }
+    for ((token, jid) in ordered) {
+        val bareUser = jid.substringBefore("@").substringBefore(":")
+        if (bareUser.isBlank()) continue
+        val pattern = Regex("""(?<![\p{L}\p{N}])${Regex.escape(token)}(?![\p{L}\p{N}])""")
+        if (!pattern.containsMatchIn(wireText)) continue
+        wireText = pattern.replace(wireText) { "@$bareUser" }
+        mentionedJids.add(jid)
     }
     return wireText to mentionedJids.joinToString(",")
 }

@@ -1032,6 +1032,10 @@
     <string name="contact_info_restricted_chat">دردشة مقيدة</string>
     <string name="contact_info_lock_and_hide_this_chat_on">قفل هذه الدردشة وإخفاؤها على هذا الجهاز.</string>
     <string name="contact_info_chat_lock">قفل الدردشة</string>
+    <string name="locked_chat_gate_title">هذه الدردشة مقفلة</string>
+    <string name="locked_chat_gate_unlock">فتح الدردشة</string>
+    <string name="locked_chat_gate_secret_code_label">الرمز السري</string>
+    <string name="locked_chat_gate_wrong_code">هذا الرمز غير صحيح</string>
     <string name="contact_info_signals_end_to_end_encrypted_protocol">بروتوكول Signal للتشفير التام نشط</string>
     <string name="contact_info_messages_and_calls_are_end_to">الرسائل والمكالمات مشفرة تمامًا. معرفة المزيد</string>
     <string name="contact_info_encryption">التشفير</string>
