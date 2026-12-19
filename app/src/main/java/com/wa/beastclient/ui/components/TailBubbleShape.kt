@@ -1,6 +1,9 @@
 package com.wa.beastclient.ui.components
 
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
@@ -8,6 +11,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.addOutline
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -101,6 +106,26 @@ class TailBubbleShape(
             }
         }
         return Outline.Generic(path)
+    }
+}
+
+/**
+ * Clips a message bubble to [shape].
+ *
+ * `Modifier.clip` also tests every touch against the shape. For a rounded shape Compose does that
+ * with plain math, but for a path like [TailBubbleShape] it intersects the path with a 0.01 px
+ * square, and from 8,192 px down that always comes out empty: the bottom of a tall message
+ * stopped taking taps and long presses (#559, #623). So the tail bubble clips only what is
+ * drawn (its color, ripple and content) and leaves touches alone; other shapes clip as before.
+ */
+fun Modifier.clipBubble(shape: Shape): Modifier =
+    if (shape is TailBubbleShape) clipDrawingTo(shape) else clip(shape)
+
+private fun Modifier.clipDrawingTo(shape: Shape): Modifier = drawWithCache {
+    val outline = shape.createOutline(size, layoutDirection, this)
+    val path = Path().apply { addOutline(outline) }
+    onDrawWithContent {
+        clipPath(path) { this@onDrawWithContent.drawContent() }
     }
 }
 

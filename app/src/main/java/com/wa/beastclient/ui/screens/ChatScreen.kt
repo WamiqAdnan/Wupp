@@ -345,6 +345,7 @@ import androidx.compose.ui.graphics.TransformOrigin
 import com.wa.beastclient.domain.appearance.HomeAppearanceManager
 import com.wa.beastclient.ui.components.TypingDots
 import com.wa.beastclient.ui.components.styledBubbleShape
+import com.wa.beastclient.ui.components.clipBubble
 import com.wa.beastclient.ui.motion.WuppMotion
 import com.wa.beastclient.ui.components.CallMessageCard
 import com.wa.beastclient.ui.components.parseCallLog
@@ -7678,7 +7679,8 @@ internal fun MessageBubbleRow(
                 .onGloballyPositioned { coords ->
                     onBubbleBoundsChanged?.invoke(coords.boundsInRoot(), shape)
                 }
-                .clip(shape)
+                // Not clip(shape): with the tail, touches far down a tall bubble missed (#559).
+                .clipBubble(shape)
                 .background(bubbleColor)
                 .then(if (outlineBubbles && !isBareMedia) Modifier.border(1.2.dp, bubbleBorderColor, shape) else Modifier)
                 .combinedClickable(
