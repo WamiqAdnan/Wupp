@@ -642,6 +642,7 @@
     <string name="chat_text_direction_rtl">De derecha a izquierda</string>
     <string name="chat_text_direction_ltr">De izquierda a derecha</string>
     <string name="chat_open_link_action">Abrir enlace: %1$s</string>
+    <string name="chat_open_mention_action">Ver a %1$s</string>
     <string name="chat_read_more">Leer más</string>
     <string name="chat_paste_image">Pegar imagen</string>
     <!-- BEGIN generated: new -->

@@ -247,6 +247,7 @@ fun InlineTimestampMessage(
     }
     val displayText = resolvedMentions.text
     val mentionTokens = resolvedMentions.tokens
+    val mentionJids = resolvedMentions.jids
     val timeText = formatMessageClock(msg.timestamp, includeSeconds = showSeconds, use24Hour = use24Hour)
     val linkColor = colors.accentGreen
     val codeBg = colors.elevatedBar.copy(alpha = 0.65f)
@@ -260,13 +261,14 @@ fun InlineTimestampMessage(
         null
     }
     val readMoreLabel = stringResource(R.string.chat_read_more)
-    val styledText = androidx.compose.runtime.remember(displayText, shortText, msg.mentionsCsv, mentionTokens, linkColor, codeBg, emojiFamily, readMoreLabel) {
+    val styledText = androidx.compose.runtime.remember(displayText, shortText, msg.mentionsCsv, mentionTokens, mentionJids, linkColor, codeBg, emojiFamily, readMoreLabel) {
         val body = formatWhatsAppBody(
             text = shortText ?: displayText,
             linkColor = linkColor,
             codeBg = codeBg,
             highlightMentions = msg.mentionsCsv.isNotBlank(),
-            mentionTokens = mentionTokens
+            mentionTokens = mentionTokens,
+            mentionJids = mentionJids
         )
         if (shortText == null) {
             body.withEmojiFont(emojiFamily)
@@ -738,8 +740,16 @@ internal fun findPhoneLinks(text: String): List<Pair<IntRange, String>> =
         if (digits.length in 7..15) m.range to digits else null
     }.toList()
 
-/** Message text with mentions swapped for names, plus each `@token` that is a real mention. */
-internal data class ResolvedMentions(val text: String, val tokens: List<String>)
+/**
+ * Message text with mentions swapped for names, plus each `@token` that is a real mention.
+ * [jids] says who each token is, so a tap on it can open that person (#795). A name that two
+ * different people resolve to is left out, so a tap never opens the wrong person.
+ */
+internal data class ResolvedMentions(
+    val text: String,
+    val tokens: List<String>,
+    val jids: Map<String, String> = emptyMap()
+)
 
 /**
  * Replaces raw `@<jid_user>` placeholders in message text using resolved display names from [mentionsCsv].
@@ -763,6 +773,14 @@ internal fun resolveMentions(
     var result = text
     val tokens = LinkedHashSet<String>()
     val seenUsers = HashSet<String>()
+    val jids = HashMap<String, String>()
+    val ambiguous = HashSet<String>()
+    fun noteJid(token: String, jid: String) {
+        // @everyone (the group's own jid) isn't a person, so it gets no tap.
+        if (jid.endsWith("@g.us", ignoreCase = true)) return
+        val known = jids[token]
+        if (known == null) jids[token] = jid else if (known != jid) ambiguous += token
+    }
     for (rawJid in mentionsCsv.split(',')) {
         val cleanJid = rawJid.trim()
         if (cleanJid.isBlank()) continue
@@ -777,12 +795,15 @@ internal fun resolveMentions(
         }
         if (resolved.isBlank() || resolved == bareUser) {
             tokens += "@$bareUser"
+            noteJid("@$bareUser", cleanJid)
             continue
         }
         result = pattern.replace(result) { "@$resolved" }
         tokens += "@$resolved"
+        noteJid("@$resolved", cleanJid)
     }
-    return ResolvedMentions(result, tokens.sortedByDescending { it.length })
+    ambiguous.forEach { jids.remove(it) }
+    return ResolvedMentions(result, tokens.sortedByDescending { it.length }, jids)
 }
 
 /**
@@ -828,10 +849,13 @@ fun formatWhatsAppBody(
     linkColor: Color,
     codeBg: Color,
     highlightMentions: Boolean = false,
-    mentionTokens: List<String> = emptyList()
+    mentionTokens: List<String> = emptyList(),
+    /** Who each token in [mentionTokens] is; those mentions get a [MESSAGE_MENTION_TAG] for taps. */
+    mentionJids: Map<String, String> = emptyMap()
 ): AnnotatedString {
     if (text.isEmpty()) return AnnotatedString("")
     val tokens = if (highlightMentions) mentionTokens else emptyList()
+    val jids = if (highlightMentions) mentionJids else emptyMap()
     return buildAnnotatedString {
         var pos = 0
         // URLs first; phone numbers only where they don't sit inside a URL. A mention shown as a
@@ -852,7 +876,8 @@ fun formatWhatsAppBody(
                     text.substring(pos, range.first),
                     codeBg,
                     mentionColor = if (highlightMentions) linkColor else null,
-                    mentionTokens = tokens
+                    mentionTokens = tokens,
+                    mentionJids = jids
                 )
             }
             val matchText = text.substring(range)
@@ -881,7 +906,8 @@ fun formatWhatsAppBody(
                 text.substring(pos),
                 codeBg,
                 mentionColor = if (highlightMentions) linkColor else null,
-                mentionTokens = tokens
+                mentionTokens = tokens,
+                mentionJids = jids
             )
         }
     }
@@ -892,7 +918,8 @@ private fun appendFormattedSegment(
     segment: String,
     codeBg: Color,
     mentionColor: Color? = null,
-    mentionTokens: List<String> = emptyList()
+    mentionTokens: List<String> = emptyList(),
+    mentionJids: Map<String, String> = emptyMap()
 ) {
     var i = 0
     val n = segment.length
@@ -913,9 +940,14 @@ private fun appendFormattedSegment(
             val prevOk = i == 0 || isMentionLead(segment[i - 1])
             val knownLength = if (prevOk) knownMentionLengthAt(segment, i, mentionTokens) else 0
             if (knownLength > 0) {
+                // #795: tag the mention with who it is, so a tap opens that person. Like links, a
+                // plain tagged range, so a long press still reaches the bubble.
+                val jid = mentionJids[segment.substring(i, i + knownLength)]
+                val tagIndex = jid?.let { builder.pushStringAnnotation(MESSAGE_MENTION_TAG, it) }
                 builder.withStyle(SpanStyle(color = mentionColor, fontWeight = FontWeight.SemiBold)) {
                     append(segment, i, i + knownLength)
                 }
+                tagIndex?.let { builder.pop(it) }
                 i += knownLength
                 continue
             }

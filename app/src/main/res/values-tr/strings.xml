@@ -298,6 +298,7 @@
     <string name="chat_text_direction_rtl">Sağdan sola</string>
     <string name="chat_text_direction_ltr">Soldan sağa</string>
     <string name="chat_open_link_action">Bağlantıyı aç: %1$s</string>
+    <string name="chat_open_mention_action">Görüntüle: %1$s</string>
     <string name="chat_read_more">Devamını oku</string>
     <string name="chat_paste_image">Resmi yapıştır</string>
     <!-- BEGIN generated: new -->

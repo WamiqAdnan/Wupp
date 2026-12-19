@@ -643,6 +643,7 @@
     <string name="chat_text_direction_rtl">Da destra a sinistra</string>
     <string name="chat_text_direction_ltr">Da sinistra a destra</string>
     <string name="chat_open_link_action">Apri link: %1$s</string>
+    <string name="chat_open_mention_action">Visualizza %1$s</string>
     <string name="chat_read_more">Leggi tutto</string>
     <string name="chat_paste_image">Incolla immagine</string>
     <!-- BEGIN generated: new -->

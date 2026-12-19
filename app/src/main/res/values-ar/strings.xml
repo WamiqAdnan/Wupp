@@ -617,6 +617,7 @@
     <string name="chat_text_direction_rtl">من اليمين لليسار</string>
     <string name="chat_text_direction_ltr">من اليسار لليمين</string>
     <string name="chat_open_link_action">فتح الرابط: %1$s</string>
+    <string name="chat_open_mention_action">عرض %1$s</string>
     <string name="chat_read_more">قراءة المزيد</string>
     <string name="chat_paste_image">لصق صورة</string>
     <string name="shortcut_new_chat_short">دردشة جديدة</string>

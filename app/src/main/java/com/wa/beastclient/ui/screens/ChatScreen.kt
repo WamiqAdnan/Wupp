@@ -1701,6 +1701,42 @@ fun ChatScreen(
         loader
     }
 
+    // #795: a tap on an @mention in a group opens that person's sheet (message, call, info),
+    // the same sheet a tap on a sender's name opens, like WhatsApp. While picking messages the
+    // tap stays a pick, and your own mention opens nothing; then it returns false.
+    val mentionTapNow: (String) -> Boolean = { mentionJid ->
+        val picking = actionMenuTarget != null || selectedMessages.isNotEmpty()
+        if (picking || chat?.isGroup != true || isChannel) {
+            false
+        } else {
+            val info = ParticipantDisplayResolver.resolve(
+                rawJidOrText = mentionJid,
+                ownJid = bridgeStatus.ownJid,
+                ownLid = bridgeStatus.ownLid,
+                participantMeta = participantMeta,
+                chatsByJid = chatsByJid,
+                contactsByJid = contactsByJid,
+                senderPushByJid = senderPushByJid,
+                lidToPn = WaRealtimeService.persistedLidToPn,
+                prefixPushWithTilde = false
+            )
+            val isSelf = info.isSelf || StealthMatrixManager.isSelfChatJid(mentionJid, bridgeStatus.ownJid)
+            if (!isSelf) {
+                participantPopupTarget = ParticipantPopupTarget(
+                    jid = info.canonicalJid.ifBlank { mentionJid },
+                    name = info.primary.removePrefix("~ ").trim().ifBlank { mentionJid.substringBefore("@") },
+                    avatarPath = info.avatarPath?.takeIf { it.isNotBlank() },
+                    phoneDisplay = info.secondaryPhone,
+                    altJid = info.altJid
+                )
+            }
+            !isSelf
+        }
+    }
+    val latestMentionTap = rememberUpdatedState(mentionTapNow)
+    // Stable, so providing it never redraws the whole message list; it always runs the latest one.
+    val openMentionedPerson: (String) -> Boolean = remember { { jid -> latestMentionTap.value(jid) } }
+
     var selectTextTarget by remember(chatJid) { mutableStateOf<ChatMessage?>(null) }
     selectTextTarget?.let { target ->
         val selectableText = target.body.ifBlank { target.audioTranscript.orEmpty() }
@@ -2709,7 +2745,8 @@ fun ChatScreen(
                 ) {
                     CompositionLocalProvider(
                         LocalReadMore provides readMore,
-                        com.wa.beastclient.ui.components.LocalFullMessageText provides fullMessageTextLoader
+                        com.wa.beastclient.ui.components.LocalFullMessageText provides fullMessageTextLoader,
+                        com.wa.beastclient.ui.components.LocalMessageMentionTap provides openMentionedPerson
                     ) {
                     LazyColumn(
                         state = listState,
