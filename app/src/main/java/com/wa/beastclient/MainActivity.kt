@@ -33,6 +33,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -299,6 +300,9 @@ open class MainActivity : FragmentActivity() {
             val showUpdatePrompt by vm.showUpdatePrompt.collectAsStateWithLifecycle()
             var setupDone by remember { mutableStateOf(initialSetupDone) }
             val backStack = rememberNavBackStack(WuppRoute.Home)
+            var lastAccountGeneration by rememberSaveable {
+                mutableLongStateOf(accountGeneration)
+            }
             // Tell the slow-frame log which screen is showing.
             val perfScreen = com.wa.beastclient.ui.navigation.perfScreenLabel(backStack.lastOrNull())
             LaunchedEffect(perfScreen) {
@@ -371,7 +375,12 @@ open class MainActivity : FragmentActivity() {
             }
 
             LaunchedEffect(accountGeneration) {
-                WuppBackStackOps.resetToHome(backStack)
+                WuppBackStackOps.resetToHomeOnAccountGenerationChange(
+                    backStack,
+                    lastAccountGeneration,
+                    accountGeneration
+                )
+                lastAccountGeneration = accountGeneration
             }
 
             LaunchedEffect(appLockConfig) {

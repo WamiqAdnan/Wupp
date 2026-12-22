@@ -67,4 +67,26 @@ class WuppRoutesTest {
         WuppBackStackOps.resetToHome(stack)
         assertEquals(listOf(WuppRoute.Home), stack)
     }
+
+    @Test
+    fun accountGenerationResetPreservesStackUntilAccountChanges() {
+        val stack = mutableListOf<NavKey>(
+            WuppRoute.Home,
+            WuppRoute.Chat("111@s.whatsapp.net"),
+            WuppRoute.ContactInfo("111@s.whatsapp.net")
+        )
+
+        assertFalse(WuppBackStackOps.resetToHomeOnAccountGenerationChange(stack, 4L, 4L))
+        assertEquals(
+            listOf(
+                WuppRoute.Home,
+                WuppRoute.Chat("111@s.whatsapp.net"),
+                WuppRoute.ContactInfo("111@s.whatsapp.net")
+            ),
+            stack
+        )
+
+        assertTrue(WuppBackStackOps.resetToHomeOnAccountGenerationChange(stack, 4L, 5L))
+        assertEquals(listOf(WuppRoute.Home), stack)
+    }
 }

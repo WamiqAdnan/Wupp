@@ -38,6 +38,16 @@ object WuppBackStackOps {
         backStack.add(WuppRoute.Home)
     }
 
+    fun resetToHomeOnAccountGenerationChange(
+        backStack: MutableList<NavKey>,
+        previousGeneration: Long,
+        currentGeneration: Long
+    ): Boolean {
+        if (previousGeneration == currentGeneration) return false
+        resetToHome(backStack)
+        return true
+    }
+
     /**
      * Opens [chatJid] on top of [WuppRoute.Home], replacing any previous chat/contact-info
      * stack so pressing Back from a chat always returns cleanly to Home.
