@@ -1,0 +1,372 @@
+Tell our other devices who a new chat is with.
+
+WhatsApp Web puts the peer's LID (peer_recipient_lid) on a message it sends to a phone number.
+The engine only did the reverse, so the phone could show that message in a chat of its own.
+
+Made for whatsapp-rust 42d44661 (MIT license). Delete this file once the pinned engine includes the change.
+
+diff --git a/src/retry.rs b/src/retry.rs
+index a81bf72f..914fee74 100644
+--- a/src/retry.rs
++++ b/src/retry.rs
+@@ -3822,11 +3822,11 @@ impl Client {
+                 .lid
+                 .as_ref()
+                 .is_some_and(|lid| wire_requester_user.is_same_chat_as(lid));
+-        let peer_recipient_pn = if matches!(route, RetransmissionRoute::Direct)
++        let peer_recipient_alt = if matches!(route, RetransmissionRoute::Direct)
+             && requester_is_own_device
+             && let Some(chat) = recipient.as_ref()
+         {
+-            self.resolve_peer_recipient_pn(chat).await
++            self.resolve_peer_recipient_alt(chat).await
+         } else {
+             None
+         };
+@@ -3973,8 +3973,9 @@ impl Client {
+             guard,
+         )
+         .await?;
+-        if let Some(phone) = peer_recipient_pn {
+-            node.attrs.insert("peer_recipient_pn", phone);
++        if let Some(alt) = peer_recipient_alt {
++            node.attrs
++                .insert(wacore::send::peer_recipient_attr(&alt), alt);
+         }
+         if let Some(retry) = scheduled {
+             retry.kind.apply_retry(&mut node);
+diff --git a/src/send/mod.rs b/src/send/mod.rs
+index 6132e114..72692bfc 100644
+--- a/src/send/mod.rs
++++ b/src/send/mod.rs
+@@ -4248,7 +4248,7 @@ impl Client {
+         let device = self.persistence_manager.get_device_snapshot();
+         let own = device.pn.as_ref().ok_or(SendError::NotLoggedIn)?;
+         let to = dm_stanza_to(recipient_bare, chat);
+-        let peer_recipient_pn = self.resolve_peer_recipient_pn(&to).await;
++        let peer_recipient_alt = self.resolve_peer_recipient_alt(&to).await;
+         let mut eligible = Vec::with_capacity(uncovered.len());
+         for target in uncovered {
+             if scheduled.identity.unchanged_for(self, &target.user).await {
+@@ -4312,7 +4312,7 @@ impl Client {
+                     own_lid: device.lid.as_ref(),
+                     account: device.account.as_deref(),
+                     to: &to,
+-                    peer_recipient_pn: peer_recipient_pn.as_ref(),
++                    peer_recipient_alt: peer_recipient_alt.as_ref(),
+                     message: &scheduled.message,
+                     message_id,
+                     edit: edit.as_ref(),
+@@ -6307,8 +6307,8 @@ impl Client {
+ 
+             let stanza_to = dm_stanza_to(&recipient_bare, to);
+ 
+-            let peer_recipient_pn = if !is_status_addon {
+-                self.resolve_peer_recipient_pn(&stanza_to).await
++            let peer_recipient_alt = if !is_status_addon {
++                self.resolve_peer_recipient_alt(&stanza_to).await
+             } else {
+                 None
+             };
+@@ -6464,7 +6464,7 @@ impl Client {
+                 own_lid: device_snapshot.lid.as_ref(),
+                 account: device_snapshot.account.as_deref(),
+                 to: &stanza_to,
+-                peer_recipient_pn: peer_recipient_pn.as_ref(),
++                peer_recipient_alt: peer_recipient_alt.as_ref(),
+                 message: effective_message,
+                 message_id: request_id,
+                 edit: edit.as_ref(),
+@@ -6652,7 +6652,7 @@ impl Client {
+                 own_lid: Some(own_lid),
+                 account: device_snapshot.account.as_deref(),
+                 to,
+-                peer_recipient_pn: None,
++                peer_recipient_alt: None,
+                 message,
+                 message_id: request_id,
+                 edit: None,
+@@ -6883,25 +6883,33 @@ impl Client {
+         keys
+     }
+ 
+-    pub(crate) async fn resolve_peer_recipient_pn(&self, chat: &Jid) -> Option<Jid> {
+-        if !chat.is_lid() {
+-            return None;
+-        }
++    /// The peer's other address for a 1:1 chat: its number when `chat` is a
++    /// LID, its LID when `chat` is a number (WA Web's `accountLid`).
++    pub(crate) async fn resolve_peer_recipient_alt(&self, chat: &Jid) -> Option<Jid> {
+         let own = self.persistence_manager.get_device_snapshot();
+-        if own
+-            .lid
+-            .as_ref()
+-            .is_some_and(|lid| lid.is_same_chat_as(chat))
+-        {
+-            return own.pn.as_ref().map(Jid::to_non_ad);
++        let (own_here, own_there) = if chat.is_lid() {
++            (&own.lid, &own.pn)
++        } else if chat.is_pn() {
++            (&own.pn, &own.lid)
++        } else {
++            return None;
++        };
++        if own_here.as_ref().is_some_and(|me| me.is_same_chat_as(chat)) {
++            return own_there.as_ref().map(Jid::to_non_ad);
+         }
+         // PN aliases can outlive a phone change. Web resolves from the final
+         // LID's reverse mapping, never from the caller's original PN alias.
+         match self.get_lid_pn_entry(chat).await {
+-            Ok(entry) => entry.map(|entry| Jid::pn(&*entry.phone_number)),
++            Ok(entry) => entry.map(|entry| {
++                if chat.is_lid() {
++                    Jid::pn(&*entry.phone_number)
++                } else {
++                    Jid::lid(&*entry.lid)
++                }
++            }),
+             Err(error) => {
+                 log::warn!(
+-                    "LID-PN lookup failed for {}, sending without peer_recipient_pn: {error:?}",
++                    "LID-PN lookup failed for {}, sending without its other address: {error:?}",
+                     chat.observe()
+                 );
+                 None
+@@ -15961,7 +15969,7 @@ mod tests {
+     #[tokio::test]
+     async fn dm_from_unmigrated_account_addresses_outer_to_by_pn() {
+         let client = crate::test_utils::create_test_client_with_name("pn_dm_to").await;
+-        let (peer_pn, _peer_lid) = seed_dm_wire_namespace_state(&client).await;
++        let (peer_pn, peer_lid) = seed_dm_wire_namespace_state(&client).await;
+ 
+         let request_id = "PN_DM_TO_1";
+         let waiter = client
+@@ -16005,6 +16013,13 @@ mod tests {
+             node.attrs().optional_string("peer_recipient_pn").is_none(),
+             "a PN-addressed DM already names the number"
+         );
++        // Our other devices file chats by LID, so they need it to match this
++        // message to the person instead of opening a second chat.
++        assert_eq!(
++            node.attrs().optional_jid("peer_recipient_lid"),
++            Some(peer_lid.to_non_ad()),
++            "a PN-addressed DM must carry the peer's LID"
++        );
+         assert_eq!(
+             to_jid.user.as_str(),
+             peer_pn.user.as_str(),
+diff --git a/src/send/tests/dm_peer_identity_tests.rs b/src/send/tests/dm_peer_identity_tests.rs
+index 3ea17a3a..f441d3ea 100644
+--- a/src/send/tests/dm_peer_identity_tests.rs
++++ b/src/send/tests/dm_peer_identity_tests.rs
+@@ -197,18 +197,19 @@ async fn lid_dm_without_known_phone_omits_phone_attributes() {
+ }
+ 
+ #[tokio::test]
+-async fn pn_wire_dm_omits_peer_phone_for_pn_and_lid_callers() {
++async fn pn_wire_dm_names_the_peer_lid_for_pn_and_lid_callers() {
+     for use_lid in [false, true] {
+         let client = crate::test_utils::create_test_client().await;
+         let (phone, lid) = seed_dm_wire_namespace_state(&client).await;
+         let node = capture(
+             &client,
+-            if use_lid { lid } else { phone.clone() },
++            if use_lid { lid.clone() } else { phone.clone() },
+             &text(),
+             "PN_PEER_PHONE",
+         )
+         .await;
+         assert_eq!(node.attrs().optional_jid("to"), Some(phone));
++        assert_eq!(node.attrs().optional_jid("peer_recipient_lid"), Some(lid));
+         assert!(node.attrs().optional_jid("peer_recipient_pn").is_none());
+     }
+ }
+@@ -235,6 +236,7 @@ async fn status_reaction_omits_peer_phone_even_with_known_mapping() {
+         "STATUS_PEER_PHONE",
+     )
+     .await;
++    assert!(node.attrs().optional_jid("peer_recipient_lid").is_none());
+     assert!(node.attrs().optional_jid("peer_recipient_pn").is_none());
+ }
+ 
+@@ -291,10 +293,10 @@ async fn capture_retry(
+ }
+ 
+ #[tokio::test]
+-async fn own_device_retry_omits_phone_for_pn_or_unknown_lid_chat() {
++async fn own_device_retry_names_the_lid_of_a_pn_chat_and_nothing_for_an_unknown_lid() {
+     for unknown_lid in [false, true] {
+         let client = crate::test_utils::create_test_client().await;
+-        let (phone, _) = seed_dm_wire_namespace_state(&client).await;
++        let (phone, lid) = seed_dm_wire_namespace_state(&client).await;
+         let chat = if unknown_lid {
+             Jid::lid("100000000000888")
+         } else {
+@@ -309,6 +311,10 @@ async fn own_device_retry_omits_phone_for_pn_or_unknown_lid_chat() {
+             .with_device(7);
+         let node = capture_retry(&client, &chat, &requester, Some(&chat)).await;
+         assert_eq!(node.attrs().optional_jid("recipient"), Some(chat));
++        assert_eq!(
++            node.attrs().optional_jid("peer_recipient_lid"),
++            (!unknown_lid).then_some(lid)
++        );
+         assert!(node.attrs().optional_jid("peer_recipient_pn").is_none());
+         assert!(node.attrs().optional_jid("recipient_pn").is_none());
+     }
+@@ -323,6 +329,7 @@ async fn remote_device_retry_does_not_carry_own_device_phone_metadata() {
+     assert_eq!(node.attrs().optional_jid("to"), Some(requester));
+     assert!(node.attrs().optional_jid("recipient").is_none());
+     assert!(node.attrs().optional_jid("peer_recipient_pn").is_none());
++    assert!(node.attrs().optional_jid("peer_recipient_lid").is_none());
+ }
+ 
+ #[tokio::test]
+diff --git a/wacore/benches/send_receive_benchmark.rs b/wacore/benches/send_receive_benchmark.rs
+index d5990810..4103fd44 100644
+--- a/wacore/benches/send_receive_benchmark.rs
++++ b/wacore/benches/send_receive_benchmark.rs
+@@ -965,7 +965,7 @@ fn run_dm_fanout(d: &mut DmFanoutData) {
+             own_lid: None,
+             account: Some(&d.account),
+             to: &d.to_jid,
+-            peer_recipient_pn: None,
++            peer_recipient_alt: None,
+             message: &d.msg,
+             message_id: "b-dm",
+             edit: None,
+diff --git a/wacore/src/send/dm.rs b/wacore/src/send/dm.rs
+index 747449d6..71b1e709 100644
+--- a/wacore/src/send/dm.rs
++++ b/wacore/src/send/dm.rs
+@@ -206,6 +206,16 @@ pub struct PreparedDmStanza {
+     pub message_secret: Option<[u8; crate::reporting_token::MESSAGE_SECRET_SIZE]>,
+ }
+ 
++/// WAWebSendMsgCreateFanoutStanza / WAWebSendMsgCreateDeviceStanza: the
++/// attribute naming the peer's other address says which namespace it is in.
++pub fn peer_recipient_attr(alt: &Jid) -> &'static str {
++    if alt.is_lid() {
++        "peer_recipient_lid"
++    } else {
++        "peer_recipient_pn"
++    }
++}
++
+ pub struct DmStanzaRequest<'a> {
+     pub own_jid: &'a Jid,
+     /// Our own LID, when known. Same value the fan-out was partitioned with, so
+@@ -214,11 +224,13 @@ pub struct DmStanzaRequest<'a> {
+     pub own_lid: Option<&'a Jid>,
+     pub account: Option<&'a wa::ADVSignedDeviceIdentity>,
+     pub to: &'a Jid,
+-    /// The peer's phone number, written as `peer_recipient_pn` on a
+-    /// LID-addressed stanza. The server relays it on our own companions' copy,
+-    /// which is how they learn the number behind a new LID chat; without it
+-    /// they show the peer as an unknown user. `None` leaves the attribute off.
+-    pub peer_recipient_pn: Option<&'a Jid>,
++    /// The peer's address in the other namespace: the phone number of a
++    /// LID-addressed chat (`peer_recipient_pn`) or the LID of a PN-addressed
++    /// one (`peer_recipient_lid`). The server relays it on our own companions'
++    /// copy, which is how they match a new chat to the person; without it they
++    /// show an unknown user or file the message in a separate chat. `None`
++    /// leaves the attribute off.
++    pub peer_recipient_alt: Option<&'a Jid>,
+     pub message: &'a wa::Message,
+     pub message_id: &'a str,
+     pub edit: Option<&'a crate::types::message::EditAttribute>,
+@@ -294,7 +306,7 @@ async fn prepare_dm_stanza_inner(
+         own_lid,
+         account,
+         to: to_jid,
+-        peer_recipient_pn,
++        peer_recipient_alt,
+         message,
+         message_id: request_id,
+         edit,
+@@ -528,8 +540,8 @@ async fn prepare_dm_stanza_inner(
+         .attr("id", request_id)
+         .attr("type", stanza_type);
+ 
+-    if let Some(pn) = peer_recipient_pn {
+-        stanza_builder = stanza_builder.attr("peer_recipient_pn", pn);
++    if let Some(alt) = peer_recipient_alt {
++        stanza_builder = stanza_builder.attr(peer_recipient_attr(alt), alt);
+     }
+ 
+     if let Some(edit_attr) = edit
+diff --git a/wacore/src/send/tests.rs b/wacore/src/send/tests.rs
+index 5a84f54b..f6657809 100644
+--- a/wacore/src/send/tests.rs
++++ b/wacore/src/send/tests.rs
+@@ -7698,7 +7698,7 @@ mod local_identity_change_on_send {
+                         own_lid: None,
+                         account: account_present.then_some(&account),
+                         to: &to,
+-                        peer_recipient_pn: None,
++                        peer_recipient_alt: None,
+                         message: &message,
+                         message_id: "DM_SINK_1",
+                         edit: None,
+@@ -7786,7 +7786,7 @@ mod local_identity_change_on_send {
+                     own_lid: None,
+                     account: None,
+                     to: &to,
+-                    peer_recipient_pn: None,
++                    peer_recipient_alt: None,
+                     message: &message,
+                     message_id: "DM_SINK_1",
+                     edit: None,
+@@ -8021,7 +8021,7 @@ mod local_identity_change_on_send {
+                     own_lid: Some(&own_jid),
+                     account: None,
+                     to: &to,
+-                    peer_recipient_pn: None,
++                    peer_recipient_alt: None,
+                     message: &original_msg,
+                     message_id: "WASA_OVERRIDE_1",
+                     edit: None,
+@@ -8104,7 +8104,7 @@ mod local_identity_change_on_send {
+                     own_lid: Some(&own_jid),
+                     account: None,
+                     to: &to,
+-                    peer_recipient_pn: None,
++                    peer_recipient_alt: None,
+                     message: &msg_with_mci,
+                     message_id: "WASA_OVERRIDE_2",
+                     edit: None,
+@@ -8157,7 +8157,7 @@ mod local_identity_change_on_send {
+                     own_lid: Some(&own_jid),
+                     account: None,
+                     to: &to,
+-                    peer_recipient_pn: None,
++                    peer_recipient_alt: None,
+                     message: &msg_with_mci,
+                     message_id: "WASA_OVERRIDE_3",
+                     edit: None,
+@@ -8227,7 +8227,7 @@ mod local_identity_change_on_send {
+                     own_lid: Some(&own_jid),
+                     account: None,
+                     to: &to,
+-                    peer_recipient_pn: None,
++                    peer_recipient_alt: None,
+                     message: &original_msg,
+                     message_id: "WASA_OVERRIDE_4",
+                     edit: None,
+@@ -8303,7 +8303,7 @@ mod local_identity_change_on_send {
+                     own_lid: None,
+                     account: None,
+                     to,
+-                    peer_recipient_pn: None,
++                    peer_recipient_alt: None,
+                     message: &message,
+                     message_id,
+                     edit: None,
+@@ -8382,7 +8382,7 @@ mod local_identity_change_on_send {
+                     own_lid: None,
+                     account: None,
+                     to: &recipient.to_non_ad(),
+-                    peer_recipient_pn: None,
++                    peer_recipient_alt: None,
+                     message: &message,
+                     message_id: "DM_NAMED_406",
+                     edit: None,

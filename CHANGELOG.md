@@ -12,6 +12,10 @@
 - "Read more" and long press work all the way down very long messages, in every bubble style.
 - Meta AI answers with code, tables or links show in full.
 - Messages you send get stuck on "Waiting for this message" less often on your other devices.
+- Deleting or clearing a chat in WhatsApp no longer takes newer messages with it in Wupp.
+- Clearing a chat in WhatsApp keeps your starred messages in Wupp too, if you chose that.
+- Your first message to someone new ends up in a separate chat in WhatsApp less often.
+- Deleting a chat in Wupp now deletes the right one in WhatsApp.
 
 ## [1.1.4] - 2026-12-17
 

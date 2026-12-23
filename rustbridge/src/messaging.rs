@@ -23,6 +23,7 @@ use crate::meta_db::{
     save_media_bytes, should_sync_newsletter, upsert_contact_meta, upsert_media_meta,
     MediaMetaRow,
 };
+use crate::recipient_lid::{learn_recipient_lid, synced_chat_jid};
 use crate::runtime::{looks_like_rate_limit_error, now_millis, now_secs, BridgeRuntime};
 
 pub enum NormalizedItem {
@@ -2211,6 +2212,7 @@ pub async fn send_text_message(
         opts = opts.with_ephemeral_expiration(eph_secs);
     }
 
+    learn_recipient_lid(&client, &to).await;
     let result = client
         .send(SendRequest::new(&to, message).with_options(opts))
         .await
@@ -2257,6 +2259,7 @@ pub async fn send_contact_message(
         opts = opts.with_ephemeral_expiration(eph_secs);
     }
 
+    learn_recipient_lid(&client, &to).await;
     let result = client
         .send(SendRequest::new(&to, message).with_options(opts))
         .await
@@ -2318,6 +2321,7 @@ pub async fn send_location_message(
         opts = opts.with_ephemeral_expiration(eph_secs);
     }
 
+    learn_recipient_lid(&client, &to).await;
     let result = client
         .send(SendRequest::new(&to, message).with_options(opts))
         .await
@@ -2775,6 +2779,7 @@ pub async fn send_media_message(
         opts = opts.with_ephemeral_expiration(eph_secs);
     }
 
+    learn_recipient_lid(&client, &to).await;
     // The album's first item sends the album message first, so WhatsApp knows how many items to
     // wait for and shows them in one bubble (#622). A retry sends it again with the same id,
     // which WhatsApp treats as the same message.
@@ -3358,7 +3363,7 @@ pub async fn delete_chat_remote(
     let client = runtime
         .client_arc()
         .ok_or_else(|| "client not connected".to_string())?;
-    let chat = parse_jid_flexible(chat_jid_str)?;
+    let chat = synced_chat_jid(runtime, parse_jid_flexible(chat_jid_str)?).await;
     let ts_secs = if last_timestamp_ms > 0 {
         last_timestamp_ms / 1000
     } else {
@@ -3607,6 +3612,7 @@ pub async fn send_status_reply(
     if eph_secs > 0 {
         opts = opts.with_ephemeral_expiration(eph_secs);
     }
+    learn_recipient_lid(&client, &author).await;
     let result = client
         .send(SendRequest::new(&author, msg).with_options(opts))
         .await

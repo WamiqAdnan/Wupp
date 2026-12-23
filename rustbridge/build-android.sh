@@ -43,6 +43,34 @@ export CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER="$NDK_BIN/x86_64-linux-android26
 ABIS="${WUPP_RUST_ABIS:-arm64-v8a}"
 TARGET_DIR="${CARGO_TARGET_DIR:-$SCRIPT_DIR/target}"
 
+# engine-patches/ holds fixes the pinned engine doesn't have yet. If there are any, build from a
+# patched copy of that same engine commit. A patch that no longer fits stops the build.
+ENGINE_ARGS=()
+PATCHES=("$SCRIPT_DIR"/engine-patches/*.patch)
+if [[ -e "${PATCHES[0]}" ]]; then
+  ENGINE_DIR="$SCRIPT_DIR/target/patched-engine"
+  read -r ENGINE_URL ENGINE_REV < <(sed -n \
+    's/^whatsapp-rust = { git = "\([^"]*\)", rev = "\([^"]*\)".*/\1 \2/p' "$SCRIPT_DIR/Cargo.toml")
+  ENGINE_KEY="$(echo $ENGINE_REV $(git hash-object "${PATCHES[@]}"))"
+  if [[ "$(cat "$ENGINE_DIR/.patched" 2>/dev/null)" != "$ENGINE_KEY" ]]; then
+    rm -rf "$ENGINE_DIR"
+    git init -q "$ENGINE_DIR"
+    git -C "$ENGINE_DIR" fetch -q --depth 1 "$ENGINE_URL" "$ENGINE_REV"
+    git -C "$ENGINE_DIR" checkout -q FETCH_HEAD
+    git -C "$ENGINE_DIR" apply "${PATCHES[@]}"
+    echo "$ENGINE_KEY" > "$ENGINE_DIR/.patched"
+  fi
+  cat > "$ENGINE_DIR/.patched.toml" <<EOF
+[patch."$ENGINE_URL"]
+whatsapp-rust = { path = "$ENGINE_DIR" }
+whatsapp-rust-sqlite-storage = { path = "$ENGINE_DIR/storages/sqlite-storage" }
+EOF
+  ENGINE_ARGS=(--config "$ENGINE_DIR/.patched.toml")
+  # Cargo notes the copy in Cargo.lock, so put the real one back afterwards.
+  cp "$SCRIPT_DIR/Cargo.lock" "$ENGINE_DIR/.Cargo.lock"
+  trap 'cp "$ENGINE_DIR/.Cargo.lock" "$SCRIPT_DIR/Cargo.lock"' EXIT
+fi
+
 for ABI in $ABIS; do
   case "$ABI" in
     arm64-v8a)
@@ -60,7 +88,7 @@ for ABI in $ABIS; do
       ;;
   esac
 
-  (cd "$SCRIPT_DIR" && cargo build --release --target "$TARGET" "$@")
+  (cd "$SCRIPT_DIR" && cargo build --release --target "$TARGET" "${ENGINE_ARGS[@]}" "$@")
   JNI_DIR="$REPO_ROOT/app/src/main/jniLibs/$ABI"
   mkdir -p "$JNI_DIR"
   cp "$TARGET_DIR/$TARGET/release/libwhatsbridge_rs.so" "$JNI_DIR/libwhatsbridge_rs.so"

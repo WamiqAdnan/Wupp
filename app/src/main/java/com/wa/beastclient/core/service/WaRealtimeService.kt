@@ -4307,55 +4307,14 @@ class WaRealtimeService : Service() {
                     targets.forEach { t -> dao.markChatUnreadLocally(t) }
                 }
             }
+            "STAR" -> StarredMessages.set(applicationContext, json.optString("id"), json.optBoolean("starred"))
             "DELETE_CHAT", "CLEAR_CHAT" -> {
-                val lastMsgTsMs = json.optLong("lastMessageTimestampMs", 0L)
-                val targets = listOfNotNull(
-                    jid.takeIf { it.isNotBlank() },
-                    altJid.takeIf { it.isNotBlank() && it != jid }
-                )
-                val latestTs = targets.mapNotNull { dao.getLatestMessageForChat(it)?.timestamp }.maxOrNull() ?: 0L
                 val mgr = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
-                targets.forEach { t ->
-                    if (lastMsgTsMs > 0L) {
-                        UnreadMentionManager.markMentionsSeenUpTo(t, lastMsgTsMs)
-                    } else {
-                        UnreadMentionManager.clearChatMentions(t)
-                    }
-                    runCatching { mgr?.cancel(notificationIdForChat(t)) }; refreshMessageGroupSummary(mgr)
+                val targets = listOf(jid, altJid).filter { it.isNotBlank() }.distinct()
+                applyPhoneDelete(applicationContext, dao, json, targets).forEach { t ->
+                    runCatching { mgr?.cancel(notificationIdForChat(t)) }
                 }
-
-                if (kind == "DELETE_CHAT" && !(lastMsgTsMs > 0L && latestTs > lastMsgTsMs + 1000L)) {
-                    targets.forEach { t ->
-                        dao.deleteMessagesForChat(t)
-                        dao.deleteChatRow(t)
-                    }
-                } else {
-                    targets.forEach { t ->
-                        if (lastMsgTsMs > 0L) {
-                            dao.deleteMessagesForChatUpTo(t, lastMsgTsMs)
-                        } else {
-                            dao.deleteMessagesForChat(t)
-                        }
-                        val remainingLatest = dao.getLatestMessageForChat(t)
-                        if (remainingLatest != null) {
-                            dao.updateChatPreviewAfterClear(
-                                chatJid = t,
-                                preview = remainingLatest.body.ifBlank { remainingLatest.msgType },
-                                type = remainingLatest.msgType,
-                                timestamp = remainingLatest.timestamp,
-                                unreadCount = 0
-                            )
-                        } else {
-                            dao.updateChatPreviewAfterClear(
-                                chatJid = t,
-                                preview = "",
-                                type = "UNKNOWN",
-                                timestamp = if (kind == "CLEAR_CHAT") latestTs else 0L,
-                                unreadCount = 0
-                            )
-                        }
-                    }
-                }
+                refreshMessageGroupSummary(mgr)
             }
         }
     }

@@ -12,6 +12,7 @@ mod meta_db;
 mod mobile_companion;
 mod pair_code;
 mod polls;
+mod recipient_lid;
 mod rich_response;
 mod runtime;
 mod scheduled;

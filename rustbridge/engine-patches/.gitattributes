@@ -1,0 +1,2 @@
+# Line endings must match the engine, also on Windows.
+*.patch -text

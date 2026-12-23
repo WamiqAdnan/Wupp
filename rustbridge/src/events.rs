@@ -31,6 +31,36 @@ async fn resolve_chat_alt_jid(client: &Client, jid: &Jid) -> String {
     }
 }
 
+/// What a delete or clear covers: everything up to a time (calls and notices can have a later one),
+/// plus the messages it names. Newer messages stay. Without a range it means "all so far".
+fn delete_range_json(
+    range: Option<&wa::sync_action_value::SyncActionMessageRange>,
+    made_at_ms: Option<i64>,
+) -> Value {
+    let Some(range) = range else {
+        return made_at_ms.map_or(Value::Null, |ms| json!({ "upToMs": ms, "noticesUpToMs": ms, "messageIds": [] }));
+    };
+    let up_to = range.last_message_timestamp.map_or(0, end_of_second_ms);
+    let notices_up_to = range.last_system_message_timestamp.map_or(0, end_of_second_ms).max(up_to);
+    let ids: Vec<&str> = range
+        .messages
+        .iter()
+        .filter_map(|m| m.key.as_option()?.id.as_deref())
+        .filter(|id| !id.is_empty())
+        .collect();
+    json!({ "upToMs": up_to, "noticesUpToMs": notices_up_to, "messageIds": ids })
+}
+
+/// Last millisecond of a unix second. Some apps put milliseconds in these fields; those stay.
+fn end_of_second_ms(ts: i64) -> i64 {
+    const FIRST_MS_VALUE: i64 = 100_000_000_000;
+    if ts >= FIRST_MS_VALUE {
+        ts
+    } else {
+        ts * 1000 + 999
+    }
+}
+
 fn format_wire_node_summary(node: Option<&whatsapp_rust::wacore_binary::Node>) -> String {
     let Some(node) = node else {
         return String::new();
@@ -776,6 +806,10 @@ pub async fn handle_sdk_event(runtime: Arc<BridgeRuntime>, event: Arc<Event>, cl
                     "jid": canonical_jid_str(&del.jid.to_string()),
                     "altJid": alt_jid,
                     "timestamp": del.timestamp.as_millis(),
+                    "range": delete_range_json(
+                        del.action.message_range.as_option(),
+                        del.action_timestamp.map(|t| t.as_millis()),
+                    ),
                 }),
             ).await;
         }
@@ -788,6 +822,22 @@ pub async fn handle_sdk_event(runtime: Arc<BridgeRuntime>, event: Arc<Event>, cl
                     "jid": canonical_jid_str(&clr.jid.to_string()),
                     "altJid": alt_jid,
                     "timestamp": clr.timestamp.as_millis(),
+                    "deleteStarred": clr.delete_starred,
+                    "range": delete_range_json(
+                        clr.action.message_range.as_option(),
+                        clr.action_timestamp.map(|t| t.as_millis()),
+                    ),
+                }),
+            ).await;
+        }
+        Event::StarUpdate(star) => {
+            runtime.emit_json_async(
+                "CHAT_META_UPDATE",
+                json!({
+                    "kind": "STAR",
+                    "jid": canonical_jid_str(&star.chat_jid.to_string()),
+                    "id": star.message_id,
+                    "starred": star.action.starred.unwrap_or(false),
                 }),
             ).await;
         }
@@ -1926,5 +1976,49 @@ mod server_ack_tests {
         assert!(server_ack_payload(&ack("C1", Some("call"), None)).is_none());
         assert!(server_ack_payload(&ack("X1", None, None)).is_none());
         assert!(server_ack_payload(&ack("", Some("message"), None)).is_none());
+    }
+}
+
+#[cfg(test)]
+mod delete_range_tests {
+    use super::*;
+    use wa::sync_action_value::{SyncActionMessage, SyncActionMessageRange};
+
+    fn named(id: &str) -> SyncActionMessage {
+        let mut key = wa::MessageKey::default();
+        key.id = Some(id.to_string());
+        let mut message = SyncActionMessage::default();
+        message.key = whatsapp_rust::waproto::protobuf::MessageField::some(key);
+        message
+    }
+
+    #[test]
+    fn a_range_keeps_its_time_and_messages() {
+        let mut range = SyncActionMessageRange::default();
+        range.last_message_timestamp = Some(1_700_000_000);
+        range.last_system_message_timestamp = Some(1_700_000_060);
+        range.messages = vec![named("M1"), named("")];
+        assert_eq!(
+            delete_range_json(Some(&range), Some(1_800_000_000_000)),
+            json!({ "upToMs": 1_700_000_000_999_i64, "noticesUpToMs": 1_700_000_060_999_i64, "messageIds": ["M1"] })
+        );
+    }
+
+    #[test]
+    fn notices_never_stop_before_the_messages() {
+        let mut range = SyncActionMessageRange::default();
+        range.last_message_timestamp = Some(1_700_000_000);
+        assert_eq!(delete_range_json(Some(&range), None)["noticesUpToMs"], 1_700_000_000_999_i64);
+    }
+
+    #[test]
+    fn milliseconds_are_not_multiplied_again() {
+        assert_eq!(end_of_second_ms(1_700_000_000_123), 1_700_000_000_123);
+    }
+
+    #[test]
+    fn without_a_range_it_covers_what_was_there_when_it_was_made() {
+        assert_eq!(delete_range_json(None, Some(5_000))["upToMs"], 5_000);
+        assert!(delete_range_json(None, None).is_null());
     }
 }

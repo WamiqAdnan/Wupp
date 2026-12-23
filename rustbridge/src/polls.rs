@@ -520,6 +520,7 @@ pub async fn send_poll(
     if !runtime.ghost_presence.load(std::sync::atomic::Ordering::Relaxed) {
         let _ = client.chatstate().send_paused(&to).await;
     }
+    crate::recipient_lid::learn_recipient_lid(&client, &to).await;
     let created = client
         .polls()
         .create(to.clone(), &q, &options, selectable)

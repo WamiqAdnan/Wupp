@@ -68,6 +68,9 @@ data class OutboxMediaRef(
 /** Maximum characters read per message body inside one CursorWindow row (Part A3.1, #645). */
 internal const val CURSOR_WINDOW_SAFE_BODY_CHARS: Int = 65_536
 
+/** Most ids to name in one query. Older Android versions stop at 999 values. */
+private const val IDS_PER_QUERY = 900
+
 /**
  * Contact projection that bounds `name` and `about_text` inside SQLite so oversized bios never
  * blow up Android's 2 MB `CursorWindow` (#645).
@@ -562,8 +565,81 @@ interface WaDao {
     @Query("DELETE FROM messages WHERE chat_jid = :chatJid")
     suspend fun deleteMessagesForChat(chatJid: String)
 
-    @Query("DELETE FROM messages WHERE chat_jid = :chatJid AND timestamp <= :maxTimestamp")
-    suspend fun deleteMessagesForChatUpTo(chatJid: String, maxTimestamp: Long)
+    /**
+     * Deletes what a delete on the phone covers: everything up to [upTo], calls and notices up to
+     * [noticesUpTo]. Your own messages carry this phone's clock, so they go up to [ownUpTo] too.
+     */
+    @Query(
+        "DELETE FROM messages WHERE chat_jid = :chatJid AND id NOT IN (:keepIds) AND (timestamp <= :upTo " +
+            "OR (is_from_me = 1 AND timestamp <= :ownUpTo) " +
+            "OR (msg_type IN ('CALL', 'SYSTEM') AND timestamp <= :noticesUpTo))"
+    )
+    suspend fun deleteMessagesUpTo(chatJid: String, upTo: Long, ownUpTo: Long, noticesUpTo: Long, keepIds: List<String>)
+
+    @Query("SELECT id FROM messages WHERE chat_jid = :chatJid AND id IN (:ids) LIMIT $IDS_PER_QUERY")
+    suspend fun getMessageIdsAmong(chatJid: String, ids: List<String>): List<String>
+
+    @Query("SELECT MAX(timestamp) FROM messages WHERE chat_jid = :chatJid AND is_from_me = 1 AND id IN (:ids)")
+    suspend fun getNewestOwnTimestampAmong(chatJid: String, ids: List<String>): Long?
+
+    @Query("DELETE FROM messages WHERE chat_jid = :chatJid AND id IN (:ids)")
+    suspend fun deleteMessagesByIds(chatJid: String, ids: List<String>)
+
+    @Query("SELECT EXISTS(SELECT 1 FROM messages WHERE chat_jid = :chatJid AND msg_type != 'SYSTEM')")
+    suspend fun hasAnyRealMessage(chatJid: String): Boolean
+
+    @Query("SELECT COUNT(*) FROM messages WHERE chat_jid = :chatJid AND is_from_me = 0 AND msg_type NOT IN ('CALL', 'SYSTEM')")
+    suspend fun countIncomingMessages(chatJid: String): Int
+
+    /**
+     * Applies "Delete chat" ([removeChat]) or "Clear chat" done in WhatsApp. It covers messages up
+     * to [upTo] plus the ones named in [messageIds]; anything newer stays, and so does the chat.
+     * Returns how many unread messages are left.
+     */
+    @Transaction
+    suspend fun applyDeleteFromPhone(
+        chatJid: String,
+        upTo: Long,
+        noticesUpTo: Long,
+        messageIds: List<String>,
+        keepIds: Set<String>,
+        removeChat: Boolean
+    ): Int {
+        val chat = getChat(chatJid)
+        val newestBefore = getLatestMessageForChat(chatJid)
+        // The chat moved on after the delete, but its messages haven't loaded yet.
+        if (newestBefore == null && chat != null && chat.lastMessageTimestamp > upTo) return chat.unreadCount
+
+        val ownUpTo = messageIds.chunked(IDS_PER_QUERY)
+            .mapNotNull { getNewestOwnTimestampAmong(chatJid, it) }
+            .maxOrNull() ?: 0L
+        val keepHere = keepIds.chunked(IDS_PER_QUERY).flatMap { getMessageIdsAmong(chatJid, it) }
+        deleteMessagesUpTo(chatJid, upTo, ownUpTo, noticesUpTo, keepHere)
+        (messageIds - keepIds).chunked(IDS_PER_QUERY).forEach { deleteMessagesByIds(chatJid, it) }
+
+        if (removeChat && !hasAnyRealMessage(chatJid)) {
+            deleteMessagesForChat(chatJid)
+            deleteChatRow(chatJid)
+            return 0
+        }
+        if (chat == null) return 0
+        val unreadLeft = minOf(chat.unreadCount, countIncomingMessages(chatJid))
+        val newestLeft = getLatestMessageForChat(chatJid)
+        if (newestLeft != null && newestLeft.id == newestBefore?.id) {
+            updateUnreadCount(chatJid, unreadLeft)
+        } else {
+            updateChatPreviewAfterClear(
+                chatJid = chatJid,
+                preview = newestLeft?.let { it.body.ifBlank { it.msgType } }.orEmpty(),
+                type = newestLeft?.msgType ?: "UNKNOWN",
+                // An emptied chat keeps its place in the list, like WhatsApp.
+                timestamp = newestLeft?.timestamp ?: newestBefore?.timestamp ?: chat.lastMessageTimestamp,
+                unreadCount = unreadLeft
+            )
+        }
+        if (chat.hasDeletedMessages || chat.hasEditedMessages) refreshChatHistoryFlags()
+        return unreadLeft
+    }
 
     @Query("DELETE FROM messages WHERE id = :messageId")
     suspend fun deleteMessageById(messageId: String)

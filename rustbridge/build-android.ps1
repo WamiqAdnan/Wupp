@@ -111,6 +111,42 @@ $RequestedAbis = if ($env:WUPP_RUST_ABIS) {
     @("arm64-v8a")
 }
 
+# engine-patches/ holds fixes the pinned engine doesn't have yet. If there are any, build from a
+# patched copy of that same engine commit. A patch that no longer fits stops the build.
+$EngineArgs = @()
+$Patches = @(Get-ChildItem (Join-Path $ScriptDir "engine-patches\*.patch"))
+if ($Patches) {
+    $EngineDir = Join-Path $ScriptDir "target\patched-engine"
+    function Invoke-EngineGit {
+        & git -C $EngineDir -c core.autocrlf=false -c core.longpaths=true @args
+        if ($LASTEXITCODE -ne 0) { throw "Patched engine: git $($args[0]) failed" }
+    }
+    $Pin = Select-String -Path (Join-Path $ScriptDir "Cargo.toml") -Pattern '^whatsapp-rust = \{ git = "([^"]*)", rev = "([^"]*)"'
+    $EngineUrl = $Pin.Matches[0].Groups[1].Value
+    $EngineRev = $Pin.Matches[0].Groups[2].Value
+    $EngineKey = "$EngineRev $(git hash-object $Patches.FullName)"
+    $Stamp = Join-Path $EngineDir ".patched"
+    if (-not (Test-Path $Stamp) -or ((Get-Content $Stamp) -ne $EngineKey)) {
+        if (Test-Path $EngineDir) { Remove-Item -Recurse -Force $EngineDir }
+        New-Item -ItemType Directory -Force -Path $EngineDir | Out-Null
+        Invoke-EngineGit init -q
+        Invoke-EngineGit fetch -q --depth 1 $EngineUrl $EngineRev
+        Invoke-EngineGit checkout -q FETCH_HEAD
+        Invoke-EngineGit apply $Patches.FullName
+        Set-Content $Stamp $EngineKey
+    }
+    $EnginePath = $EngineDir.Replace("\", "/")
+    $EngineConfig = Join-Path $EngineDir ".patched.toml"
+    @"
+[patch."$EngineUrl"]
+whatsapp-rust = { path = "$EnginePath" }
+whatsapp-rust-sqlite-storage = { path = "$EnginePath/storages/sqlite-storage" }
+"@ | Set-Content -Path $EngineConfig -Encoding ASCII
+    $EngineArgs = @("--config", $EngineConfig)
+    # Cargo notes the copy in Cargo.lock, so put the real one back afterwards.
+    Copy-Item (Join-Path $ScriptDir "Cargo.lock") (Join-Path $EngineDir ".Cargo.lock")
+}
+
 Push-Location $ScriptDir
 try {
     foreach ($Abi in $RequestedAbis) {
@@ -118,7 +154,7 @@ try {
             throw "Unsupported ABI in WUPP_RUST_ABIS: $Abi"
         }
         $Target = $AbiToTarget[$Abi]
-        & (Join-Path $CargoBin "cargo.exe") build --release --target $Target @args
+        & (Join-Path $CargoBin "cargo.exe") build --release --target $Target @EngineArgs @args
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
         $BuiltSo = Join-Path $TargetDir "$Target\release\libwhatsbridge_rs.so"
@@ -128,5 +164,6 @@ try {
         Write-Host "Copied $BuiltSo -> $JniDir\libwhatsbridge_rs.so ($((Get-Item $BuiltSo).Length) bytes)"
     }
 } finally {
+    if ($EngineArgs) { Copy-Item (Join-Path $EngineDir ".Cargo.lock") (Join-Path $ScriptDir "Cargo.lock") }
     Pop-Location
 }
