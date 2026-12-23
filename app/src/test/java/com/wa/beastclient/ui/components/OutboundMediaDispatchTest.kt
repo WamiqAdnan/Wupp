@@ -58,7 +58,7 @@ class OutboundMediaDispatchTest {
             resolveOutboundMediaDispatch("image/webp", OutboundQualityMode.STICKER, isVoiceNote = false)
         )
         assertEquals(
-            "VIDEO" to "gif",
+            "GIF" to "gif",
             resolveOutboundMediaDispatch("video/mp4", OutboundQualityMode.GIF, isVoiceNote = false)
         )
     }

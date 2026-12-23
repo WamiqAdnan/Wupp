@@ -63,6 +63,8 @@ import com.wa.beastclient.data.media.CustomStickerStore
 import com.wa.beastclient.data.media.EagerMediaVault
 import com.wa.beastclient.data.media.VoiceWaveform
 import com.wa.beastclient.data.media.OutboundQualityMode
+import com.wa.beastclient.data.media.OutboundVideoPreparer
+import com.wa.beastclient.data.media.OutboundVideoResult
 import com.wa.beastclient.data.media.SoundPoolManager
 import com.wa.beastclient.data.media.StickerFavoritesStore
 import com.wa.beastclient.domain.accounts.AccountManager
@@ -162,7 +164,7 @@ internal fun resolveOutboundMediaDispatch(
     isVoiceNote: Boolean
 ): Pair<String, String> = when {
     isVoiceNote -> "PTT" to qualityMode.wireValue
-    qualityMode == OutboundQualityMode.GIF -> "VIDEO" to OutboundQualityMode.GIF.wireValue
+    qualityMode == OutboundQualityMode.GIF -> "GIF" to OutboundQualityMode.GIF.wireValue
     qualityMode == OutboundQualityMode.STICKER || (mimeType.equals("image/webp", ignoreCase = true) && qualityMode.wireValue == "sticker") -> "STICKER" to "sticker"
     mimeType.startsWith("video/", ignoreCase = true) -> {
         val wireMode = if (qualityMode == OutboundQualityMode.ORIGINAL) {
@@ -336,6 +338,8 @@ class WaRealtimeService : Service() {
     /** Follow-up reconnects after a network change (A7.2); one at a time, restarted on each change. */
     @Volatile
     private var networkRecoveryJob: Job? = null
+    private var linkFinishJob: Job? = null
+    private var pairCodeExpiryJob: Job? = null
     private val pushnameCache = ConcurrentHashMap<String, String>()
     private val requestedAvatarJids = ConcurrentHashMap.newKeySet<String>()
     private val pendingAvatarBatch = ConcurrentHashMap.newKeySet<String>()
@@ -1429,6 +1433,24 @@ class WaRealtimeService : Service() {
         }
     }
 
+    /**
+     * Once you approve the link, WhatsApp restarts the connection and your phone waits for Wupp to
+     * come back on it. If the old connection died in the meantime (phones cut off apps in the
+     * background), nothing happened until the phone gave up and removed the link (#797). So when
+     * the restart doesn't come, connect again ourselves. Stops as soon as the link is done or gone.
+     */
+    private fun watchLinkFinish() {
+        acquireSyncWakeLock()
+        linkFinishJob?.cancel()
+        linkFinishJob = serviceScope.launch {
+            for (wait in LINK_FINISH_CHECKS_MS) {
+                delay(wait)
+                if (_bridgeStatus.value.connectionState != "PAIRED") break
+                runCatching { Whatsbridge.reconnectForNetworkRecovery() }
+            }
+        }
+    }
+
     private fun unregisterNetworkWatcher() {
         networkRecoveryJob?.cancel()
         networkRecoveryJob = null
@@ -1675,13 +1697,24 @@ class WaRealtimeService : Service() {
                 )
             }
             "PAIR_CODE" -> {
-                terminalSyncHalted = false
-                rateLimitedUntilElapsedMs = 0L
-                _bridgeStatus.value = _bridgeStatus.value.copy(
-                    latestPairCode = json.optString("code"),
-                    connectionState = "PAIR_CODE_READY",
-                    lastError = null
-                )
+                val code = json.optString("code")
+                pairCodeExpiryJob?.cancel()
+                if (code.isBlank()) {
+                    // The code on screen can't finish any more.
+                    _bridgeStatus.value = _bridgeStatus.value.copy(latestPairCode = null)
+                } else {
+                    terminalSyncHalted = false
+                    rateLimitedUntilElapsedMs = 0L
+                    _bridgeStatus.value = _bridgeStatus.value.copy(
+                        latestPairCode = code,
+                        connectionState = "PAIR_CODE_READY",
+                        lastError = null
+                    )
+                    pairCodeExpiryJob = serviceScope.launch {
+                        delay(json.optLong("validForMs", PAIR_CODE_VALID_MS))
+                        _bridgeStatus.value = _bridgeStatus.value.copy(latestPairCode = null)
+                    }
+                }
             }
             "CONNECTION_STATE" -> {
                 val st = json.optString("state", "DISCONNECTED")
@@ -1758,7 +1791,11 @@ class WaRealtimeService : Service() {
                     else -> st
                 }
                 val errSummary = when (st) {
-                    "LOGGED_OUT" -> formatLoggedOutErrorSummary(code, reason)
+                    "LOGGED_OUT" -> if (_bridgeStatus.value.connectionState == "PAIRED") {
+                        appString(R.string.wa_realtime_link_not_finished)
+                    } else {
+                        formatLoggedOutErrorSummary(code, reason)
+                    }
                     "TEMPORARY_BAN" -> appString(R.string.wa_realtime_temporary_ban, reason)
                     "CLIENT_OUTDATED" -> appString(R.string.wa_realtime_update_required_405_clientoutdated)
                     "RATE_LIMITED" -> appString(R.string.wa_realtime_rate_limited_cooling_down, reason)
@@ -1777,10 +1814,18 @@ class WaRealtimeService : Service() {
                     } else {
                         _bridgeStatus.value.latestQrCode
                     },
-                    latestPairCode = if (nextLoggedIn || st == "PAIRED" || st == "LOGGED_OUT") null else _bridgeStatus.value.latestPairCode,
+                    // A code outlives the QR codes as long as the connection it belongs to is up.
+                    latestPairCode = if (nextLoggedIn || st == "PAIRED" || st == "LOGGED_OUT" ||
+                        (st == "QR_EXPIRED" && json.optBoolean("disconnected", true))
+                    ) {
+                        null
+                    } else {
+                        _bridgeStatus.value.latestPairCode
+                    },
                     lastError = errSummary ?: if (st == "CONNECTED" || st == "PAIRED" || st == "QR_EXPIRED") null else _bridgeStatus.value.lastError,
                     hasPendingModeMigration = pendingViewOnceMigration != null
                 )
+                if (st == "PAIRED") watchLinkFinish()
                 if (st == "LOGGED_OUT") {
                     val isStaging = pendingViewOnceMigration != null
                     val stage = json.optString("stage", "")
@@ -2714,6 +2759,9 @@ class WaRealtimeService : Service() {
         }
         var msg = parseNormalizedMessage(json)
         if (msg.msgType == "UNKNOWN" && msg.body.isBlank() && !msg.isViewOnce) {
+            if (!msg.isFromMe && (isBotChatJid(msg.chatJid) || isBotChatJid(msg.senderJid))) {
+                unstartedBotAnswers.hold(msg.id, json)
+            }
             return
         }
         val isSync = json.optBoolean("isSync", false)
@@ -3180,6 +3228,8 @@ class WaRealtimeService : Service() {
         )
     }
 
+    private val unstartedBotAnswers = UnstartedBotAnswers()
+
     private suspend fun handleMessageEdit(json: JSONObject, allowParkOrphan: Boolean = true) {
         val targetId = json.optString("targetMessageId")
         val newBody = json.optString("newBody")
@@ -3187,7 +3237,10 @@ class WaRealtimeService : Service() {
         if (targetId.isNotBlank()) {
             val target = dao.getMessage(targetId)
             if (target == null) {
-                if (allowParkOrphan) {
+                val botAnswer = unstartedBotAnswers.start(targetId, newBody)
+                if (botAnswer != null) {
+                    handleMessageUpsert(botAnswer)
+                } else if (allowParkOrphan) {
                     orphanEvents.park(
                         dao = dao,
                         targetMessageId = targetId,
@@ -4637,6 +4690,18 @@ class WaRealtimeService : Service() {
         private const val EXP_VERSION_CHECK_COOLDOWN_MS = 6L * 60L * 60L * 1000L
         private const val WEB_OUTDATED_RETRY_COOLDOWN_MS = 10L * 60L * 1000L
         private val bridgeLifecycleMutex = Mutex()
+
+        /** How long WhatsApp accepts a linking code. */
+        private const val PAIR_CODE_VALID_MS = 180_000L
+
+        /**
+         * Waits between checks that an approved link got finished. WhatsApp's own restart takes a
+         * second or two, so the first check leaves it plenty of time.
+         */
+        private val LINK_FINISH_CHECKS_MS = longArrayOf(12_000L, 20_000L, 20_000L, 30_000L, 30_000L)
+
+        /** One request at a time: a second tap waits, then gets the same code. */
+        private val pairCodeMutex = Mutex()
         @Volatile
         private var lastExpVersionAutoCheckElapsedMs: Long = 0L
         @Volatile
@@ -5861,7 +5926,7 @@ class WaRealtimeService : Service() {
             val upper = msg.msgType.uppercase()
             if (upper in setOf("CALL", "SYSTEM", "UNDECRYPTABLE", "UNKNOWN")) return false
             if (upper == "TEXT") return msg.body.isNotBlank()
-            return upper in setOf("IMAGE", "VIDEO", "AUDIO", "PTT", "DOCUMENT", "STICKER", "LOCATION")
+            return upper in setOf("IMAGE", "VIDEO", "GIF", "AUDIO", "PTT", "DOCUMENT", "STICKER", "LOCATION")
         }
 
         internal fun normalizeForwardTargetJids(rawTargets: Collection<String>): List<String> =
@@ -7017,11 +7082,21 @@ class WaRealtimeService : Service() {
             Whatsbridge.requestMediaDownload(msg.chatJid, msg.senderJid, msg.id, msg.timestamp)
         }
 
+        /**
+         * Asks for a linking code; [PairCodeError] says why there is none. The engine stops when its
+         * QR codes run out, so it is started again first when needed (#818).
+         */
         suspend fun pairWithPhoneNumber(phoneDigits: String): Result<String> = withContext(Dispatchers.IO) {
-            runCatching {
-                val code = Whatsbridge.pairWithPhoneNumber(phoneDigits)
-                _bridgeStatus.value = _bridgeStatus.value.copy(latestPairCode = code, connectionState = "PAIR_CODE_READY")
-                code
+            pairCodeMutex.withLock {
+                val first = runCatching { Whatsbridge.pairWithPhoneNumber(phoneDigits) }
+                val stopped = first.isFailure &&
+                    PairCodeError.of(first.exceptionOrNull()) == PairCodeError.PAIR_ENGINE_STOPPED
+                val service = instance
+                if (!stopped || service == null) return@withLock first
+                bridgeLifecycleMutex.withLock {
+                    service.reinitBridgeLocked(wipeSessionFiles = _bridgeStatus.value.connectionState == "LOGGED_OUT")
+                }
+                runCatching { Whatsbridge.pairWithPhoneNumber(phoneDigits) }
             }
         }
 
@@ -7509,8 +7584,16 @@ class WaRealtimeService : Service() {
                 var filePath = ""
                 var outMime = ""
                 var durationSec = 0
+                var convertedVideo: File? = null
                 if (sourceFile != null) {
-                    val prepared = EagerMediaVault.prepareOutboundMedia(context, sourceFile, mimeType, quality)
+                    val playable = if (mimeType.startsWith("video/", ignoreCase = true)) {
+                        playableStatusVideo(context, sourceFile, mimeType).also { if (it.converted) convertedVideo = it.file }
+                    } else {
+                        null
+                    }
+                    val prepared = EagerMediaVault.prepareOutboundMedia(
+                        context, playable?.file ?: sourceFile, playable?.mimeType ?: mimeType, quality
+                    )
                     outMime = prepared.mimeType
                     val isVideo = outMime.startsWith("video/", ignoreCase = true)
                     kind = if (isVideo) "video" else "image"
@@ -7527,10 +7610,14 @@ class WaRealtimeService : Service() {
                 val raw = try {
                     Whatsbridge.postStatus(kind, text.trim(), backgroundArgb, fontType, filePath, caption.trim(), durationSec)
                 } catch (_: UnsatisfiedLinkError) {
+                    convertedVideo?.delete()
                     error(appString(R.string.status_post_needs_update))
                 } catch (e: Exception) {
+                    convertedVideo?.delete()
                     error(statusPostErrorMessage(e.message.orEmpty()))
                 }
+                // The converted copy is the one kept with the status.
+                if (convertedVideo != null) sourceFile?.delete()
                 lastStatusPostAtMs = now
                 val result = JSONObject(raw)
                 val id = result.optString("id").ifBlank { error(appString(R.string.status_post_failed)) }
@@ -7549,6 +7636,21 @@ class WaRealtimeService : Service() {
                 )
                 result.optInt("recipients")
             }
+        }
+
+        /**
+         * A status has to play inside WhatsApp's viewer, so a video goes out as H.264/AAC MP4 like
+         * one sent in a chat. Camera videos in HEVC, HDR, 4K or 60 fps went out as they were, and
+         * WhatsApp said there was a problem with the file (#808).
+         */
+        private suspend fun playableStatusVideo(
+            context: Context,
+            source: File,
+            mimeType: String
+        ): OutboundVideoResult.Ready {
+            val probe = OutboundVideoPreparer.probe(source, mimeType)
+            return OutboundVideoPreparer.prepare(context, source, probe) as? OutboundVideoResult.Ready
+                ?: error(appString(R.string.status_post_video_failed))
         }
 
         /** Turns the bridge's STATUS_* codes into something a person can act on. */
@@ -7829,13 +7931,13 @@ class WaRealtimeService : Service() {
                     fanOut = true,
                     reuseMediaFromId = msg.id
                 ).map { }
-                "VIDEO" -> sendMediaMessage(
+                "VIDEO", "GIF" -> sendMediaMessage(
                     context = context,
                     chatJid = targetJid,
                     sourceFile = preparedFile!!,
                     mimeType = msg.mimeType.ifBlank { "video/mp4" },
                     caption = msg.body,
-                    qualityMode = OutboundQualityMode.STANDARD,
+                    qualityMode = if (upper == "GIF") OutboundQualityMode.GIF else OutboundQualityMode.STANDARD,
                     isVoiceNote = false,
                     durationSec = msg.durationSec,
                     forwardingScore = forwardingScore,
@@ -7963,7 +8065,7 @@ class WaRealtimeService : Service() {
                         }
                     val effectiveDurationSec = when {
                         effectiveSoundPath.isNotBlank() -> effectiveStickerSoundDuration
-                        msgType == "VIDEO" && durationSec <= 0 -> probeOutboundVideoDurationSec(prepared.file)
+                        (msgType == "VIDEO" || msgType == "GIF") && durationSec <= 0 -> probeOutboundVideoDurationSec(prepared.file)
                         else -> durationSec
                     }
                     val waveformCsv = if (isVoiceNote) {
@@ -7988,8 +8090,8 @@ class WaRealtimeService : Service() {
 
                     // Photos and videos carry their size and a tiny preview, like WhatsApp's own (#285).
                     // The preview file stays until the message has gone out.
-                    val outMeta = if (!isVoiceNote && (msgType == "IMAGE" || msgType == "VIDEO")) {
-                        com.wa.beastclient.data.media.OutboundMediaMeta.build(prepared.file, isVideo = msgType == "VIDEO", cacheDir = context.applicationContext.cacheDir)
+                    val outMeta = if (!isVoiceNote && (msgType == "IMAGE" || msgType == "VIDEO" || msgType == "GIF")) {
+                        com.wa.beastclient.data.media.OutboundMediaMeta.build(prepared.file, isVideo = msgType != "IMAGE", cacheDir = context.applicationContext.cacheDir)
                     } else {
                         null
                     }

@@ -31,7 +31,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -171,7 +170,7 @@ enum class StickerSubTab { RECENT, FAVORITES, CUPPY }
  * - Right action icon:
  *   - Emoji: Backspace with repeating grapheme cluster deletion
  *   - Sticker: Pencil/Edit button to create/edit stickers
- *   - GIF: Search / clear
+ * - GIF tab: the GIFs already in your chats
  * - Single continuous scrolling sticker grid with 5 columns:
  *   - Item 0: Green circular "Create sticker" card
  *   - Recent stickers
@@ -190,6 +189,8 @@ fun ChatEmojiPickerDock(
     onDismiss: () -> Unit = {},
     onEmojiSelected: (String) -> Unit = {},
     onBackspace: () -> Unit = {},
+    recentGifs: List<ChatMessage> = emptyList(),
+    onGifSelected: (ChatMessage) -> Unit = {},
     recentStickers: List<ChatMessage> = emptyList(),
     favoriteStickers: List<ChatMessage> = emptyList(),
     favoriteStickerKeys: Set<String> = emptySet(),
@@ -335,8 +336,7 @@ fun ChatEmojiPickerDock(
                                 Text(
                                     text = when (selectedTab) {
                                         DockTab.EMOJI -> stringResource(R.string.chat_emoji_search_hint)
-                                        DockTab.GIF -> appString(R.string.chat_emoji_picker_dock_search_gifs_2)
-                                        DockTab.STICKER -> stringResource(R.string.chat_sticker_search_hint)
+                                        else -> stringResource(R.string.chat_sticker_search_hint)
                                     },
                                     color = colors.textSecondary.copy(alpha = 0.6f),
                                     fontSize = WuppTextSize.BodyLarge
@@ -360,17 +360,21 @@ fun ChatEmojiPickerDock(
                     }
                 }
             } else {
-                // Left: Search Button
-                IconButton(
-                    onClick = { isSearchActive = true },
-                    modifier = Modifier.size(38.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Search,
-                        contentDescription = appString(R.string.ui_home_appearance_search),
-                        tint = colors.textSecondary,
-                        modifier = Modifier.size(21.dp)
-                    )
+                // Left: Search Button (emoji and stickers; there's nothing to search in the GIF tab)
+                if (selectedTab == DockTab.GIF) {
+                    Spacer(modifier = Modifier.size(38.dp))
+                } else {
+                    IconButton(
+                        onClick = { isSearchActive = true },
+                        modifier = Modifier.size(38.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Search,
+                            contentDescription = appString(R.string.ui_home_appearance_search),
+                            tint = colors.textSecondary,
+                            modifier = Modifier.size(21.dp)
+                        )
+                    }
                 }
 
                 Spacer(modifier = Modifier.weight(1f))
@@ -509,19 +513,7 @@ fun ChatEmojiPickerDock(
                         }
                     }
 
-                    DockTab.GIF -> {
-                        IconButton(
-                            onClick = { isSearchActive = true },
-                            modifier = Modifier.size(38.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Search,
-                                contentDescription = appString(R.string.chat_emoji_picker_dock_search_gifs),
-                                tint = colors.textSecondary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    }
+                    DockTab.GIF -> Spacer(modifier = Modifier.size(38.dp))
                 }
             }
         }
@@ -568,86 +560,7 @@ fun ChatEmojiPickerDock(
                 }
 
                 DockTab.GIF -> {
-                    // GIF Reaction View with reaction tag chips and quick search
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = 12.dp, vertical = 8.dp)
-                    ) {
-                        val reactionTags = remember {
-                            listOf("Trending", "Love", "Haha", "Sad", "Applause", "Dance", "Shock", "Cheer", "Facepalm", "Fire", "Party")
-                        }
-                        var activeTag by rememberSaveable { mutableStateOf("Trending") }
-
-                        LazyRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            contentPadding = PaddingValues(vertical = 4.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            items(reactionTags) { tag ->
-                                val isTagActive = activeTag == tag
-                                Surface(
-                                    shape = RoundedCornerShape(WuppRadius.Large),
-                                    color = if (isTagActive) greenAccent else pillBg,
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(WuppRadius.Large))
-                                        .clickable { activeTag = tag }
-                                ) {
-                                    Text(
-                                        text = tag,
-                                        fontSize = WuppTextSize.BodySmall,
-                                        fontWeight = if (isTagActive) FontWeight.SemiBold else FontWeight.Normal,
-                                        color = if (isTagActive) Color.White else colors.textPrimary,
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                                    )
-                                }
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(12.dp))
-
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .weight(1f),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center,
-                                modifier = Modifier.padding(24.dp)
-                            ) {
-                                Surface(
-                                    shape = CircleShape,
-                                    color = pillBg,
-                                    modifier = Modifier.size(54.dp)
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Text(
-                                            text = "GIF",
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = WuppTextSize.TitleLarge,
-                                            color = greenAccent
-                                        )
-                                    }
-                                }
-                                Spacer(modifier = Modifier.height(12.dp))
-                                Text(
-                                    text = appString(R.string.chat_emoji_picker_dock_gifs_for, activeTag),
-                                    color = colors.textPrimary,
-                                    fontSize = WuppTextSize.BodyLarge,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Spacer(modifier = Modifier.height(6.dp))
-                                Text(
-                                    text = stringResource(R.string.ui_chat_emoji_picker_dock_tap_search_to_find_animated),
-                                    color = colors.textSecondary,
-                                    fontSize = WuppTextSize.BodySmall,
-                                    textAlign = TextAlign.Center
-                                )
-                            }
-                        }
-                    }
+                    GifPanel(gifs = recentGifs, colors = colors, onGifSelected = onGifSelected)
                 }
 
                 DockTab.STICKER -> {

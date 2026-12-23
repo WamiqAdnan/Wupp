@@ -7,6 +7,9 @@ import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
+import androidx.paging.ItemSnapshotList
+import androidx.paging.compose.LazyPagingItems
+import kotlin.math.abs
 
 /**
  * How far to scroll the bottom-anchored chat list after a row changed height by [delta] px, so
@@ -144,3 +147,51 @@ internal fun isNearNewestMessages(firstIndex: Int, firstOffset: Int, viewportHei
  */
 internal fun isFarFromNewestMessages(firstIndex: Int, firstOffset: Int, viewportHeight: Int): Boolean =
     firstIndex > 2 || (viewportHeight > 0 && firstOffset > viewportHeight / 2)
+
+/**
+ * How far Compose looks for a row that moved, around its old index. Past this it gives up on the
+ * row and keeps the old number, which is another message by then.
+ */
+private const val COMPOSE_KEY_LOOKUP_ROWS = 100
+
+/**
+ * Keeps the message you're reading in place when the chat reloads far from its newest end (#563).
+ *
+ * Any change to the messages reloads the list with only the stretch around the reading position,
+ * so message 250 can become number 30. LazyColumn follows a message by its key, but only looks
+ * nearby, so the chat jumped: after loading older messages, or on coming back to the app. This
+ * points the list at the same message right before the new rows are laid out, so nothing moves.
+ */
+internal class ReloadPlaceKeeper<T : Any>(
+    private val listState: LazyListState,
+    private val items: LazyPagingItems<T>,
+    private val id: (T) -> String
+) {
+    private var laidOut: ItemSnapshotList<T>? = null
+
+    /** Called from the list's measure, while [listState] still describes the rows from before. */
+    fun beforeLayout() {
+        val loaded = items.itemSnapshotList
+        if (loaded === laidOut) return
+        laidOut = loaded
+        // Read without subscribing: only a reload should bring the list back here, not a scroll.
+        Snapshot.withoutReadObservation { followFirstRow(loaded) }
+    }
+
+    private fun followFirstRow(loaded: ItemSnapshotList<T>) {
+        for (row in listState.layoutInfo.visibleItemsInfo) {
+            val index = loaded.indexOfFirst { it != null && id(it) == row.key }
+            if (index < 0) continue
+            if (abs(index - row.index) >= COMPOSE_KEY_LOOKUP_ROWS) listState.requestScrollToItem(index, -row.offset)
+            return
+        }
+    }
+}
+
+/** Put on the chat's list: lets [keeper] hold the reading position before each layout. */
+internal fun Modifier.keepPlaceOnReload(keeper: ReloadPlaceKeeper<*>): Modifier =
+    layout { measurable, constraints ->
+        keeper.beforeLayout()
+        val placeable = measurable.measure(constraints)
+        layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+    }

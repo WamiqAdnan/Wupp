@@ -159,6 +159,7 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.HorizontalDivider
 import com.wa.beastclient.ui.icons.Icon
 import com.wa.beastclient.ui.icons.WuppGlyphs
+import com.wa.beastclient.ui.components.InlineGif
 import com.wa.beastclient.ui.components.TypingBubble
 import com.wa.beastclient.ui.components.MediaOrigins
 import com.wa.beastclient.ui.components.MediaAlbum
@@ -774,6 +775,7 @@ fun ChatScreen(
     // Tapping a call in the chat asks first (voice or video) instead of calling straight away.
     var callBackConfirmIsVideo by remember(chatJid) { mutableStateOf<Boolean?>(null) }
     val listState = remember(chatJid) { LazyListState() }
+    val reloadPlaceKeeper = remember(listState, pagedItems) { ReloadPlaceKeeper(listState, pagedItems) { it.id } }
     // Set once you drag the chat yourself; jumps to a reply or to the bottom don't count. The
     // "load older from phone" row only asks by itself after this (Part A5).
     var userScrolledChat by remember(chatJid) { mutableStateOf(false) }
@@ -2763,6 +2765,7 @@ fun ChatScreen(
                                 bottomEdge = { bottomOverlayInsetDp },
                                 softEdges = !stealthConfig.classicFlatLook && !com.wa.beastclient.ui.theme.LocalWuppSmoothMode.current
                             )
+                            .keepPlaceOnReload(reloadPlaceKeeper)
                             .drawReadingShift(readingKeeper),
                         reverseLayout = true,
                         contentPadding = PaddingValues(
@@ -5405,6 +5408,7 @@ fun ChatScreen(
                             .clipToBounds()
                     ) {
                         if (showEmojiPicker) {
+                            val recentGifs by viewModel.recentGifs.collectAsStateWithLifecycle()
                             ChatEmojiPickerDock(
                                 dockHeight = desiredDockDp,
                                 colors = colors,
@@ -5421,6 +5425,20 @@ fun ChatScreen(
                                 },
                                 onBackspace = {
                                     draftValue = deleteBeforeSelection(draftValue)
+                                },
+                                recentGifs = recentGifs,
+                                onGifSelected = { gif ->
+                                    runWithOutboundGuard {
+                                        viewModel.sendGifMessage(
+                                            chatJid,
+                                            File(gif.localMediaPath.orEmpty()),
+                                            durationSec = gif.durationSec,
+                                            allowUnsavedColdStart = allowUnsavedColdStartFlag,
+                                            quoted = replyTarget,
+                                            source = gif
+                                        )
+                                        replyTarget = null
+                                    }
                                 },
                                 recentStickers = recentStickers,
                                 favoriteStickers = favoriteStickers,
@@ -7679,7 +7697,7 @@ internal fun MessageBubbleRow(
                 .onGloballyPositioned { coords ->
                     onBubbleBoundsChanged?.invoke(coords.boundsInRoot(), shape)
                 }
-                // Not clip(shape): with the tail, touches far down a tall bubble missed (#559).
+                // Not clip(shape): touches far down a tall bubble with a tail or uneven corners missed (#559).
                 .clipBubble(shape)
                 .background(bubbleColor)
                 .then(if (outlineBubbles && !isBareMedia) Modifier.border(1.2.dp, bubbleBorderColor, shape) else Modifier)
@@ -8487,6 +8505,14 @@ internal fun MessageBubbleRow(
                                             )
                                     )
                                 }
+                                val isGif = isVideo && !isPureVideo
+                                if (isGif && !showUploadState) {
+                                    InlineGif(
+                                        file = localFile,
+                                        canReplay = !isSelectionMode,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
                                 // Soft bottom gradient scrim for legible HD badge, duration, and timestamp
                                 if (isVideo || isHdMedia || msg.body.isBlank()) {
                                     Box(
@@ -8501,7 +8527,7 @@ internal fun MessageBubbleRow(
                                             )
                                     )
                                 }
-                                if (isVideo && !showUploadState) {
+                                if (isPureVideo && !showUploadState) {
                                     Box(
                                         modifier = Modifier
                                             .align(Alignment.Center)
@@ -8518,7 +8544,7 @@ internal fun MessageBubbleRow(
                                         )
                                     }
                                 }
-                                if (isHdMedia || (isVideo && msg.durationSec > 0)) {
+                                if (isHdMedia || (isPureVideo && msg.durationSec > 0)) {
                                     Row(
                                         modifier = Modifier
                                             .align(Alignment.BottomStart)
@@ -8529,7 +8555,7 @@ internal fun MessageBubbleRow(
                                         if (isHdMedia) {
                                             HdMediaBadge()
                                         }
-                                        if (isVideo && msg.durationSec > 0) {
+                                        if (isPureVideo && msg.durationSec > 0) {
                                             Text(
                                                 text = formatVideoDuration(msg.durationSec),
                                                 color = Color.White,

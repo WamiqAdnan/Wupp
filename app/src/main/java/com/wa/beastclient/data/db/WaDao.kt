@@ -1112,7 +1112,7 @@ interface WaDao {
         SELECT $SAFE_MESSAGE_COLUMNS FROM messages
         WHERE chat_jid = :chatJid
           AND is_view_once = 0
-          AND (msg_type = 'IMAGE' OR msg_type = 'VIDEO')
+          AND msg_type IN ('IMAGE', 'VIDEO', 'GIF')
           AND local_media_path IS NOT NULL
           AND local_media_path != ''
         ORDER BY timestamp ASC, id ASC
@@ -1127,7 +1127,7 @@ interface WaDao {
         WHERE chat_jid = :chatJid
           AND is_view_once = 0
           AND is_deleted_by_sender = 0
-          AND (msg_type = 'IMAGE' OR msg_type = 'VIDEO')
+          AND msg_type IN ('IMAGE', 'VIDEO', 'GIF')
         ORDER BY timestamp DESC, id DESC
         LIMIT 400
         """
@@ -1361,6 +1361,23 @@ interface WaDao {
         """
     )
     fun observeRecentStickers(): Flow<List<MessageEntity>>
+
+    /** GIFs on the phone, for the GIF tab. Those in locked chats stay out of it. */
+    @Query(
+        """
+        SELECT $SAFE_MESSAGE_COLUMNS FROM messages
+        WHERE msg_type = 'GIF'
+          AND is_view_once = 0
+          AND is_deleted_by_sender = 0
+          AND local_media_path IS NOT NULL
+          AND local_media_path != ''
+          AND chat_jid NOT IN (SELECT jid FROM chats WHERE is_locked = 1)
+        GROUP BY COALESCE(NULLIF(media_sha256, ''), local_media_path)
+        ORDER BY timestamp DESC
+        LIMIT 90
+        """
+    )
+    fun observeRecentGifs(): Flow<List<MessageEntity>>
 
     @Query(
         """
@@ -2910,6 +2927,7 @@ interface WaDao {
                 msg.msgType == "CALL" -> "📞 ${msg.body.replace("|", " · ").ifBlank { "Voice call" }}"
                 msg.msgType == "IMAGE" -> msg.body.ifBlank { "📷 Photo" }
                 msg.msgType == "VIDEO" -> msg.body.ifBlank { "🎥 Video" }
+                msg.msgType == "GIF" -> msg.body.ifBlank { "GIF" }
                 msg.msgType == "DOCUMENT" -> msg.body.ifBlank { "📄 Document" }
                 msg.msgType == "LOCATION" -> {
                     val label = msg.body.substringAfter("(", "").substringBeforeLast(")").trim()

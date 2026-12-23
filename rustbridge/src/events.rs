@@ -113,8 +113,15 @@ pub async fn handle_sdk_event(runtime: Arc<BridgeRuntime>, event: Arc<Event>, cl
                 "PAIR_CODE",
                 json!({
                     "code": pc.code,
+                    "validForMs": pc.timeout.as_millis() as u64,
                 }),
             ).await;
+        }
+        Event::PairingCodeRefresh(refresh) => {
+            // The code on screen can't finish any more. Take it down so nobody types it in; a new
+            // one is only asked for when the person taps the button.
+            runtime.emit_log(format!("[DIAG] PAIR_CODE_RETIRED forceManual={}", refresh.force_manual));
+            runtime.emit_json_async("PAIR_CODE", json!({ "code": "" })).await;
         }
         Event::PairingCodeError(err) => {
             runtime.emit_log(format!("Pairing code error: {}", err.error));

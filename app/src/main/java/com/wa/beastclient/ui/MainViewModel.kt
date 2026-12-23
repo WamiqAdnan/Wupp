@@ -21,6 +21,7 @@ import com.wa.beastclient.core.service.BridgeStatus
 import com.wa.beastclient.core.service.GroupMemberSync
 import com.wa.beastclient.data.db.displayJid
 import com.wa.beastclient.core.service.OutboundReservation
+import com.wa.beastclient.core.service.PairCodeError
 import com.wa.beastclient.core.service.WaRealtimeService
 import com.wa.beastclient.ui.components.OutboundAlbumSlot
 import com.wa.beastclient.core.update.AppReleaseInfo
@@ -756,6 +757,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     /** File path → SHA-256 of its bytes, so each sticker file is hashed only once. */
     private val stickerFileHashCache = ConcurrentHashMap<String, String>()
+
+    val recentGifs: StateFlow<List<MessageEntity>> = activeDaoFlow
+        .flatMapLatest { it.observeRecentGifs() }
+        .throttleLatest(DB_LIST_THROTTLE_MS)
+        .map { list -> list.filter { File(it.localMediaPath.orEmpty()).length() > 0L } }
+        .flowOn(Dispatchers.IO)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), emptyList())
 
     val recentStickers: StateFlow<List<MessageEntity>> = activeDaoFlow
         .flatMapLatest { it.observeRecentStickers() }
@@ -2311,7 +2319,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     onResult(code)
                 }
                 .onFailure { err ->
-                    showToast(appString(R.string.main_view_model_pair_error, err.message))
+                    showToast(appString(PairCodeError.of(err).message))
                     onResult("")
                 }
         }
@@ -2848,6 +2856,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val file: File,
         val mimeType: String,
         val forceDocument: Boolean = false,
+        /** A GIF: loops without sound, whatever quality was picked. */
+        val isGif: Boolean = false,
         /** Original staged file that was replaced by a converted copy (safe to delete after sending). */
         val replacedOriginal: File? = null
     )
@@ -2913,7 +2923,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         isVideo: Boolean,
         isViewOnce: Boolean
     ): OutboundSendPlan? {
-        if (!isVideo) return OutboundSendPlan(file, mimeType)
+        if (!isVideo) {
+            val gif = if (mimeType.equals("image/gif", ignoreCase = true) && !isViewOnce) {
+                OutboundVideoPreparer.gifToMp4(appContext, file)
+            } else {
+                null
+            }
+            return if (gif != null) {
+                OutboundSendPlan(gif, "video/mp4", isGif = true, replacedOriginal = file)
+            } else {
+                OutboundSendPlan(file, mimeType)
+            }
+        }
         val early = earlyVideoPrep[file.absolutePath]
         // Part A4.3: converted while the preview was open; often done by now.
         val prepared = (if (early?.isCompleted == true) takeEarlyVideoPrep(file) else null)
@@ -3046,7 +3067,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             sourceFile = plan.file,
             mimeType = plan.mimeType,
             caption = caption,
-            qualityMode = qualityMode,
+            qualityMode = if (plan.isGif) OutboundQualityMode.GIF else qualityMode,
             isVoiceNote = false,
             durationSec = staged.durationSec,
             isViewOnce = isViewOnce,
@@ -3277,13 +3298,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** Sends a GIF. [source] is the message it came from: its copy on WhatsApp's servers is reused. */
     fun sendGifMessage(
         chatJid: String,
         gifMp4File: File,
         caption: String = "",
         durationSec: Int = 0,
         allowUnsavedColdStart: Boolean = false,
-        quoted: ChatMessage? = null
+        quoted: ChatMessage? = null,
+        source: ChatMessage? = null
     ) {
         viewModelScope.launch {
             if (!gifMp4File.exists() || gifMp4File.length() == 0L) {
@@ -3321,7 +3344,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     isVoiceNote = false,
                     durationSec = durationSec,
                     allowUnsavedColdStart = allowUnsavedColdStart,
-                    reservation = reservation
+                    reservation = reservation,
+                    reuseMediaFromId = if (plan.file == gifMp4File) source?.id.orEmpty() else ""
                 ).onFailure { err ->
                     showToast(err.message ?: appString(R.string.main_view_model_failed_to_send_gif))
                 }

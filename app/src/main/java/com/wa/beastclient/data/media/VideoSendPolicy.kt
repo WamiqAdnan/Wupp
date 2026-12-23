@@ -34,6 +34,8 @@ enum class VideoSendAction { SEND_AS_IS, TRANSCODE }
 object VideoSendPolicy {
     const val MAX_SHORT_SIDE_PX = 1080
     const val MAX_FRAME_RATE = 30
+    private const val GIF_MIN_SHORT_SIDE_PX = 240.0
+    private const val GIF_MAX_LONG_SIDE_PX = 640.0
     private const val H264 = "video/avc"
     private const val AAC = "audio/mp4a-latm"
 
@@ -61,7 +63,17 @@ object VideoSendPolicy {
         val short = minOf(w, h)
         if (short <= MAX_SHORT_SIDE_PX) return null
         val scale = MAX_SHORT_SIDE_PX.toDouble() / short
-        fun even(v: Double): Int = maxOf(2, (Math.round(v / 2.0) * 2).toInt())
         return even(w * scale) to even(h * scale)
     }
+
+    /** Size of the video made from a GIF: the same shape, at most 640 px, and not too tiny to encode. */
+    fun gifVideoSize(width: Int, height: Int): Pair<Int, Int> {
+        val long = maxOf(width, height).toDouble()
+        val short = minOf(width, height).toDouble()
+        val scale = minOf(maxOf(1.0, GIF_MIN_SHORT_SIDE_PX / short), GIF_MAX_LONG_SIDE_PX / long)
+        return even(width * scale) to even(height * scale)
+    }
+
+    /** H.264 needs even sides. */
+    private fun even(v: Double): Int = maxOf(2, (Math.round(v / 2.0) * 2).toInt())
 }

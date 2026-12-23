@@ -99,4 +99,13 @@ class VideoSendPolicyLimitsTest {
         assertEquals(VideoSendAction.TRANSCODE, VideoSendPolicy.decide(p))
         assertNull(VideoSendPolicy.downscaleTarget(p))
     }
+
+    @Test
+    fun `a GIF becomes a video of the same shape with even sides`() {
+        assertEquals(480 to 270, VideoSendPolicy.gifVideoSize(480, 270))
+        assertEquals(640 to 360, VideoSendPolicy.gifVideoSize(1280, 720))
+        assertEquals(360 to 240, VideoSendPolicy.gifVideoSize(120, 80))
+        assertEquals(640 to 64, VideoSendPolicy.gifVideoSize(400, 40))
+        assertEquals(498 to 282, VideoSendPolicy.gifVideoSize(498, 281))
+    }
 }

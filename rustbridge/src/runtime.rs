@@ -79,6 +79,8 @@ pub struct BridgeRuntime {
     pub last_username_lookup_unix: AtomicI64,
     pub active_mode: RwLock<ConnectionMode>,
     pub handshake_stage: RwLock<&'static str>,
+    /// The last linking code and the number it is for (#818).
+    pub issued_pair_code: Mutex<Option<(String, String)>>,
     pub android_media_ua: RwLock<Option<String>>,
     pub android_app_version: RwLock<Option<String>>,
 
@@ -150,6 +152,7 @@ impl BridgeRuntime {
             last_username_lookup_unix: AtomicI64::new(0),
             active_mode: RwLock::new(ConnectionMode::Web),
             handshake_stage: RwLock::new("INIT"),
+            issued_pair_code: Mutex::new(None),
             android_media_ua: RwLock::new(None),
             android_app_version: RwLock::new(None),
             voip: Arc::new(VoipRegistry::new()),
@@ -191,6 +194,16 @@ impl BridgeRuntime {
             .handshake_stage
             .read()
             .unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub fn remember_pair_code(&self, digits: &str, code: &str) {
+        *self.issued_pair_code.lock().unwrap_or_else(|e| e.into_inner()) =
+            Some((digits.to_string(), code.to_string()));
+    }
+
+    pub fn pair_code_for(&self, digits: &str) -> Option<String> {
+        let issued = self.issued_pair_code.lock().unwrap_or_else(|e| e.into_inner());
+        issued.as_ref().filter(|(number, _)| number == digits).map(|(_, code)| code.clone())
     }
 
     pub fn set_http_bridge_class(&self, cls: GlobalRef) {

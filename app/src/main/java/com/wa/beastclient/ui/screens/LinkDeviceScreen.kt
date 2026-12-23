@@ -109,20 +109,18 @@ fun LinkDeviceScreen(
     // 0 = QR code, 1 = Phone number (Web mode only)
     var selectedMode by rememberSaveable { mutableIntStateOf(0) }
     var phoneInput by rememberSaveable { mutableStateOf("") }
-    var requestedCode by rememberSaveable { mutableStateOf<String?>(null) }
     var awaitingCode by remember { mutableStateOf(false) }
 
     val isAndroidMode = bridgeStatus.isAndroidCompanion
     LaunchedEffect(isAndroidMode) {
         if (isAndroidMode) {
             selectedMode = 0
-            requestedCode = null
             awaitingCode = false
         }
     }
 
-    val activePairCode = requestedCode?.takeIf { it.isNotBlank() }
-        ?: bridgeStatus.latestPairCode?.takeIf { it.isNotBlank() }
+    val activePairCode = bridgeStatus.latestPairCode?.takeIf { it.isNotBlank() }
+    val finishingLink = bridgeStatus.connectionState == "PAIRED"
 
     val qrBitmap = remember(bridgeStatus.latestQrCode) {
         bridgeStatus.latestQrCode?.takeIf { it.isNotBlank() }?.let { generateQrImage(it, 520) }
@@ -530,14 +528,9 @@ fun LinkDeviceScreen(
                             Button(
                                 onClick = {
                                     awaitingCode = true
-                                    onPairPhone(phoneInput) { code ->
-                                        awaitingCode = false
-                                        if (code.isNotBlank()) {
-                                            requestedCode = code
-                                        }
-                                    }
+                                    onPairPhone(phoneInput) { awaitingCode = false }
                                 },
-                                enabled = phoneInput.count { it.isDigit() } >= 7 && !awaitingCode,
+                                enabled = phoneInput.count { it.isDigit() } >= 7 && !awaitingCode && !finishingLink,
                                 shape = RoundedCornerShape(WuppRadius.XXLarge),
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = colors.accentGreen,
@@ -547,7 +540,7 @@ fun LinkDeviceScreen(
                                     .fillMaxWidth()
                                     .height(48.dp)
                             ) {
-                                if (awaitingCode) {
+                                if (awaitingCode || finishingLink) {
                                     LoadingIndicator(
                                         color = colors.accentGreen.contrastingContentColor(),
                                         modifier = Modifier.size(20.dp)
@@ -555,9 +548,20 @@ fun LinkDeviceScreen(
                                     Spacer(modifier = Modifier.width(8.dp))
                                 }
                                 Text(
-                                    text = stringResource(R.string.ui_link_device_get_linking_code),
+                                    text = stringResource(
+                                        if (finishingLink) R.string.link_device_finishing_link
+                                        else R.string.ui_link_device_get_linking_code
+                                    ),
                                     fontSize = WuppTextSize.BodyLarge,
                                     fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                            if (!bridgeStatus.lastError.isNullOrBlank()) {
+                                Text(
+                                    text = bridgeStatus.lastError,
+                                    color = colors.antiDeleteRed,
+                                    fontSize = WuppTextSize.BodySmall,
+                                    lineHeight = 18.sp
                                 )
                             }
                         }

@@ -8,6 +8,7 @@
 use std::collections::HashSet;
 
 use serde_json::json;
+use whatsapp_rust::media::{image_message, video_message, ImageOptions, VideoOptions};
 use whatsapp_rust::upload::UploadOptions;
 use whatsapp_rust::wacore::download::MediaType;
 use whatsapp_rust::waproto::whatsapp as wa;
@@ -16,7 +17,7 @@ use whatsapp_rust::{Jid, StatusPrivacySetting, StatusSendOptions};
 
 use crate::jid_helpers::canonical_jid_str;
 use crate::meta_db::list_saved_contacts;
-use crate::messaging::take_outbound_media_meta;
+use crate::messaging::{take_outbound_media_meta, OutboundMediaMeta};
 use crate::runtime::BridgeRuntime;
 
 /// Error codes the app turns into plain messages.
@@ -126,6 +127,20 @@ fn status_font(code: i32) -> wa::message::extended_text_message::FontType {
     }
 }
 
+/// Tells WhatsApp the size of a photo or video status, when we know it.
+fn set_size(msg: &mut wa::Message, meta: &OutboundMediaMeta) {
+    if meta.width == 0 || meta.height == 0 {
+        return;
+    }
+    if let Some(video) = msg.video_message.as_option_mut() {
+        video.width = Some(meta.width);
+        video.height = Some(meta.height);
+    } else if let Some(image) = msg.image_message.as_option_mut() {
+        image.width = Some(meta.width);
+        image.height = Some(meta.height);
+    }
+}
+
 /// Posts a text, photo or video status. [kind] is "text", "image" or "video"; [font_type] is
 /// the text status font code (see [status_font]).
 /// Returns JSON: {"id": "<status id>", "recipients": <count>}.
@@ -188,16 +203,25 @@ pub async fn post_status(
                 .upload(data, media_type, UploadOptions::default())
                 .await
                 .map_err(|e| format!("media upload failed: {e}"))?;
-            let thumbnail = take_outbound_media_meta(file_path)
-                .map(|m| m.jpeg_thumbnail)
-                .unwrap_or_default();
-            if kind == "video" {
-                status
-                    .send_video(upload, thumbnail, duration_sec.max(0) as u32, caption, &recipients, options)
-                    .await
+            let meta = take_outbound_media_meta(file_path);
+            let caption = caption.map(str::to_string);
+            let thumbnail = meta.as_ref().map(|m| m.jpeg_thumbnail.clone()).filter(|t| !t.is_empty());
+            let mut message = if kind == "video" {
+                let mut video = VideoOptions::default();
+                video.caption = caption;
+                video.jpeg_thumbnail = thumbnail;
+                video.duration_seconds = u32::try_from(duration_sec).ok().filter(|s| *s > 0);
+                video_message(upload, video)
             } else {
-                status.send_image(upload, thumbnail, caption, &recipients, options).await
+                let mut image = ImageOptions::default();
+                image.caption = caption;
+                image.jpeg_thumbnail = thumbnail;
+                image_message(upload, image)
+            };
+            if let Some(meta) = &meta {
+                set_size(&mut message, meta);
             }
+            status.send_raw(message, &recipients, options).await
         }
         other => return Err(format!("unknown status kind: {other}")),
     }
@@ -213,6 +237,35 @@ pub async fn post_status(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use whatsapp_rust::waproto::protobuf::MessageField;
+
+    fn meta(width: u32, height: u32) -> OutboundMediaMeta {
+        OutboundMediaMeta {
+            width,
+            height,
+            jpeg_thumbnail: Vec::new(),
+            album_parent_id: String::new(),
+            album_image_count: 0,
+            album_video_count: 0,
+        }
+    }
+
+    #[test]
+    fn a_status_says_how_big_its_video_is() {
+        let mut msg = wa::Message::default();
+        msg.video_message = MessageField::some(wa::message::VideoMessage::default());
+        set_size(&mut msg, &meta(720, 1280));
+        let video = msg.video_message.as_option().unwrap();
+        assert_eq!((video.width, video.height), (Some(720), Some(1280)));
+    }
+
+    #[test]
+    fn an_unknown_size_is_left_out() {
+        let mut msg = wa::Message::default();
+        msg.image_message = MessageField::some(wa::message::ImageMessage::default());
+        set_size(&mut msg, &meta(0, 1280));
+        assert_eq!(msg.image_message.as_option().unwrap().height, None);
+    }
 
     #[test]
     fn status_font_maps_codes_and_falls_back() {

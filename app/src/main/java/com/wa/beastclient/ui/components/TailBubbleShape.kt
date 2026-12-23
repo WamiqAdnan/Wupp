@@ -1,5 +1,6 @@
 package com.wa.beastclient.ui.components
 
+import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -112,14 +113,17 @@ class TailBubbleShape(
 /**
  * Clips a message bubble to [shape].
  *
- * `Modifier.clip` also tests every touch against the shape. For a rounded shape Compose does that
- * with plain math, but for a path like [TailBubbleShape] it intersects the path with a 0.01 px
- * square, and from 8,192 px down that always comes out empty: the bottom of a tall message
- * stopped taking taps and long presses (#559, #623). So the tail bubble clips only what is
- * drawn (its color, ripple and content) and leaves touches alone; other shapes clip as before.
+ * `Modifier.clip` also tests every touch against the shape. With four equal corners Compose does
+ * that with plain math. A tail, or the uneven corners of Leaf and Stack, makes it a path: Compose
+ * intersects that with a 0.01 px square, and from 8,192 px down the result is always empty, so the
+ * bottom of a tall message stopped taking taps and long presses (#559, #623). Those bubbles clip
+ * only what is drawn (their color, ripple and content) and leave touches alone.
  */
 fun Modifier.clipBubble(shape: Shape): Modifier =
-    if (shape is TailBubbleShape) clipDrawingTo(shape) else clip(shape)
+    if (shape is CornerBasedShape && shape.hasEqualCorners()) clip(shape) else clipDrawingTo(shape)
+
+private fun CornerBasedShape.hasEqualCorners(): Boolean =
+    topStart == topEnd && topEnd == bottomEnd && bottomEnd == bottomStart
 
 private fun Modifier.clipDrawingTo(shape: Shape): Modifier = drawWithCache {
     val outline = shape.createOutline(size, layoutDirection, this)

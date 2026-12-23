@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.SystemClock
 import android.telecom.DisconnectCause
 import android.util.Log
 import android.view.Surface
@@ -426,6 +427,9 @@ object CallStateManager {
         _uiState.update { if (it.phase == CallPhase.INCOMING_RINGING) it.copy(ringSilenced = true) else it }
     }
 
+    /** When the current incoming call was answered, for the log. */
+    private var answeredAtMs = 0L
+
     fun answerIncomingCall(audioOnly: Boolean = false) {
         val ctx = appContext ?: return
         val cur = _uiState.value
@@ -437,6 +441,7 @@ object CallStateManager {
         }
 
         val answerVideo = cur.isVideo && !audioOnly
+        answeredAtMs = SystemClock.elapsedRealtime()
         audioController?.stopRinging()
         telecomCoordinator?.markAnswered(isVideo = answerVideo)
         _uiState.update {
@@ -534,6 +539,11 @@ object CallStateManager {
             if (!shouldDismissCallFromGoSignal(cur, callId)) return@launch
 
             val cleanReason = reason.trim()
+            if (cur.phase == CallPhase.CONNECTING && cur.direction == CallDirection.INCOMING) {
+                // Tells a caller who gave up apart from a call WhatsApp dropped as we answered (#794).
+                val waitedMs = SystemClock.elapsedRealtime() - answeredAtMs
+                AppLogManager.log("WARN", TAG, "answered call ended from the other side after ${waitedMs}ms: reason=$cleanReason video=${cur.isVideo}")
+            }
             val wasMissed = cleanReason.equals("missed", ignoreCase = true) ||
                 cleanReason.equals("timeout", ignoreCase = true) ||
                 cleanReason.equals("unanswered", ignoreCase = true)

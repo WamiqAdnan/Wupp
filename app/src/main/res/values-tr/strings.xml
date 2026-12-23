@@ -205,6 +205,7 @@
     <string name="status_post_too_fast">Tekrar paylaşmadan önce birkaç saniye bekle</string>
     <string name="status_post_needs_update">Buradan durum paylaşmak için Wupp’u güncelle</string>
     <string name="status_post_failed">Durumun paylaşılamadı. Tekrar dene.</string>
+    <string name="status_post_video_failed">Bu video durumunuz için dönüştürülemedi. Daha kısa veya başka bir video deneyin.</string>
     <string name="status_post_audience_unknown">Telefonunda Ayarlar › Gizlilik › Durum’u bir kez aç, sonra tekrar dene.</string>
     <string name="status_post_audience_unsupported">Durum gizliliğin Yakın arkadaşlar olarak ayarlı. Telefonunda Kişilerim’i veya bir liste seç ya da WhatsApp ile paylaş.</string>
     <string name="status_post_no_recipients">Henüz gönderilecek kimse yok. Telefonunda durum gizliliğini kontrol et.</string>
@@ -469,9 +470,6 @@
     <string name="outbound_media_preview_could_not_save_copy">Kopya kaydedilemedi</string>
     <string name="outbound_media_preview_saved_to_gallery">Galeriye kaydedildi</string>
     <string name="chat_emoji_picker_dock_favorite">Favori</string>
-    <string name="chat_emoji_picker_dock_gifs_for">\"%1$s\" için GIF\'ler</string>
-    <string name="chat_emoji_picker_dock_search_gifs">GIF ara</string>
-    <string name="chat_emoji_picker_dock_search_gifs_2">GIF ara…</string>
     <string name="sticker_studio_optional_caption_text">İsteğe bağlı açıklama metni</string>
     <string name="sticker_studio_sticker_text_or_big_emoji">Çıkartma metni veya büyük emoji</string>
     <string name="sticker_studio_brush_px">Fırça: %1$s px</string>
@@ -763,6 +761,10 @@
     <string name="chat_tap_to_retry">Tekrar denemek için dokunun%1$s</string>
     <string name="chat_downloading">İndiriliyor%1$s…</string>
     <string name="chat_play_video">Videoyu oynat</string>
+    <string name="chat_play_gif">GIF’i oynat</string>
+    <string name="gif_panel_send">GIF’i gönder</string>
+    <string name="gif_panel_empty_title">Henüz GIF yok</string>
+    <string name="gif_panel_empty_hint">Sohbetlerinizdeki GIF’ler burada görünür. Yeni bir GIF bulmak için klavyenizdeki GIF düğmesini kullanın.</string>
     <string name="chat_cancel_upload">Yüklemeyi iptal et</string>
     <string name="chat_retry_upload">Yüklemeyi tekrar dene</string>
     <string name="chat_upload_percent">Yükleniyor, %%%1$d</string>
@@ -1136,8 +1138,12 @@
     <string name="main_view_model_unable_to_switch_linking_mode">Bağlantı modu değiştirilemedi</string>
     <string name="main_view_model_switched_back_to_standard_linking">Standart bağlantıya geri dönüldü</string>
     <string name="main_view_model_view_once_mode_ready_scan_qr">Tek Seferlik modu hazır: bağlamak için QR\'ı tarayın</string>
-    <string name="main_view_model_pair_error">Eşleştirme hatası: %1$s</string>
     <string name="main_view_model_pairing_code">Eşleştirme kodu: %1$s</string>
+    <string name="pair_code_bad_number">Numarayı kontrol edin. Ülke koduyla başlayın ve baştaki 0\'ı yazmayın.</string>
+    <string name="pair_code_no_connection">WhatsApp\'a ulaşılamadı. İnternetinizi kontrol edip yeniden deneyin.</string>
+    <string name="pair_code_too_many">WhatsApp bunu kabul etmedi. Numarayı kontrol edin, sonra birkaç dakika bekleyip yeniden deneyin.</string>
+    <string name="pair_code_not_available">Bu hesap telefon numarasıyla bağlanamıyor. Bunun yerine QR kodunu kullanın.</string>
+    <string name="pair_code_failed">Bağlantı kodu alınamadı. Yeniden deneyin.</string>
     <string name="main_view_model_enter_country_code_phone_digits">Ülke kodu ve telefon numarasını girin</string>
     <string name="main_view_model_switch_to_another_account_first">Önce başka bir hesaba geçin</string>
     <string name="main_view_model_account_removed">Hesap kaldırıldı</string>
@@ -1193,6 +1199,7 @@
     <string name="wa_realtime_session_signed_out_tap_reload_qr">Oturum kapatıldı (%1$s). Yeniden bağlamak için QR\'ı yenile\'ye dokunun.</string>
     <string name="wa_realtime_logged_out">oturum kapatıldı</string>
     <string name="wa_realtime_session_rejected_401_unauthorized_tap_reload">Oturum reddedildi (401 yetkisiz). Yeniden bağlamak için QR\'ı yenile\'ye dokunun.</string>
+    <string name="wa_realtime_link_not_finished">WhatsApp bağlantıyı tamamlanmadan iptal etti. Yeniden bağlayın ve onaylarken Wupp\'ı kapatmayın.</string>
     <string name="wa_realtime_whatsapp_rejected_this_link_516_device">WhatsApp bu bağlantıyı reddetti (516 cihaz kaldırıldı). Resmi WhatsApp\'ta kullanmadığınız bağlı cihazları kaldırın, bir dakika bekleyin ve QR\'ı yenile\'ye dokunun.</string>
     <string name="wa_realtime_couldn_t_open_this_meta_ai">Bu Meta AI yanıtı açılamadı.</string>
     <string name="wa_realtime_view_once_photo">Tek seferlik fotoğraf</string>
@@ -1522,7 +1529,6 @@
     <string name="ui_account_switcher_rename_account">Hesabı yeniden adlandır</string>
     <string name="ui_account_switcher_account_label">Hesap etiketi</string>
     <string name="ui_account_switcher_this_deletes_this_account_s">Bu işlem, bu hesabın bu telefondaki yerel Wupp veritabanını, bağlı oturum anahtarlarını ve kasa medyasını siler. Ana WhatsApp uygulamanızı etkilemez.</string>
-    <string name="ui_chat_emoji_picker_dock_tap_search_to_find_animated">İnternetten hareketli GIF bulmak için aramaya dokunun</string>
     <string name="ui_chat_emoji_picker_dock_sticker_options">Çıkartma seçenekleri</string>
     <string name="ui_chat_emoji_picker_dock_delete_custom_sticker">Özel çıkartmayı sil</string>
     <string name="ui_chat_peek_popup_edited">Düzenlendi</string>

@@ -231,6 +231,7 @@
     <string name="status_post_too_fast">Wait a few seconds before posting again</string>
     <string name="status_post_needs_update">Update Wupp to post statuses from here</string>
     <string name="status_post_failed">Couldn’t post your status. Try again.</string>
+    <string name="status_post_video_failed">Couldn\'t convert this video for your status. Try a shorter one or a different video.</string>
     <string name="status_post_audience_unknown">Open Settings › Privacy › Status on your phone once, then try again.</string>
     <string name="status_post_audience_unsupported">Your status privacy is set to Close friends. Pick My contacts or a list on your phone, or share via WhatsApp.</string>
     <string name="status_post_no_recipients">No one to send it to yet. Check your status privacy on your phone.</string>
@@ -305,7 +306,6 @@
     <string name="ui_account_switcher_rename_account">Rename account</string>
     <string name="ui_account_switcher_account_label">Account label</string>
     <string name="ui_account_switcher_this_deletes_this_account_s">This deletes this account\'s local Wupp database, linked session keys, and vault media on this phone. It does not affect your main WhatsApp phone app.</string>
-    <string name="ui_chat_emoji_picker_dock_tap_search_to_find_animated">Tap search to find animated GIFs from the web</string>
     <string name="ui_chat_emoji_picker_dock_sticker_options">Sticker Options</string>
     <string name="ui_chat_emoji_picker_dock_delete_custom_sticker">Delete custom sticker</string>
     <string name="ui_chat_peek_popup_edited">Edited</string>
@@ -838,9 +838,6 @@
     <string name="outbound_media_preview_saved_to_gallery">Saved to gallery</string>
     <!-- Moved out of ChatEmojiPickerDock.kt -->
     <string name="chat_emoji_picker_dock_favorite">Favorite</string>
-    <string name="chat_emoji_picker_dock_gifs_for">GIFs for \"%1$s\"</string>
-    <string name="chat_emoji_picker_dock_search_gifs">Search GIFs</string>
-    <string name="chat_emoji_picker_dock_search_gifs_2">Search GIFs…</string>
     <!-- Moved out of StickerStudioDialog.kt -->
     <string name="sticker_studio_optional_caption_text">Optional caption text</string>
     <string name="sticker_studio_sticker_text_or_big_emoji">Sticker text or big emoji</string>
@@ -1167,6 +1164,10 @@
     <string name="chat_tap_to_retry">Tap to retry%1$s</string>
     <string name="chat_downloading">Downloading%1$s...</string>
     <string name="chat_play_video">Play video</string>
+    <string name="chat_play_gif">Play GIF</string>
+    <string name="gif_panel_send">Send GIF</string>
+    <string name="gif_panel_empty_title">No GIFs yet</string>
+    <string name="gif_panel_empty_hint">GIFs from your chats show up here. To find a new one, use the GIF button on your keyboard.</string>
     <string name="chat_cancel_upload">Cancel upload</string>
     <string name="chat_retry_upload">Retry upload</string>
     <string name="chat_upload_percent">Uploading, %1$d%%</string>
@@ -1542,8 +1543,12 @@
     <string name="main_view_model_unable_to_switch_linking_mode">Unable to switch linking mode</string>
     <string name="main_view_model_switched_back_to_standard_linking">Switched back to standard linking</string>
     <string name="main_view_model_view_once_mode_ready_scan_qr">View Once mode ready — scan QR to link</string>
-    <string name="main_view_model_pair_error">Pair error: %1$s</string>
     <string name="main_view_model_pairing_code">Pairing Code: %1$s</string>
+    <string name="pair_code_bad_number">Check the number. Start with the country code and leave out the first 0.</string>
+    <string name="pair_code_no_connection">Couldn\'t reach WhatsApp. Check your internet and try again.</string>
+    <string name="pair_code_too_many">WhatsApp didn\'t accept this. Check the number, then wait a few minutes before you try again.</string>
+    <string name="pair_code_not_available">This account can\'t be linked by phone number. Use the QR code instead.</string>
+    <string name="pair_code_failed">Couldn\'t get a linking code. Try again.</string>
     <string name="main_view_model_enter_country_code_phone_digits">Enter country code + phone digits</string>
     <string name="main_view_model_switch_to_another_account_first">Switch to another account first</string>
     <string name="main_view_model_account_removed">Account removed</string>
@@ -1600,6 +1605,7 @@
     <string name="wa_realtime_session_signed_out_tap_reload_qr">Session signed out (%1$s) — tap Reload QR to link again.</string>
     <string name="wa_realtime_logged_out">logged out</string>
     <string name="wa_realtime_session_rejected_401_unauthorized_tap_reload">Session rejected (401 unauthorized) — tap Reload QR to link again.</string>
+    <string name="wa_realtime_link_not_finished">WhatsApp dropped the link before it finished. Link again, and don\'t close Wupp while you approve it.</string>
     <string name="wa_realtime_whatsapp_rejected_this_link_516_device">WhatsApp rejected this link (516 device removed). Remove unused linked devices in Official WhatsApp, wait a minute, and tap Reload QR.</string>
     <string name="wa_realtime_couldn_t_open_this_meta_ai">Couldn\'t open this Meta AI reply.</string>
     <string name="wa_realtime_view_once_photo">View-once photo</string>

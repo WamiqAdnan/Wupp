@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+### 🐛 Fixes
+- Videos you post to your status now play in WhatsApp.
+- GIFs play in the chat, and GIFs you send arrive moving.
+- GIFs can be forwarded, and the GIF tab shows the ones from your chats.
+- Linking with a phone number shows a code that works, or says why there isn't one.
+- Linking no longer stops halfway when the connection drops.
+- The chat stays in place when older messages load or you come back to the app.
+- "Read more" and long press work all the way down very long messages, in every bubble style.
+- Meta AI answers with code, tables or links show in full.
+- Messages you send get stuck on "Waiting for this message" less often on your other devices.
+
 ## [1.1.4] - 2026-12-17
 
 ### ✨ New

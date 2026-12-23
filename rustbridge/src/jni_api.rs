@@ -10,6 +10,7 @@ use crate::contacts_groups;
 use crate::jid_helpers::parse_jid_flexible;
 use crate::messaging;
 use crate::meta_db::has_media_meta;
+use crate::pair_code;
 use crate::runtime::BridgeRuntime;
 
 fn jstr(env: &mut JNIEnv, s: &JString) -> String {
@@ -240,10 +241,10 @@ pub extern "system" fn Java_com_wa_bridge_whatsbridge_Whatsbridge_nativePairWith
     let Some(rt) = get_rt(&mut env) else {
         return std::ptr::null_mut();
     };
-    match rt.rt.block_on(client::pair_with_phone_number(&rt, &p)) {
+    match rt.rt.block_on(pair_code::request(&rt, &p)) {
         Ok(code) => new_jstr(&mut env, &code),
         Err(e) => {
-            throw_rt(&mut env, &e);
+            throw_rt(&mut env, e.code());
             std::ptr::null_mut()
         }
     }

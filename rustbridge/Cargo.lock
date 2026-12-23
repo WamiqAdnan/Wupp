@@ -2804,8 +2804,8 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "wacore"
-version = "0.8.0"
-source = "git+https://github.com/hanzalaramz/whatsapp-rust.git?rev=56b20548259f2fab336254ceed072e225e9fbbb3#56b20548259f2fab336254ceed072e225e9fbbb3"
+version = "0.9.0"
+source = "git+https://github.com/hanzalaramz/whatsapp-rust.git?rev=42d44661f1d430f9277df7d6afff939e4a70ede7#42d44661f1d430f9277df7d6afff939e4a70ede7"
 dependencies = [
  "aes 0.9.4",
  "aes-gcm",
@@ -2850,8 +2850,8 @@ dependencies = [
 
 [[package]]
 name = "wacore-appstate"
-version = "0.8.0"
-source = "git+https://github.com/hanzalaramz/whatsapp-rust.git?rev=56b20548259f2fab336254ceed072e225e9fbbb3#56b20548259f2fab336254ceed072e225e9fbbb3"
+version = "0.9.0"
+source = "git+https://github.com/hanzalaramz/whatsapp-rust.git?rev=42d44661f1d430f9277df7d6afff939e4a70ede7#42d44661f1d430f9277df7d6afff939e4a70ede7"
 dependencies = [
  "hex",
  "hkdf",
@@ -2870,8 +2870,8 @@ dependencies = [
 
 [[package]]
 name = "wacore-binary"
-version = "0.8.0"
-source = "git+https://github.com/hanzalaramz/whatsapp-rust.git?rev=56b20548259f2fab336254ceed072e225e9fbbb3#56b20548259f2fab336254ceed072e225e9fbbb3"
+version = "0.9.0"
+source = "git+https://github.com/hanzalaramz/whatsapp-rust.git?rev=42d44661f1d430f9277df7d6afff939e4a70ede7#42d44661f1d430f9277df7d6afff939e4a70ede7"
 dependencies = [
  "bytes",
  "compact_str",
@@ -2889,8 +2889,8 @@ dependencies = [
 
 [[package]]
 name = "wacore-derive"
-version = "0.8.0"
-source = "git+https://github.com/hanzalaramz/whatsapp-rust.git?rev=56b20548259f2fab336254ceed072e225e9fbbb3#56b20548259f2fab336254ceed072e225e9fbbb3"
+version = "0.9.0"
+source = "git+https://github.com/hanzalaramz/whatsapp-rust.git?rev=42d44661f1d430f9277df7d6afff939e4a70ede7#42d44661f1d430f9277df7d6afff939e4a70ede7"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -2900,8 +2900,8 @@ dependencies = [
 
 [[package]]
 name = "wacore-libsignal"
-version = "0.8.0"
-source = "git+https://github.com/hanzalaramz/whatsapp-rust.git?rev=56b20548259f2fab336254ceed072e225e9fbbb3#56b20548259f2fab336254ceed072e225e9fbbb3"
+version = "0.9.0"
+source = "git+https://github.com/hanzalaramz/whatsapp-rust.git?rev=42d44661f1d430f9277df7d6afff939e4a70ede7#42d44661f1d430f9277df7d6afff939e4a70ede7"
 dependencies = [
  "aes 0.9.4",
  "aes-gcm",
@@ -2931,13 +2931,14 @@ dependencies = [
 
 [[package]]
 name = "wacore-noise"
-version = "0.8.0"
-source = "git+https://github.com/hanzalaramz/whatsapp-rust.git?rev=56b20548259f2fab336254ceed072e225e9fbbb3#56b20548259f2fab336254ceed072e225e9fbbb3"
+version = "0.9.0"
+source = "git+https://github.com/hanzalaramz/whatsapp-rust.git?rev=42d44661f1d430f9277df7d6afff939e4a70ede7#42d44661f1d430f9277df7d6afff939e4a70ede7"
 dependencies = [
  "bytes",
  "hkdf",
  "libcrux-ml-kem",
  "log",
+ "ml-kem",
  "rand",
  "sha2",
  "thiserror 2.0.21",
@@ -2959,8 +2960,8 @@ dependencies = [
 
 [[package]]
 name = "waproto"
-version = "0.8.0"
-source = "git+https://github.com/hanzalaramz/whatsapp-rust.git?rev=56b20548259f2fab336254ceed072e225e9fbbb3#56b20548259f2fab336254ceed072e225e9fbbb3"
+version = "0.9.0"
+source = "git+https://github.com/hanzalaramz/whatsapp-rust.git?rev=42d44661f1d430f9277df7d6afff939e4a70ede7#42d44661f1d430f9277df7d6afff939e4a70ede7"
 dependencies = [
  "bytes",
  "hashbrown",
@@ -3031,8 +3032,8 @@ dependencies = [
 
 [[package]]
 name = "whatsapp-rust"
-version = "0.8.0"
-source = "git+https://github.com/hanzalaramz/whatsapp-rust.git?rev=56b20548259f2fab336254ceed072e225e9fbbb3#56b20548259f2fab336254ceed072e225e9fbbb3"
+version = "0.9.0"
+source = "git+https://github.com/hanzalaramz/whatsapp-rust.git?rev=42d44661f1d430f9277df7d6afff939e4a70ede7#42d44661f1d430f9277df7d6afff939e4a70ede7"
 dependencies = [
  "async-channel",
  "async-lock",
@@ -3076,8 +3077,8 @@ dependencies = [
 
 [[package]]
 name = "whatsapp-rust-sqlite-storage"
-version = "0.8.0"
-source = "git+https://github.com/hanzalaramz/whatsapp-rust.git?rev=56b20548259f2fab336254ceed072e225e9fbbb3#56b20548259f2fab336254ceed072e225e9fbbb3"
+version = "0.9.0"
+source = "git+https://github.com/hanzalaramz/whatsapp-rust.git?rev=42d44661f1d430f9277df7d6afff939e4a70ede7#42d44661f1d430f9277df7d6afff939e4a70ede7"
 dependencies = [
  "async-trait",
  "bytes",
@@ -3097,8 +3098,8 @@ dependencies = [
 
 [[package]]
 name = "whatsapp-rust-tokio-transport"
-version = "0.8.0"
-source = "git+https://github.com/hanzalaramz/whatsapp-rust.git?rev=56b20548259f2fab336254ceed072e225e9fbbb3#56b20548259f2fab336254ceed072e225e9fbbb3"
+version = "0.9.0"
+source = "git+https://github.com/hanzalaramz/whatsapp-rust.git?rev=42d44661f1d430f9277df7d6afff939e4a70ede7#42d44661f1d430f9277df7d6afff939e4a70ede7"
 dependencies = [
  "async-channel",
  "async-trait",
@@ -3117,10 +3118,11 @@ dependencies = [
 
 [[package]]
 name = "whatsapp-rust-ureq-http-client"
-version = "0.8.0"
-source = "git+https://github.com/hanzalaramz/whatsapp-rust.git?rev=56b20548259f2fab336254ceed072e225e9fbbb3#56b20548259f2fab336254ceed072e225e9fbbb3"
+version = "0.9.0"
+source = "git+https://github.com/hanzalaramz/whatsapp-rust.git?rev=42d44661f1d430f9277df7d6afff939e4a70ede7#42d44661f1d430f9277df7d6afff939e4a70ede7"
 dependencies = [
  "async-trait",
+ "flate2",
  "rustls",
  "thiserror 2.0.21",
  "tokio",

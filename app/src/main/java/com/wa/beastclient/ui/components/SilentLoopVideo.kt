@@ -27,16 +27,17 @@ import com.wa.beastclient.ui.motion.WuppMotion
 import java.io.File
 
 /**
- * A downloaded status video playing on its Updates card: muted, looping, cropped to the card.
+ * A video already on the phone, muted, looping and cropped to fill: a status card on Updates, or
+ * a GIF in a chat.
  *
  * It fades in over the still preview once its first frame is drawn, so there's no black flash.
  * [running] false pauses it on the current frame (while the list scrolls). The sound track is
  * switched off, so it never takes audio focus or stops music. If the phone can't start one more
- * video decoder, the card simply keeps its still preview. Plays a file already on the phone.
+ * video decoder, the still preview simply stays.
  */
 @OptIn(UnstableApi::class)
 @Composable
-internal fun StatusCardVideo(file: File, running: Boolean, modifier: Modifier = Modifier) {
+internal fun SilentLoopVideo(file: File, running: Boolean, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val path = file.absolutePath
     var firstFrameShown by remember(path) { mutableStateOf(false) }
@@ -77,7 +78,7 @@ internal fun StatusCardVideo(file: File, running: Boolean, modifier: Modifier = 
     val alpha by animateFloatAsState(
         targetValue = if (firstFrameShown) 1f else 0f,
         animationSpec = WuppMotion.fade(WuppMotion.MEDIUM_MS),
-        label = "status_card_video_fade"
+        label = "silent_loop_video_fade"
     )
     // Empty shutter: the still preview underneath shows until the first frame.
     ContentFrame(

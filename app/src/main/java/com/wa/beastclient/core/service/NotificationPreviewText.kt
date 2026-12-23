@@ -31,6 +31,7 @@ internal fun notificationBodyPreview(
         type == "POLL" -> "📊 " + text.ifBlank { appString(R.string.poll_label) }
         type == "IMAGE" -> if (text.isNotBlank()) "📷 $text" else appString(R.string.home_photo)
         type == "VIDEO" -> if (text.isNotBlank()) "🎥 $text" else appString(R.string.home_video)
+        type == "GIF" -> text.ifBlank { "GIF" }
         type == "DOCUMENT" -> if (text.isNotBlank()) "📄 $text" else appString(R.string.home_document)
         type == "STICKER" -> appString(R.string.home_sticker)
         text.isNotBlank() -> text

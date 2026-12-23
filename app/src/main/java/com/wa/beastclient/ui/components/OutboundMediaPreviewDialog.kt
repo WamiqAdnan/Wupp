@@ -134,7 +134,9 @@ fun OutboundMediaPreviewDialog(
     /** Opens the camera again to add more photos or videos; they come back as new [stagedItems]. */
     onAddMore: (() -> Unit)? = null,
     /** Shows the view-once button. Off for a status, which can't be view once. */
-    allowViewOnce: Boolean = true
+    allowViewOnce: Boolean = true,
+    /** Shows a spinner while the caller sends and keeps the dialog open, like a status post. */
+    isSending: Boolean = false
 ) {
     if (stagedItems.isEmpty()) return
     val context = LocalContext.current
@@ -426,6 +428,14 @@ fun OutboundMediaPreviewDialog(
                         }
                     }
                 }
+            } else if (staged.mimeType.equals("image/gif", ignoreCase = true) && !hasPhotoEdits && !isPenActive) {
+                // Moves as it will in the chat. Drawing on it or turning it makes it a photo.
+                AsyncImage(
+                    model = staged.file,
+                    contentDescription = "GIF",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize()
+                )
             } else if (previewBitmap != null) {
                 PhotoEditorCanvas(
                     bitmap = previewBitmap,
@@ -1040,7 +1050,7 @@ fun OutboundMediaPreviewDialog(
             }
 
             // 9. Background Rendering Indicator
-            if (isRendering) {
+            if (isRendering || isSending) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()

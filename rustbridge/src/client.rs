@@ -5,7 +5,6 @@ use std::time::Duration;
 
 use whatsapp_rust::bot::Bot;
 use whatsapp_rust::features::{PresencePolicy, PresenceStatus};
-use whatsapp_rust::pair_code::PairCodeOptions;
 use whatsapp_rust::runtime_impl::TokioRuntime;
 use whatsapp_rust::store::{SqliteDatabase, SqliteDatabaseConfig};
 use whatsapp_rust::wacore::client_profile::ClientProfile;
@@ -17,7 +16,7 @@ use whatsapp_rust::{ClockedRuntime, Runtime};
 use crate::android_http::AndroidNativeHttpClient;
 use crate::events::handle_sdk_event;
 use crate::jid_helpers::canonical_jid_str;
-use crate::meta_db::{init_storage, reset_stale_web_version_cache};
+use crate::meta_db::{init_storage, reset_stale_web_version_cache, skip_link_preview_backfill};
 use crate::mobile_companion::{
     load_android_companion_config, prepare_mobile_companion_session, CompanionPrepareOutcome,
     WHATSAPP_MOBILE_TCP_HOST, WHATSAPP_MOBILE_TCP_PORT_FALLBACK, WHATSAPP_MOBILE_TCP_PORT_PRIMARY,
@@ -50,6 +49,9 @@ pub async fn init_client(runtime: Arc<BridgeRuntime>, files_dir: String) -> Resu
     let db = SqliteDatabase::open(&db_url, SqliteDatabaseConfig::default().with_read_pool_size(1))
         .await
         .map_err(|e| format!("failed to open SQLite store {db_url}: {e}"))?;
+    if let Err(e) = skip_link_preview_backfill(&db.store(1)).await {
+        runtime.emit_log(format!("[DIAG] LINK_PREVIEW_BACKFILL_SKIP_FAILED err={e}"));
+    }
 
     let android_companion = load_android_companion_config(&files_dir);
     let use_android_http = android_companion.is_some() && runtime.has_http_bridge_class();
@@ -732,7 +734,7 @@ pub async fn reconnect_for_network_recovery(runtime: &BridgeRuntime) -> bool {
     {
         return false;
     }
-    runtime.emit_log("[DIAG] network changed and the session isn't back yet, reconnecting now");
+    runtime.emit_log("[DIAG] the session isn't back yet, reconnecting now");
     client.resume();
     client.reconnect_immediately().await;
     true
@@ -797,34 +799,6 @@ pub fn get_own_jid(runtime: &BridgeRuntime) -> String {
         .map(|j| canonical_jid_str(&j.to_string()))
         .or_else(|| snap.lid.as_ref().map(|j| canonical_jid_str(&j.to_string())))
         .unwrap_or_default()
-}
-
-pub async fn pair_with_phone_number(runtime: &BridgeRuntime, phone: &str) -> Result<String, String> {
-    if runtime.is_android_companion() {
-        return Err(
-            "Phone number pairing is unavailable in View Once mode — link with QR code"
-                .to_string(),
-        );
-    }
-    runtime.terminal_stop.store(false, Ordering::SeqCst);
-    runtime.rate_limit_until_unix.store(0, Ordering::SeqCst);
-    let client = runtime
-        .client_arc()
-        .ok_or_else(|| "client not initialized".to_string())?;
-    let digits: String = phone.chars().filter(|c| c.is_ascii_digit()).collect();
-    if digits.len() < 7 {
-        return Err("invalid phone number".to_string());
-    }
-    let opts = PairCodeOptions {
-        phone_number: digits,
-        show_push_notification: true,
-        custom_code: None,
-        ..Default::default()
-    };
-    client
-        .pair_with_code(opts)
-        .await
-        .map_err(|e| format!("pair_with_code failed: {e}"))
 }
 
 #[cfg(test)]

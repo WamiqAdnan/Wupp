@@ -1263,10 +1263,11 @@ fn spawn_call_monitor(runtime: Arc<BridgeRuntime>, call: Arc<ActiveCall>) {
             ended_fut.await;
         }
         let stats = call_clone.handle.media_stats();
-        let media_connected = call_clone.handle.media_connected();
+        // The engine forgets this once the call has ended, so use what was seen during the call.
+        let media_connected = call_clone.connected_emitted.load(Ordering::Relaxed);
         let dur_sec = started_at.elapsed().as_secs();
         rt_clone.emit_log(format!(
-            "[DIAG] CALL_STATS mode={} dir={} video={} group={} dur={}s mediaConnected={} rtpRx={} decoded={} delivered={} concealed={} srtpFail={} sframeFail={} videoKbps={} rttMs={}/{}",
+            "[DIAG] CALL_STATS mode={} dir={} video={} group={} dur={}s mediaConnected={} rtpRx={} decoded={} concealed={} srtpFail={} sframeFail={} videoKbps={} rttMs={}/{}",
             if rt_clone.is_android_companion() { "android" } else { "web" },
             if call_clone.is_outgoing { "out" } else { "in" },
             call_clone.is_video.load(Ordering::Relaxed),
@@ -1275,7 +1276,6 @@ fn spawn_call_monitor(runtime: Arc<BridgeRuntime>, call: Arc<ActiveCall>) {
             media_connected,
             stats.rtp_received,
             stats.audio_frames_decoded,
-            stats.audio_frames_delivered,
             stats.audio_frames_concealed,
             stats.srtp_unprotect_failed,
             stats.sframe_decrypt_failed,

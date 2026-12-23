@@ -1140,7 +1140,7 @@ fun ContactInfoScreen(
                                                 val localFile = itemMsg.localMediaPath?.let { p ->
                                                     File(p).takeIf { it.exists() && it.length() > 0L }
                                                 }
-                                                val isVideo = itemMsg.msgType.equals("VIDEO", ignoreCase = true)
+                                                val isVideo = itemMsg.msgType == "VIDEO" || itemMsg.msgType == "GIF"
                                                 val isDownloading = itemMsg.id in downloadingMediaIds
                                                 val thumb by produceState<ImageBitmap?>(
                                                     initialValue = null,
@@ -1731,8 +1731,9 @@ fun ContactInfoScreen(
             gallery = galleryMedia,
             onDismiss = { mediaViewerTarget = null },
             onSaveToGallery = { item ->
-                val ext = if (item.msgType == "VIDEO") "mp4" else "png"
-                val mime = item.mimeType.ifBlank { if (item.msgType == "VIDEO") "video/mp4" else "image/png" }
+                val isVideo = item.msgType == "VIDEO" || item.msgType == "GIF"
+                val ext = if (isVideo) "mp4" else "png"
+                val mime = item.mimeType.ifBlank { if (isVideo) "video/mp4" else "image/png" }
                 viewModel.exportMediaToGallery(
                     item.localMediaPath,
                     "WA_Vault_${item.id}.$ext",

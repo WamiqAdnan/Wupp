@@ -232,7 +232,10 @@ pub async fn normalize_message(
 
         if let Some(edited) = proto_msg.edited_message.as_option() {
             let new_body = extract_text_or_caption(edited);
-            if !from_history {
+            // A step of a Meta AI answer with nothing to read yet must not blank what is shown.
+            let unreadable = new_body.is_empty()
+                && crate::rich_response::text(edited.get_base_message()).is_some();
+            if !from_history && !unreadable {
                 runtime.emit_json_async(
                     "MESSAGE_EDIT",
                     json!({
@@ -650,7 +653,7 @@ fn extract_text_or_caption(msg: &wa::Message) -> String {
     if let Some(c) = msg.get_caption() {
         return c.to_string();
     }
-    String::new()
+    crate::rich_response::text(msg.get_base_message()).unwrap_or_default()
 }
 
 /// Whether this message was forwarded, and its forward count (`forwarding_score`). A first
@@ -1362,6 +1365,20 @@ fn classify_message(
         return (
             "POLL".into(),
             poll.name.clone().unwrap_or_else(|| "Poll".into()),
+            String::new(),
+            String::new(),
+            String::new(),
+            0,
+            0,
+            String::new(),
+            None,
+        );
+    }
+    // Meta AI's newer answers. One with nothing to read yet stays unknown; its text follows.
+    if let Some(answer) = crate::rich_response::text(base).filter(|t| !t.is_empty()) {
+        return (
+            "TEXT".into(),
+            answer,
             String::new(),
             String::new(),
             String::new(),

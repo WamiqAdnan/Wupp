@@ -33,6 +33,7 @@ class MessageForwardingTest {
         assertTrue(WaRealtimeService.isForwardableMessageType(msg("TEXT", "Hi")))
         assertTrue(WaRealtimeService.isForwardableMessageType(msg("IMAGE", "")))
         assertTrue(WaRealtimeService.isForwardableMessageType(msg("VIDEO", "")))
+        assertTrue(WaRealtimeService.isForwardableMessageType(msg("GIF", "")))
         assertTrue(WaRealtimeService.isForwardableMessageType(msg("DOCUMENT", "app.apk")))
         assertTrue(WaRealtimeService.isForwardableMessageType(msg("STICKER", "")))
         assertTrue(WaRealtimeService.isForwardableMessageType(msg("PTT", "")))

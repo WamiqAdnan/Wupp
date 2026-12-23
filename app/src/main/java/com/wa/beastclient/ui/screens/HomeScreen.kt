@@ -331,7 +331,7 @@ import com.wa.beastclient.ui.TOP_CHAT_PREWARM_COUNT
 import com.wa.beastclient.ui.archivedThreadsFor
 import com.wa.beastclient.ui.components.ChatLongPressBehavior
 import com.wa.beastclient.ui.components.StatusPreview
-import com.wa.beastclient.ui.components.StatusCardVideo
+import com.wa.beastclient.ui.components.SilentLoopVideo
 import com.wa.beastclient.ui.components.ChatPeekPopupOverlay
 import com.wa.beastclient.ui.components.resolveChatLongPressBehavior
 import com.wa.beastclient.ui.components.ChatSelectionState
@@ -5978,7 +5978,7 @@ private fun AddStatusStoryCard(
                 )
             }
             if (showOwnVideo) {
-                StatusCardVideo(file = ownVideoFile, running = videoRunning, modifier = Modifier.fillMaxSize())
+                SilentLoopVideo(file = ownVideoFile, running = videoRunning, modifier = Modifier.fillMaxSize())
             }
             Box(
                 modifier = Modifier
@@ -6465,7 +6465,7 @@ private fun StatusStoryCard(
             }
         }
         if (showVideo) {
-            StatusCardVideo(file = videoFile, running = videoRunning, modifier = Modifier.fillMaxSize())
+            SilentLoopVideo(file = videoFile, running = videoRunning, modifier = Modifier.fillMaxSize())
         }
 
         Box(

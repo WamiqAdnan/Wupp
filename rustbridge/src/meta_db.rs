@@ -5,6 +5,7 @@ use diesel::prelude::*;
 use diesel::sql_types::{BigInt, Binary, Integer, Text};
 use whatsapp_rust::wacore::download::{Downloadable, MediaType};
 use whatsapp_rust::wacore::store::error::StoreError;
+use whatsapp_rust::wacore::store::traits::DeviceStore;
 use whatsapp_rust_sqlite_storage::SharedSqlite;
 
 use crate::jid_helpers::{media_subdir_and_ext, safe_file_component};
@@ -676,9 +677,23 @@ pub async fn reset_stale_web_version_cache(
     Ok(affected > 0)
 }
 
+/// Skips a download the engine does once for accounts linked before it kept link preview settings:
+/// their whole "regular" settings list again. Wupp makes its own previews and has no use for it.
+/// That list also holds the call history, so calls you deleted from a chat would come back.
+pub async fn skip_link_preview_backfill(store: &impl DeviceStore) -> Result<(), StoreError> {
+    if !store.exists().await? {
+        return Ok(());
+    }
+    let mut settings = store.load_link_preview_settings().await?.unwrap_or_default();
+    if settings.mark_link_preview_bootstrapped() {
+        store.save_link_preview_settings(&settings).await?;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
-    use super::reset_stale_web_version_cache;
+    use super::{reset_stale_web_version_cache, skip_link_preview_backfill};
     use diesel::prelude::*;
     use diesel::sql_types::{BigInt, Integer};
     use whatsapp_rust::store::{SqliteDatabase, SqliteDatabaseConfig};
@@ -778,6 +793,35 @@ mod tests {
             .expect("read row after forced reset");
         assert_eq!(row_after.app_version_last_fetched_ms, 0);
 
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn the_link_preview_backfill_is_skipped_once_linked_and_keeps_what_was_stored() {
+        use whatsapp_rust::wacore::store::traits::DeviceStore;
+        let dir = std::env::temp_dir().join(format!("wupp_backfill_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let db = SqliteDatabase::open(
+            &dir.join("wa_rust.db").to_string_lossy(),
+            SqliteDatabaseConfig::default().with_read_pool_size(1),
+        )
+        .await
+        .expect("open test sqlite db");
+        let store = db.store(1);
+
+        skip_link_preview_backfill(&store).await.expect("no account yet");
+        assert_eq!(store.load_link_preview_settings().await.unwrap(), None);
+
+        store.save(&whatsapp_rust::wacore::store::Device::new()).await.unwrap();
+        skip_link_preview_backfill(&store).await.expect("linked account");
+        let mut settings = store.load_link_preview_settings().await.unwrap().expect("marker stored");
+        assert!(settings.link_preview_bootstrapped());
+
+        settings.record_link_previews_disabled(true, 5);
+        store.save_link_preview_settings(&settings).await.unwrap();
+        skip_link_preview_backfill(&store).await.expect("next start");
+        assert_eq!(store.load_link_preview_settings().await.unwrap(), Some(settings));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

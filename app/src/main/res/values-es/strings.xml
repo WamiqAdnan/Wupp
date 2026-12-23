@@ -228,6 +228,7 @@
     <string name="status_post_too_fast">Espera unos segundos antes de volver a publicar</string>
     <string name="status_post_needs_update">Actualiza Wupp para publicar estados desde aquí</string>
     <string name="status_post_failed">No se pudo publicar tu estado. Inténtalo de nuevo.</string>
+    <string name="status_post_video_failed">No se pudo convertir este vídeo para tu estado. Prueba con uno más corto o con otro.</string>
     <string name="status_post_audience_unknown">Abre Ajustes › Privacidad › Estado en tu teléfono una vez y vuelve a intentarlo.</string>
     <string name="status_post_audience_unsupported">La privacidad de tu estado está en Mejores amigos. Elige Mis contactos o una lista en tu teléfono, o compártelo por WhatsApp.</string>
     <string name="status_post_no_recipients">Todavía no hay nadie a quien enviarlo. Revisa la privacidad de tu estado en el teléfono.</string>
@@ -302,7 +303,6 @@
     <string name="ui_account_switcher_rename_account">Cambiar nombre de la cuenta</string>
     <string name="ui_account_switcher_account_label">Nombre de la cuenta</string>
     <string name="ui_account_switcher_this_deletes_this_account_s">Esto borra de este teléfono la base de datos local de Wupp de esta cuenta, las claves de la sesión vinculada y los archivos de la bóveda. No afecta a tu app principal de WhatsApp.</string>
-    <string name="ui_chat_emoji_picker_dock_tap_search_to_find_animated">Toca buscar para encontrar GIF animados en internet</string>
     <string name="ui_chat_emoji_picker_dock_sticker_options">Opciones del sticker</string>
     <string name="ui_chat_emoji_picker_dock_delete_custom_sticker">Eliminar sticker propio</string>
     <string name="ui_chat_peek_popup_edited">Editado</string>
@@ -813,9 +813,6 @@
     <string name="outbound_media_preview_could_not_save_copy">No se pudo guardar la copia</string>
     <string name="outbound_media_preview_saved_to_gallery">Guardado en la galería</string>
     <string name="chat_emoji_picker_dock_favorite">Favorito</string>
-    <string name="chat_emoji_picker_dock_gifs_for">GIF de «%1$s»</string>
-    <string name="chat_emoji_picker_dock_search_gifs">Buscar GIF</string>
-    <string name="chat_emoji_picker_dock_search_gifs_2">Buscar GIF…</string>
     <string name="sticker_studio_optional_caption_text">Texto opcional</string>
     <string name="sticker_studio_sticker_text_or_big_emoji">Texto del sticker o emoji grande</string>
     <string name="sticker_studio_brush_px">Pincel: %1$s px</string>
@@ -1107,6 +1104,10 @@
     <string name="chat_tap_to_retry">Toca para reintentar%1$s</string>
     <string name="chat_downloading">Descargando%1$s…</string>
     <string name="chat_play_video">Reproducir vídeo</string>
+    <string name="chat_play_gif">Reproducir GIF</string>
+    <string name="gif_panel_send">Enviar GIF</string>
+    <string name="gif_panel_empty_title">Aún no hay GIF</string>
+    <string name="gif_panel_empty_hint">Aquí aparecen los GIF de tus chats. Para buscar uno nuevo, usa el botón GIF de tu teclado.</string>
     <string name="chat_cancel_upload">Cancelar subida</string>
     <string name="chat_retry_upload">Reintentar subida</string>
     <string name="chat_upload_percent">Subiendo, %1$d%%</string>
@@ -1481,8 +1482,12 @@
     <string name="main_view_model_unable_to_switch_linking_mode">No se pudo cambiar el modo de vinculación</string>
     <string name="main_view_model_switched_back_to_standard_linking">Se volvió a la vinculación estándar</string>
     <string name="main_view_model_view_once_mode_ready_scan_qr">Modo Ver una vez listo: escanea el QR para vincular</string>
-    <string name="main_view_model_pair_error">Error de vinculación: %1$s</string>
     <string name="main_view_model_pairing_code">Código de vinculación: %1$s</string>
+    <string name="pair_code_bad_number">Revisa el número. Empieza por el prefijo del país y quita el primer 0.</string>
+    <string name="pair_code_no_connection">No se pudo conectar con WhatsApp. Comprueba tu conexión e inténtalo de nuevo.</string>
+    <string name="pair_code_too_many">WhatsApp no lo aceptó. Revisa el número y espera unos minutos antes de volver a intentarlo.</string>
+    <string name="pair_code_not_available">Esta cuenta no se puede vincular con el número de teléfono. Usa el código QR.</string>
+    <string name="pair_code_failed">No se pudo obtener el código de vinculación. Inténtalo de nuevo.</string>
     <string name="main_view_model_enter_country_code_phone_digits">Introduce el prefijo del país y el número</string>
     <string name="main_view_model_switch_to_another_account_first">Cambia primero a otra cuenta</string>
     <string name="main_view_model_account_removed">Cuenta quitada</string>
@@ -1538,6 +1543,7 @@
     <string name="wa_realtime_session_signed_out_tap_reload_qr">Sesión cerrada (%1$s). Toca Recargar QR para volver a vincular.</string>
     <string name="wa_realtime_logged_out">sesión cerrada</string>
     <string name="wa_realtime_session_rejected_401_unauthorized_tap_reload">Sesión rechazada (401 no autorizado). Toca Recargar QR para volver a vincular.</string>
+    <string name="wa_realtime_link_not_finished">WhatsApp canceló la vinculación antes de terminar. Vuelve a vincular y no cierres Wupp mientras la apruebas.</string>
     <string name="wa_realtime_whatsapp_rejected_this_link_516_device">WhatsApp rechazó esta vinculación (516: dispositivo eliminado). Quita los dispositivos vinculados que no uses en la app oficial de WhatsApp, espera un minuto y toca Recargar QR.</string>
     <string name="wa_realtime_couldn_t_open_this_meta_ai">No se pudo abrir esta respuesta de Meta AI.</string>
     <string name="wa_realtime_view_once_photo">Foto de Ver una vez</string>

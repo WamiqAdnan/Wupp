@@ -449,7 +449,8 @@ fun StatusMediaPosterHost(poster: StatusMediaPoster) {
                 }
             }
         },
-        allowViewOnce = false
+        allowViewOnce = false,
+        isSending = posting
     )
 }
 

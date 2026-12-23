@@ -27,6 +27,8 @@ import androidx.compose.ui.unit.dp
 import com.wa.beastclient.data.db.MessageEntity
 import com.wa.beastclient.ui.components.LocalReadMore
 import com.wa.beastclient.ui.components.ReadMoreState
+import com.wa.beastclient.ui.theme.LocalWuppBubbleStyle
+import com.wa.beastclient.ui.theme.WuppBubbleStyle
 import com.wa.beastclient.ui.theme.WuppTheme
 import com.wa.beastclient.ui.theme.WuppThemeMode
 import kotlinx.coroutines.runBlocking
@@ -43,9 +45,9 @@ import org.robolectric.annotation.Config
  * #559: a long press anywhere on a message taller than the screen selects it, the last line too.
  * #623: "Read more" low down on a very long message keeps opening it.
  *
- * Both used to miss once the touch was more than a few thousand pixels down the bubble: the
- * bubble's tail shape was also used to test every touch, and that test gives wrong answers that
- * far down. Real touches on the real bubble, with its tail, in the bottom-anchored chat list.
+ * Both used to miss once the touch was more than a few thousand pixels down the bubble: a shape
+ * with a tail or uneven corners was also used to test every touch, and that test gives wrong
+ * answers that far down. Real touches on the real bubble, in the bottom-anchored chat list.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
@@ -69,7 +71,12 @@ class TallBubbleGestureTest {
         deliveryStatus = "READ"
     )
 
-    private fun show(msg: MessageEntity, foldLongText: Boolean = false) {
+    private fun show(
+        msg: MessageEntity,
+        foldLongText: Boolean = false,
+        style: WuppBubbleStyle = WuppBubbleStyle.CLASSIC,
+        joinedToOthers: Boolean = false
+    ) {
         RuntimeEnvironment.setQualifiers("en-w393dp-h852dp-xxhdpi")
         composeRule.setContent {
             listState = rememberLazyListState()
@@ -82,7 +89,7 @@ class TallBubbleGestureTest {
                 )
             }
             WuppTheme(themeMode = WuppThemeMode.AMOLED, assetManager = LocalContext.current.assets) {
-                CompositionLocalProvider(LocalReadMore provides readMore) {
+                CompositionLocalProvider(LocalReadMore provides readMore, LocalWuppBubbleStyle provides style) {
                     LazyColumn(
                         state = listState,
                         reverseLayout = true,
@@ -94,6 +101,8 @@ class TallBubbleGestureTest {
                                 msg = msg,
                                 isGroup = false,
                                 showTail = true,
+                                isFirstInCluster = !joinedToOthers,
+                                isLastInCluster = !joinedToOthers,
                                 ghostPlayedActive = false,
                                 onClickEditBadge = {},
                                 onManualSendPlayedReceipt = {},
@@ -172,21 +181,48 @@ class TallBubbleGestureTest {
     @Test
     fun readMoreKeepsOpeningAVeryLongMessageToTheEnd() {
         show(message("cow", lines = 500), foldLongText = true)
+        readToTheEnd("cow")
+    }
+
+    @Test
+    fun aLeafBubbleTakesTouchesToItsLastLine() {
+        show(message("leaf", lines = 500), foldLongText = true, style = WuppBubbleStyle.LEAF)
+        readToTheEnd("leaf")
+        longPressLine("leaf", layoutOf("leaf").lineCount - 1)
+        assertEquals(listOf("leaf"), longPresses)
+    }
+
+    @Test
+    fun aStackBubbleJoinedToOthersTakesTouchesToItsLastLine() {
+        show(
+            message("stack", lines = 500, fromMe = false),
+            foldLongText = true,
+            style = WuppBubbleStyle.STACK,
+            joinedToOthers = true
+        )
+        readToTheEnd("stack")
+        longPressLine("stack", layoutOf("stack").lineCount - 1)
+        assertEquals(listOf("stack"), longPresses)
+    }
+
+    /** Taps "Read more" on a 500-line message until the whole text shows, then goes to its end. */
+    private fun readToTheEnd(id: String) {
         var taps = 0
-        var shown = shownText("cow").length
-        while (shownText("cow").contains("Read more")) {
+        var shown = shownText(id).length
+        while (shownText(id).contains("Read more")) {
             toNewest()
-            val layout = layoutOf("cow")
+            val layout = layoutOf(id)
             val at = layout.layoutInput.text.text.lastIndexOf("Read more")
-            textNode("cow").performTouchInput { click(onScreen("cow", layout.getBoundingBox(at + 2).center)) }
+            textNode(id).performTouchInput { click(onScreen(id, layout.getBoundingBox(at + 2).center)) }
             composeRule.waitForIdle()
             taps++
-            val now = shownText("cow").length
+            val now = shownText(id).length
             assertTrue("tap $taps opens more ($shown -> $now)", now > shown)
             shown = now
             assertTrue("stops after a sane number of taps", taps < 15)
         }
-        assertTrue(shownText("cow").contains("500. Cows are gentle"))
+        assertTrue(shownText(id).contains("500. Cows are gentle"))
         assertTrue("needed several steps", taps >= 3)
+        toNewest()
     }
 }
