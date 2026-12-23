@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The kite app icon. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:scaleX="0.88"
+        android:scaleY="0.88">
+        <group
+            android:rotation="36"
+            android:translateX="60"
+            android:translateY="45">
+            <path
+                android:pathData="M0,-23L-17,-4L0,-4Z"
+                android:fillColor="#FFFFFF"
+                android:strokeColor="#FFFFFF"
+                android:strokeWidth="3"
+                android:strokeLineCap="round"
+                android:strokeLineJoin="round" />
+            <path
+                android:pathData="M0,-4L-17,-4L0,27Z"
+                android:fillColor="#FFE3D8"
+                android:strokeColor="#FFE3D8"
+                android:strokeWidth="3"
+                android:strokeLineCap="round"
+                android:strokeLineJoin="round" />
+            <path
+                android:pathData="M0,-23L17,-4L0,-4Z"
+                android:fillColor="#FFE3D8"
+                android:strokeColor="#FFE3D8"
+                android:strokeWidth="3"
+                android:strokeLineCap="round"
+                android:strokeLineJoin="round" />
+            <path
+                android:pathData="M0,-4L17,-4L0,27Z"
+                android:fillColor="#FFC2AE"
+                android:strokeColor="#FFC2AE"
+                android:strokeWidth="3"
+                android:strokeLineCap="round"
+                android:strokeLineJoin="round" />
+        </group>
+        <path
+            android:pathData="M43,69C38,76 45,80 40,84C36,87 31,84 27,80"
+            android:strokeColor="#FFFFFF"
+            android:strokeWidth="4.5"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+    </group>
+</vector>

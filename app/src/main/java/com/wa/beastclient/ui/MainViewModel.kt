@@ -2,6 +2,8 @@ package com.wa.beastclient.ui
 
 import com.wa.beastclient.R
 
+import com.wa.beastclient.core.appicon.AppIcon
+import com.wa.beastclient.core.appicon.AppIconManager
 import com.wa.beastclient.core.i18n.appString
 
 import android.app.Application
@@ -113,6 +115,8 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
@@ -1508,6 +1512,36 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setIconPack(pack: com.wa.beastclient.ui.icons.WuppIconPack) {
         StealthMatrixManager.updateConfig { it.copy(iconPack = pack) }
+    }
+
+    private val appIconMutex = Mutex()
+    private val _appIcon = MutableStateFlow(AppIcon.CLASSIC)
+
+    /** The launcher icon in use (#675). Android keeps the choice, so [refreshAppIcon] reads it. */
+    val appIcon: StateFlow<AppIcon> = _appIcon.asStateFlow()
+
+    fun refreshAppIcon() {
+        viewModelScope.launch(Dispatchers.Default) {
+            appIconMutex.withLock { _appIcon.value = AppIconManager.current(appContext) }
+        }
+    }
+
+    fun setAppIcon(icon: AppIcon) {
+        if (icon == _appIcon.value) return
+        _appIcon.value = icon
+        viewModelScope.launch(Dispatchers.Default) {
+            appIconMutex.withLock {
+                // After a few quick taps only the last pick counts.
+                val wanted = _appIcon.value
+                if (wanted == AppIconManager.current(appContext)) return@launch
+                if (AppIconManager.select(appContext, wanted)) {
+                    showToast(appString(R.string.app_icon_changed))
+                } else {
+                    _appIcon.value = AppIconManager.current(appContext)
+                    showToast(appString(R.string.app_icon_failed))
+                }
+            }
+        }
     }
 
     fun setCustomBubbleColors(outgoingArgb: Long, incomingArgb: Long) {

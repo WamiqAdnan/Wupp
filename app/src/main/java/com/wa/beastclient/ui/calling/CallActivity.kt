@@ -187,7 +187,7 @@ class CallActivity : ComponentActivity() {
             CallStateManager.declineOrEndCall()
             if (chatJid.isNotBlank()) {
                 startActivity(
-                    android.content.Intent(this, com.wa.beastclient.MainActivity::class.java).apply {
+                    android.content.Intent(this, com.wa.beastclient.WuppActivity::class.java).apply {
                         flags = android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP or
                             android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP or
                             android.content.Intent.FLAG_ACTIVITY_NEW_TASK

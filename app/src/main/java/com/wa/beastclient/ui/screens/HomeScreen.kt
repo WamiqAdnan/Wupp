@@ -7746,6 +7746,11 @@ private fun ToolsVaultTab(
             "theme", "dark", "light", "follow", "oled", "black", "material you", "accent", "color", "bubble", "font", "icons", "ticks",
             stringResource(R.string.settings_theme_title)
         )
+        val showChatsAppIcon = groupVisible(
+            SettingsCategory.CHATS,
+            "app icon", "icon", "logo", "launcher", "home screen",
+            stringResource(R.string.app_icon_title)
+        )
         val showChatsDisplay = groupVisible(
             SettingsCategory.CHATS,
             "wallpaper", "font", "text size", "sticker", "size", "emoji", "system font", "reactions",
@@ -7862,7 +7867,7 @@ private fun ToolsVaultTab(
         )
         val hasAnyVisibleSection = showAccountMain || showAccountBackup || showPrivacyAccount || showPrivacyLock ||
             showStealthOffline || showStealthOthers || showStealthKeeps || showStealthScreen ||
-            showChatsTheme || showChatsDisplay || showChatsBar || showChatsTime || showChatsTranscripts ||
+            showChatsTheme || showChatsAppIcon || showChatsDisplay || showChatsBar || showChatsTime || showChatsTranscripts ||
             showHomeList || showHomeStatus || showHomeContacts || showHomeMotion ||
             showNotifBackground || showNotifMessages || showNotifRead ||
             showCallsSetup || showCallsMode || showCallsIncoming || showCallsDuring ||
@@ -8448,6 +8453,25 @@ private fun ToolsVaultTab(
                                     onImportCustomFontUri = { viewModel.importCustomFontFromUri(it) }
                                 )
                             }
+                        }
+                    }
+                }
+            }
+
+            if (showChatsAppIcon) {
+                item(key = "settings_chats_app_icon") {
+                    val appIcon by viewModel.appIcon.collectAsStateWithLifecycle()
+                    LaunchedEffect(Unit) { viewModel.refreshAppIcon() }
+                    ExpressiveSegmentedGroup(
+                        title = groupTitle(SettingsCategory.CHATS, stringResource(R.string.app_icon_title)),
+                        footer = stringResource(R.string.app_icon_note)
+                    ) {
+                        ExpressiveSegmentedContainer(position = ExpressiveSegmentPosition.MIDDLE) {
+                            com.wa.beastclient.ui.components.AppIconPicker(
+                                selected = appIcon,
+                                onSelect = { viewModel.setAppIcon(it) },
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp)
+                            )
                         }
                     }
                 }

@@ -2,8 +2,11 @@ package com.wa.beastclient.core.shortcuts
 
 import com.wa.beastclient.core.i18n.appString
 
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ShortcutInfo
+import android.content.pm.ShortcutManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
@@ -12,13 +15,14 @@ import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Typeface
+import android.os.Build
 import android.util.Log
 import androidx.core.app.Person
 import androidx.core.content.LocusIdCompat
 import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
-import com.wa.beastclient.MainActivity
+import com.wa.beastclient.WuppActivity
 import com.wa.beastclient.R
 import com.wa.beastclient.data.db.ChatEntity
 import java.io.File
@@ -261,6 +265,44 @@ object AppShortcutManager {
         }
     }
 
+    /**
+     * Ties chat shortcuts to [launcher], the launcher entry that is about to be the only one
+     * left (#675). Android turns shortcuts off when their entry goes away, and chats pinned by
+     * older versions still open the old entry by name.
+     */
+    fun moveShortcutsTo(context: Context, launcher: ComponentName) {
+        val appCtx = context.applicationContext
+        runCatching {
+            val manager = appCtx.getSystemService(ShortcutManager::class.java) ?: return
+            val existing = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                manager.getShortcuts(
+                    ShortcutManager.FLAG_MATCH_DYNAMIC or
+                        ShortcutManager.FLAG_MATCH_PINNED or
+                        ShortcutManager.FLAG_MATCH_CACHED
+                )
+            } else {
+                manager.dynamicShortcuts + manager.pinnedShortcuts
+            }
+            // Only the entry and the target change; Android keeps each name and picture as it is.
+            // Camera, New chat and Settings come from the manifest and move by themselves.
+            val moved = existing
+                .distinctBy { it.id }
+                .filter { it.isEnabled && !it.isImmutable }
+                .mapNotNull { shortcut ->
+                    val intents = shortcut.intents?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+                    ShortcutInfo.Builder(appCtx, shortcut.id)
+                        .setActivity(launcher)
+                        .setIntents(
+                            Array(intents.size) { Intent(intents[it]).setClass(appCtx, WuppActivity::class.java) }
+                        )
+                        .build()
+                }
+            if (moved.isNotEmpty()) manager.updateShortcuts(moved)
+        }.onFailure { err ->
+            Log.w(TAG, "moveShortcutsTo failed: ${err.message}")
+        }
+    }
+
     fun reportChatOpened(context: Context, accountId: String, chatJid: String) {
         if (chatJid.isBlank()) return
         runCatching {
@@ -334,7 +376,7 @@ object AppShortcutManager {
                 .setIcon(icon)
                 .setImportant(true)
                 .build()
-            val launchIntent = Intent(appCtx, MainActivity::class.java).apply {
+            val launchIntent = Intent(appCtx, WuppActivity::class.java).apply {
                 action = ACTION_SHORTCUT_OPEN_CHAT
                 putExtra("open_chat_jid", cleanJid)
                 putExtra(EXTRA_SHORTCUT_ACCOUNT_ID, accountId)
@@ -363,7 +405,7 @@ object AppShortcutManager {
         rank: Int
     ): ShortcutInfoCompat {
         val shortcutId = buildChatShortcutId(accountId, chat.jid)
-        val launchIntent = Intent(context, MainActivity::class.java).apply {
+        val launchIntent = Intent(context, WuppActivity::class.java).apply {
             action = ACTION_SHORTCUT_OPEN_CHAT
             putExtra("open_chat_jid", chat.jid)
             putExtra(EXTRA_SHORTCUT_ACCOUNT_ID, accountId)

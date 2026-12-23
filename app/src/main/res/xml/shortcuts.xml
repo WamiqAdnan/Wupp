@@ -10,7 +10,7 @@
         <intent
             android:action="com.wupp.app.action.SHORTCUT_CAMERA"
             android:targetPackage="com.wupp.app"
-            android:targetClass="com.wa.beastclient.MainActivity" />
+            android:targetClass="com.wa.beastclient.WuppActivity" />
     </shortcut>
 
     <shortcut
@@ -23,7 +23,7 @@
         <intent
             android:action="com.wupp.app.action.SHORTCUT_NEW_CHAT"
             android:targetPackage="com.wupp.app"
-            android:targetClass="com.wa.beastclient.MainActivity" />
+            android:targetClass="com.wa.beastclient.WuppActivity" />
         <categories android:name="android.shortcut.conversation" />
     </shortcut>
 
@@ -37,6 +37,6 @@
         <intent
             android:action="com.wupp.app.action.SHORTCUT_SETTINGS"
             android:targetPackage="com.wupp.app"
-            android:targetClass="com.wa.beastclient.MainActivity" />
+            android:targetClass="com.wa.beastclient.WuppActivity" />
     </shortcut>
 </shortcuts>

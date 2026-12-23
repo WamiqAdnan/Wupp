@@ -62,6 +62,7 @@ class WaBeastApp : Application(), SingletonImageLoader.Factory {
             // Render the chat doodle tile now, so the first chat opens with it already drawn.
             com.wa.beastclient.ui.components.DoodleTiles.get(appCtx.resources.displayMetrics.density)
             com.wa.beastclient.data.media.VoiceTranscriptionManager.init(appCtx)
+            com.wa.beastclient.core.appicon.AppIconManager.repair(appCtx)
         }, "wupp-sound-init").apply { priority = Thread.MIN_PRIORITY }.start()
         com.wa.beastclient.domain.scheduling.ScheduledMessageManager.init(this)
         WaUiDatabase.getInstance(this)

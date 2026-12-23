@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The talk app icon for themed icons: only its transparency counts. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:pathData="M40,28.5H56A12,12 0 0 1 56,52.5H33A4.5,4.5 0 0 1 28.5,48V40A11.5,11.5 0 0 1 40,28.5Z"
+        android:fillColor="#FFFFFF"
+        android:fillAlpha="0.7" />
+    <path
+        android:pathData="M45,56.5H68A11.5,11.5 0 0 1 79.5,68V76A4.5,4.5 0 0 1 75,80.5H45A12,12 0 0 1 45,56.5ZM43.8,68.5a3.2,3.2 0 1 1 6.4,0a3.2,3.2 0 1 1 -6.4,0zM53.8,68.5a3.2,3.2 0 1 1 6.4,0a3.2,3.2 0 1 1 -6.4,0zM63.8,68.5a3.2,3.2 0 1 1 6.4,0a3.2,3.2 0 1 1 -6.4,0z"
+        android:fillColor="#FFFFFF"
+        android:fillType="evenOdd" />
+</vector>

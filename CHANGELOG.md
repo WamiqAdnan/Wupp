@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### ✨ New
+- Pick from ten app icons in Settings › Chats.
+
 ### 🐛 Fixes
 - Videos you post to your status now play in WhatsApp.
 - GIFs play in the chat, and GIFs you send arrive moving.

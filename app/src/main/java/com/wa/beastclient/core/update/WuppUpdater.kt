@@ -20,7 +20,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import com.wa.beastclient.BuildConfig
-import com.wa.beastclient.MainActivity
+import com.wa.beastclient.WuppActivity
 import com.wa.beastclient.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -767,7 +767,7 @@ object WuppUpdater {
             }
             nm.createNotificationChannel(channel)
         }
-        val tapIntent = Intent(context, MainActivity::class.java).apply {
+        val tapIntent = Intent(context, WuppActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
             putExtra("open_update_prompt", true)
         }

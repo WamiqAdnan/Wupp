@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The private app icon. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:scaleX="0.84"
+        android:scaleY="0.84">
+        <path
+            android:pathData="M54,30C75,30 81,36 81,55.5C81,75 75,81 54,81C33,81 27,75 27,55.5C27,36 33,30 54,30ZM54,43a7.6,7.6 0 0 1 4,14.1l2.3,9.6a2.4,2.4 0 0 1 -2.3,3h-8a2.4,2.4 0 0 1 -2.3,-3l2.3,-9.6a7.6,7.6 0 0 1 4,-14.1z"
+            android:fillColor="#FFFFFF"
+            android:fillType="evenOdd" />
+    </group>
+</vector>

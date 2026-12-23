@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The feather app icon. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:scaleX="0.96"
+        android:scaleY="0.96">
+        <path
+            android:pathData="M73.95,60.19C73.95,60.19 73.95,60.19 73.95,60.19L73.95,60.19L73.95,60.19ZM50.48,61.85L50.48,61.85L50.48,61.85L50.48,61.85ZM81,24.5C80.99,24.5 80.97,24.5 80.95,24.5C73.6,24.72 66.99,25.92 61.23,27.93C40.61,35.1 31.02,52.62 37.58,71.49L37.58,71.49C37.77,72.03 38.24,72.41 38.81,72.49C41.24,72.8 43.58,72.95 45.82,72.95C47.03,72.95 48.22,72.91 49.38,72.82C58.52,72.12 65.67,68.72 70.95,63.55L70.95,63.55L50.48,61.85L50.48,61.85L45.3,67.25C44.95,67.61 44.47,67.8 44,67.8C43.55,67.8 43.1,67.63 42.75,67.3C42.04,66.61 42.01,65.47 42.7,64.75L66.7,39.75C67.05,39.39 67.53,39.2 68,39.2C68.45,39.2 68.9,39.37 69.25,39.7C69.96,40.39 69.99,41.53 69.3,42.25L53.69,58.5L53.69,58.5L73.95,60.19L73.95,60.19C80.81,51.34 83.49,38.86 82.5,25.88C82.44,25.1 81.78,24.5 81,24.5Z"
+            android:fillColor="#FFFFFF" />
+        <path
+            android:pathData="M28,82L38,71.8"
+            android:strokeColor="#FFFFFF"
+            android:strokeWidth="5"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+    </group>
+</vector>

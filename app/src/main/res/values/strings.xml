@@ -1876,7 +1876,7 @@
     <!-- Moved out of AccountManager.kt -->
     <string name="account_primary_account">Primary Account</string>
     <string name="account_account">Account %1$s</string>
-    <!-- Moved out of MainActivity.kt -->
+    <!-- Moved out of WuppActivity.kt -->
     <string name="main_unlock_locked_chats_to_open_this">Unlock locked chats to open this conversation</string>
     <string name="main_exit">Exit</string>
     <string name="main_this_device_runs_a_32_bit">This device runs a 32-bit CPU (armeabi-v7a). Wupp requires a 64-bit device (arm64-v8a) to load its native engine.</string>
@@ -1946,6 +1946,20 @@
     <string name="style_studio_icons">Icon pack</string>
     <string name="style_studio_ticks">Read receipts</string>
     <string name="style_studio_bubbles">Bubble shape</string>
+    <string name="app_icon_title">App icon</string>
+    <string name="app_icon_note">Your home screen can take a few seconds to show the new icon. If the icon goes missing there, add Wupp again from your app list.</string>
+    <string name="app_icon_changed">App icon changed</string>
+    <string name="app_icon_failed">Couldn\'t change the app icon</string>
+    <string name="app_icon_classic">W Classic</string>
+    <string name="app_icon_line">W Line</string>
+    <string name="app_icon_talk">Talk</string>
+    <string name="app_icon_feather">Feather</string>
+    <string name="app_icon_kite">Kite</string>
+    <string name="app_icon_parrot">Parrot</string>
+    <string name="app_icon_private">Private</string>
+    <string name="app_icon_stealth">Stealth</string>
+    <string name="app_icon_quote">Quote</string>
+    <string name="app_icon_crane">Crane</string>
     <string name="icon_pack_classic_label">Classic</string>
     <string name="icon_pack_classic_tagline">Soft, filled and familiar</string>
     <string name="icon_pack_thread_label">Thread</string>

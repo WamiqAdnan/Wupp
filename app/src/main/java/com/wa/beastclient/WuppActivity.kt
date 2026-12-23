@@ -99,7 +99,7 @@ data class IncomingShareData(
     val mimeType: String? = null
 )
 
-open class MainActivity : FragmentActivity() {
+open class WuppActivity : FragmentActivity() {
     private val pendingOpenChatJid = MutableStateFlow<String?>(null)
     private val pendingOpenChatAccountId = MutableStateFlow<String?>(null)
     /** True when the pending chat was asked for from inside Wupp, so it opens on top (Back returns). */
@@ -158,7 +158,7 @@ open class MainActivity : FragmentActivity() {
         }
         runCatching {
             val chooser = Intent.createChooser(Intent(Intent.ACTION_VIEW, uri), null).apply {
-                putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, arrayOf(android.content.ComponentName(this@MainActivity, MainActivity::class.java)))
+                putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, arrayOf(android.content.ComponentName(this@WuppActivity, WuppActivity::class.java)))
             }
             startActivity(chooser)
         }.onFailure {
@@ -285,7 +285,7 @@ open class MainActivity : FragmentActivity() {
             val stealth by vm.stealthConfig.collectAsStateWithLifecycle()
             val emojiFontNonce by com.wa.beastclient.data.emoji.EmojiFontManager.fontVersion.collectAsStateWithLifecycle()
             androidx.compose.runtime.LaunchedEffect(stealth.highRefreshRate) {
-                com.wa.beastclient.ui.theme.applyHighRefreshRate(this@MainActivity, stealth.highRefreshRate)
+                com.wa.beastclient.ui.theme.applyHighRefreshRate(this@WuppActivity, stealth.highRefreshRate)
             }
             val appLockConfig by vm.appLockConfig.collectAsStateWithLifecycle()
             val isAppLocked by vm.isAppLocked.collectAsStateWithLifecycle()
@@ -316,7 +316,7 @@ open class MainActivity : FragmentActivity() {
                 mutableStateOf(setupPrefs.getBoolean(PREF_OFFICIAL_COEXISTENCE_PROMPTED, false))
             }
             val installedOfficialPkg = remember(setupDone, bridgeStatus.isLoggedIn) {
-                OfficialWhatsAppHelper.findInstalledPackage(this@MainActivity)
+                OfficialWhatsAppHelper.findInstalledPackage(this@WuppActivity)
             }
             val showOfficialCoexistenceDialog = shouldPromptOfficialCallCoexistence(
                 setupDone = setupDone,
@@ -337,9 +337,9 @@ open class MainActivity : FragmentActivity() {
             val fullScreenCallsPromptWanted = remember(wuppRingsForCalls, fullScreenCallsPromptClosed) {
                 com.wa.beastclient.core.calling.shouldAskForFullScreenCalls(
                     callingEnabled = wuppRingsForCalls,
-                    allowed = com.wa.beastclient.core.calling.FullScreenCallAccess.isAllowed(this@MainActivity),
+                    allowed = com.wa.beastclient.core.calling.FullScreenCallAccess.isAllowed(this@WuppActivity),
                     dismissed = fullScreenCallsPromptClosed ||
-                        com.wa.beastclient.core.calling.FullScreenCallAccess.isPromptDismissed(this@MainActivity)
+                        com.wa.beastclient.core.calling.FullScreenCallAccess.isPromptDismissed(this@WuppActivity)
                 )
             }
             val showFullScreenCallsPrompt = fullScreenCallsPromptWanted && setupDone && bridgeStatus.isLoggedIn &&
@@ -384,7 +384,7 @@ open class MainActivity : FragmentActivity() {
             }
 
             LaunchedEffect(appLockConfig) {
-                AppLockManager.applyWindowSecureFlag(this@MainActivity, appLockConfig)
+                AppLockManager.applyWindowSecureFlag(this@WuppActivity, appLockConfig)
             }
 
             val appLockActive = appLockConfig.mode != com.wa.beastclient.domain.security.AppLockMode.OFF
@@ -392,7 +392,7 @@ open class MainActivity : FragmentActivity() {
                 kotlinx.coroutines.delay(250L)
                 withContext(Dispatchers.IO) {
                     AppShortcutManager.syncDynamicShortcuts(
-                        context = this@MainActivity,
+                        context = this@WuppActivity,
                         accountId = activeAccountId,
                         chats = allChats,
                         isLoggedIn = bridgeStatus.isLoggedIn,
@@ -404,7 +404,7 @@ open class MainActivity : FragmentActivity() {
             LaunchedEffect(currentChatJid, activeAccountId) {
                 val jid = currentChatJid
                 if (!jid.isNullOrBlank()) {
-                    AppShortcutManager.reportChatOpened(this@MainActivity, activeAccountId, jid)
+                    AppShortcutManager.reportChatOpened(this@WuppActivity, activeAccountId, jid)
                 }
             }
 
@@ -451,7 +451,7 @@ open class MainActivity : FragmentActivity() {
                     if (hidden) {
                         WuppBackStackOps.resetToHome(backStack)
                         android.widget.Toast.makeText(
-                            this@MainActivity,
+                            this@WuppActivity,
                             appString(R.string.main_unlock_locked_chats_to_open_this),
                             android.widget.Toast.LENGTH_SHORT
                         ).show()
@@ -508,7 +508,7 @@ open class MainActivity : FragmentActivity() {
                     androidx.compose.ui.unit.LayoutDirection.Rtl
                 val navAppearance by com.wa.beastclient.domain.appearance.HomeAppearanceManager.config.collectAsStateWithLifecycle()
                 val reducedMotionNav = remember(navAppearance.reducedMotion) {
-                    com.wa.beastclient.domain.appearance.HomeAppearanceManager.isReducedMotionEffective(this@MainActivity, navAppearance)
+                    com.wa.beastclient.domain.appearance.HomeAppearanceManager.isReducedMotionEffective(this@WuppActivity, navAppearance)
                 }
 
                 Box(modifier = Modifier.fillMaxSize()) {
@@ -518,7 +518,7 @@ open class MainActivity : FragmentActivity() {
                         onCompleteSetup = {
                             setupPrefs.edit().putBoolean("setup_completed_v1", true).apply()
                             setupDone = true
-                            WaRealtimeService.ensureStarted(this@MainActivity)
+                            WaRealtimeService.ensureStarted(this@WuppActivity)
                         }
                     )
                 } else if (!bridgeStatus.engineReady && !bridgeStatus.identityFromCache) {
@@ -726,7 +726,7 @@ open class MainActivity : FragmentActivity() {
                         onJoin = {
                             setupPrefs.edit().putBoolean(PREF_TELEGRAM_COMMUNITY_PROMPTED, true).apply()
                             telegramCommunityDismissed = true
-                            openTelegramCommunity(this@MainActivity)
+                            openTelegramCommunity(this@WuppActivity)
                         },
                         onDismiss = {
                             setupPrefs.edit().putBoolean(PREF_TELEGRAM_COMMUNITY_PROMPTED, true).apply()
@@ -843,7 +843,7 @@ open class MainActivity : FragmentActivity() {
             WaRealtimeService.ensureStarted(this)
             WaRealtimeService.triggerAppOpenAvatarVaultFetch(this, force = false)
             lifecycleScope.launch {
-                WuppUpdater.onAppOpened(this@MainActivity)
+                WuppUpdater.onAppOpened(this@WuppActivity)
             }
         }
     }
