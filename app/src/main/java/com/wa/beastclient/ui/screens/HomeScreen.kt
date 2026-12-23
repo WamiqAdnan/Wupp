@@ -148,7 +148,6 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ContainedLoadingIndicator
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -218,6 +217,13 @@ import com.wa.beastclient.domain.appearance.HomeAppearanceManager
 import com.wa.beastclient.domain.appearance.DEFAULT_NAV_TAB_ORDER
 import com.wa.beastclient.domain.appearance.sanitizeNavTabOrder
 import com.wa.beastclient.domain.appearance.moveNavTab
+import com.wa.beastclient.ui.components.GlassButtonSize
+import com.wa.beastclient.ui.components.GlassCapsuleAction
+import com.wa.beastclient.ui.components.WuppGlassBackButton
+import com.wa.beastclient.ui.components.WuppGlassCapsule
+import com.wa.beastclient.ui.components.WuppGlassCircleButton
+import com.wa.beastclient.ui.components.WuppGlassHoldButton
+import com.wa.beastclient.ui.components.WuppGlassMenu
 import com.wa.beastclient.ui.components.NavBarEditorDialog
 import com.wa.beastclient.ui.components.setNavTabVisible
 import com.wa.beastclient.domain.appearance.HomeAccentStyle
@@ -1032,7 +1038,9 @@ fun HomeScreen(
                     targetState = topBarState,
                     transitionSpec = {
                         (fadeIn(motionScheme.fastEffectsSpec()) + slideInVertically(motionScheme.fastSpatialSpec()) { -it / 4 }) togetherWith
-                            (fadeOut(motionScheme.fastEffectsSpec()) + slideOutVertically(motionScheme.fastSpatialSpec()) { -it / 4 })
+                            (fadeOut(motionScheme.fastEffectsSpec()) + slideOutVertically(motionScheme.fastSpatialSpec()) { -it / 4 }) using
+                            // The buttons' shadows reach past the bar.
+                            androidx.compose.animation.SizeTransform(clip = false)
                     },
                     contentKey = { it },
                     label = "home_topbar_mode"
@@ -1045,17 +1053,12 @@ fun HomeScreen(
                         showBottomDivider = false,
                         height = 56.dp,
                         leading = {
-                            IconButton(
+                            WuppGlassBackButton(
                                 onClick = { settingsScreenOpen = false },
-                                modifier = Modifier.size(40.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                    contentDescription = appString(R.string.full_screen_status_viewer_back),
-                                    tint = colors.textPrimary,
-                                    modifier = Modifier.size(23.dp)
-                                )
-                            }
+                                contentDescription = appString(R.string.full_screen_status_viewer_back),
+                                backdropState = backdropState,
+                                classicMode = stealth.classicFlatLook
+                            )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
                                 text = stringResource(R.string.nav_settings),
@@ -1074,17 +1077,12 @@ fun HomeScreen(
                         showBottomDivider = false,
                         height = 56.dp,
                         leading = {
-                            IconButton(
+                            WuppGlassBackButton(
                                 onClick = { viewModel.closeArchivedScreen() },
-                                modifier = Modifier.size(40.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                    contentDescription = appString(R.string.full_screen_status_viewer_back),
-                                    tint = colors.textPrimary,
-                                    modifier = Modifier.size(23.dp)
-                                )
-                            }
+                                contentDescription = appString(R.string.full_screen_status_viewer_back),
+                                backdropState = backdropState,
+                                classicMode = stealth.classicFlatLook
+                            )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
                                 text = if (archivedScreenGroupFilter == true) {
@@ -1115,20 +1113,15 @@ fun HomeScreen(
                         showBottomDivider = false,
                         height = 56.dp,
                         leading = {
-                            IconButton(
+                            WuppGlassBackButton(
                                 onClick = {
                                     chatSelectionState = ChatSelectionState()
                                     selectionOverflowExpanded = false
                                 },
-                                modifier = Modifier.size(40.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                    contentDescription = appString(R.string.chat_clear_selection),
-                                    tint = colors.textPrimary,
-                                    modifier = Modifier.size(23.dp)
-                                )
-                            }
+                                contentDescription = appString(R.string.chat_clear_selection),
+                                backdropState = backdropState,
+                                classicMode = stealth.classicFlatLook
+                            )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
                                 text = appString(R.string.chat_selected, selCount),
@@ -1139,126 +1132,109 @@ fun HomeScreen(
                             )
                         },
                         trailing = {
-                            IconButton(
-                                onClick = {
-                                    viewModel.pinChats(targetJids, !allPinned)
-                                    chatSelectionState = ChatSelectionState()
-                                },
-                                modifier = Modifier.size(40.dp)
+                            WuppGlassCapsule(
+                                backdropState = backdropState,
+                                classicMode = stealth.classicFlatLook
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.PushPin,
+                                GlassCapsuleAction(
+                                    onClick = {
+                                        viewModel.pinChats(targetJids, !allPinned)
+                                        chatSelectionState = ChatSelectionState()
+                                    },
                                     contentDescription = if (allPinned) appString(R.string.unpin_message) else appString(R.string.pin_message),
-                                    tint = if (allPinned) colors.brightGreen else colors.textPrimary,
-                                    modifier = Modifier.size(21.dp)
+                                    imageVector = Icons.Rounded.PushPin,
+                                    iconSize = 21.dp,
+                                    tint = if (allPinned) colors.brightGreen else colors.textPrimary
                                 )
-                            }
-                            IconButton(
-                                onClick = {
-                                    viewModel.muteChats(targetJids, !allMuted)
-                                    chatSelectionState = ChatSelectionState()
-                                },
-                                modifier = Modifier.size(40.dp)
-                            ) {
-                                Icon(
-                                    imageVector = if (allMuted) Icons.Rounded.Notifications else Icons.Rounded.NotificationsOff,
+                                GlassCapsuleAction(
+                                    onClick = {
+                                        viewModel.muteChats(targetJids, !allMuted)
+                                        chatSelectionState = ChatSelectionState()
+                                    },
                                     contentDescription = if (allMuted) appString(R.string.chat_action_unmute) else appString(R.string.chat_action_mute),
-                                    tint = colors.textPrimary,
-                                    modifier = Modifier.size(21.dp)
+                                    imageVector = if (allMuted) Icons.Rounded.Notifications else Icons.Rounded.NotificationsOff,
+                                    iconSize = 21.dp
                                 )
-                            }
-                            IconButton(
-                                onClick = {
-                                    archiveWithUndo(targetJids.toList(), !allArchived)
-                                    chatSelectionState = ChatSelectionState()
-                                },
-                                modifier = Modifier.size(40.dp)
-                            ) {
-                                Icon(
-                                    imageVector = if (allArchived) Icons.Rounded.Unarchive else Icons.Rounded.Archive,
+                                GlassCapsuleAction(
+                                    onClick = {
+                                        archiveWithUndo(targetJids.toList(), !allArchived)
+                                        chatSelectionState = ChatSelectionState()
+                                    },
                                     contentDescription = if (allArchived) appString(R.string.home_unarchive) else appString(R.string.home_archive),
-                                    tint = colors.textPrimary,
-                                    modifier = Modifier.size(21.dp)
+                                    imageVector = if (allArchived) Icons.Rounded.Unarchive else Icons.Rounded.Archive,
+                                    iconSize = 21.dp
                                 )
-                            }
-                            IconButton(
-                                onClick = { pendingDeleteJids = targetJids },
-                                modifier = Modifier.size(40.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Delete,
+                                GlassCapsuleAction(
+                                    onClick = { pendingDeleteJids = targetJids },
                                     contentDescription = appString(R.string.home_delete_locally),
-                                    tint = colors.antiDeleteRed,
-                                    modifier = Modifier.size(22.dp)
+                                    imageVector = Icons.Rounded.Delete,
+                                    tint = colors.antiDeleteRed
                                 )
-                            }
-                            Box {
-                                IconButton(
-                                    onClick = { selectionOverflowExpanded = true },
-                                    modifier = Modifier.size(40.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.MoreVert,
+                                Box {
+                                    GlassCapsuleAction(
+                                        onClick = { selectionOverflowExpanded = true },
                                         contentDescription = appString(R.string.home_more_actions),
-                                        tint = colors.textPrimary,
-                                        modifier = Modifier.size(21.dp)
+                                        imageVector = Icons.Rounded.MoreVert,
+                                        iconSize = 21.dp
                                     )
-                                }
-                                DropdownMenu(
-                                    expanded = selectionOverflowExpanded,
-                                    onDismissRequest = { selectionOverflowExpanded = false }
-                                ) {
-                                    DropdownMenuItem(
-                                        text = { Text(if (anyUnread) appString(R.string.chat_peek_mark_read) else appString(R.string.chat_peek_mark_unread)) },
-                                        onClick = {
-                                            selectionOverflowExpanded = false
-                                            viewModel.setChatsUnreadLocal(targetJids, !anyUnread)
-                                            chatSelectionState = ChatSelectionState()
-                                        }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text(if (allFavorite) appString(R.string.chat_peek_remove_favorite) else appString(R.string.chat_peek_add_favorite)) },
-                                        onClick = {
-                                            selectionOverflowExpanded = false
-                                            viewModel.favoriteChats(targetJids, !allFavorite)
-                                            chatSelectionState = ChatSelectionState()
-                                        }
-                                    )
-                                    if (selectedChats.size == 1) {
-                                        val only = selectedChats.first()
+                                    WuppGlassMenu(
+                                        expanded = selectionOverflowExpanded,
+                                        onDismissRequest = { selectionOverflowExpanded = false },
+                                        backdropState = backdropState,
+                                        classicMode = stealth.classicFlatLook
+                                    ) {
                                         DropdownMenuItem(
-                                            text = { Text(if (only.jid.endsWith("@newsletter", ignoreCase = true)) appString(R.string.home_channel_info) else appString(R.string.home_view_contact)) },
+                                            text = { Text(if (anyUnread) appString(R.string.chat_peek_mark_read) else appString(R.string.chat_peek_mark_unread)) },
                                             onClick = {
                                                 selectionOverflowExpanded = false
+                                                viewModel.setChatsUnreadLocal(targetJids, !anyUnread)
                                                 chatSelectionState = ChatSelectionState()
-                                                if (only.jid.endsWith("@newsletter", ignoreCase = true)) {
-                                                    onOpenContactInfo(only.jid)
-                                                } else {
-                                                    quickContactTarget = only
+                                            }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text(if (allFavorite) appString(R.string.chat_peek_remove_favorite) else appString(R.string.chat_peek_add_favorite)) },
+                                            onClick = {
+                                                selectionOverflowExpanded = false
+                                                viewModel.favoriteChats(targetJids, !allFavorite)
+                                                chatSelectionState = ChatSelectionState()
+                                            }
+                                        )
+                                        if (selectedChats.size == 1) {
+                                            val only = selectedChats.first()
+                                            DropdownMenuItem(
+                                                text = { Text(if (only.jid.endsWith("@newsletter", ignoreCase = true)) appString(R.string.home_channel_info) else appString(R.string.home_view_contact)) },
+                                                onClick = {
+                                                    selectionOverflowExpanded = false
+                                                    chatSelectionState = ChatSelectionState()
+                                                    if (only.jid.endsWith("@newsletter", ignoreCase = true)) {
+                                                        onOpenContactInfo(only.jid)
+                                                    } else {
+                                                        quickContactTarget = only
+                                                    }
+                                                }
+                                            )
+                                        }
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(R.string.ui_home_select_all)) },
+                                            onClick = {
+                                                selectionOverflowExpanded = false
+                                                val allVisible = when (chromeTab) {
+                                                    1, 6 -> channels
+                                                    4 -> groupsChats
+                                                    2 -> allChats.filter { it.isGroup && !it.isCommunityParent }
+                                                    else -> chats
+                                                }
+                                                chatSelectionState = when {
+                                                    allVisible.size > 1 -> ChatSelectionState(
+                                                        singleTarget = null,
+                                                        multiSelectedJids = allVisible.map { it.jid }.toSet()
+                                                    )
+                                                    allVisible.size == 1 -> ChatSelectionState(singleTarget = allVisible.first())
+                                                    else -> ChatSelectionState()
                                                 }
                                             }
                                         )
                                     }
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.ui_home_select_all)) },
-                                        onClick = {
-                                            selectionOverflowExpanded = false
-                                            val allVisible = when (chromeTab) {
-                                                1, 6 -> channels
-                                                4 -> groupsChats
-                                                2 -> allChats.filter { it.isGroup && !it.isCommunityParent }
-                                                else -> chats
-                                            }
-                                            chatSelectionState = when {
-                                                allVisible.size > 1 -> ChatSelectionState(
-                                                    singleTarget = null,
-                                                    multiSelectedJids = allVisible.map { it.jid }.toSet()
-                                                )
-                                                allVisible.size == 1 -> ChatSelectionState(singleTarget = allVisible.first())
-                                                else -> ChatSelectionState()
-                                            }
-                                        }
-                                    )
                                 }
                             }
                         }
@@ -1271,20 +1247,15 @@ fun HomeScreen(
                         showBottomDivider = false,
                         height = 56.dp,
                         leading = {
-                            IconButton(
+                            WuppGlassBackButton(
                                 onClick = {
                                     chatSelectionState = ChatSelectionState()
                                     selectionOverflowExpanded = false
                                 },
-                                modifier = Modifier.size(40.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                    contentDescription = appString(R.string.chat_clear_selection),
-                                    tint = colors.textPrimary,
-                                    modifier = Modifier.size(24.dp)
-                                )
-                            }
+                                contentDescription = appString(R.string.chat_clear_selection),
+                                backdropState = backdropState,
+                                classicMode = stealth.classicFlatLook
+                            )
                             Spacer(modifier = Modifier.width(12.dp))
                             Text(
                                 text = stringResource(R.string.ui_chat_1_selected),
@@ -1297,7 +1268,6 @@ fun HomeScreen(
                     )
                 }
                 else -> {
-                val iosCircleBg = if (colors.isDark) colors.pillInactiveBg else Color(0xFFEBEBF0)
                 val showTopBarNewChat = homeAppearance.newChatButtonStyle == HomeNewChatStyle.TOP_BAR_ONLY ||
                     homeAppearance.newChatButtonStyle == HomeNewChatStyle.BOTH
                 Column(
@@ -1310,34 +1280,30 @@ fun HomeScreen(
                             vertical = if (homeAppearance.layoutPreset == HomeLayoutPreset.COMPACT) 4.dp else 6.dp
                         )
                 ) {
-                    // Row 1: iOS circular utility bar
+                    // Row 1: round glass buttons
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(42.dp)
+                            .height(44.dp)
                     ) {
                         // Left circular control
                         Box(modifier = Modifier.align(Alignment.CenterStart)) {
                             // The Settings tab has no menu: theme and everything else live in Settings.
                             if (chromeTab != 3) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(34.dp)
-                                        .clip(CircleShape)
-                                        .background(iosCircleBg)
-                                        .clickable { overflowExpanded = true },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.MoreHoriz,
-                                        contentDescription = appString(R.string.home_menu),
-                                        tint = colors.textPrimary,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
-                                DropdownMenu(
+                                WuppGlassCircleButton(
+                                    onClick = { overflowExpanded = true },
+                                    contentDescription = appString(R.string.home_menu),
+                                    imageVector = Icons.Rounded.MoreHoriz,
+                                    size = GlassButtonSize,
+                                    iconSize = 22.dp,
+                                    backdropState = backdropState,
+                                    classicMode = stealth.classicFlatLook
+                                )
+                                WuppGlassMenu(
                                     expanded = overflowExpanded,
-                                    onDismissRequest = { overflowExpanded = false }
+                                    onDismissRequest = { overflowExpanded = false },
+                                    backdropState = backdropState,
+                                    classicMode = stealth.classicFlatLook
                                 ) {
                                     DropdownMenuItem(
                                         text = { Text(stringResource(R.string.ui_home_linked_devices)) },
@@ -1423,51 +1389,35 @@ fun HomeScreen(
                             when (chromeTab) {
                                 0, 4 -> {
                                     if (stealth.metaAiButtonPlace == StealthMatrixManager.META_AI_BUTTON_TOP && bridgeStatus.isLoggedIn) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(34.dp)
-                                                .clip(CircleShape)
-                                                .background(iosCircleBg)
-                                                .clickable(onClick = openMetaAi),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.AutoAwesome,
-                                                contentDescription = appString(R.string.home_meta_ai_button),
-                                                tint = colors.textPrimary,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                        }
+                                        WuppGlassCircleButton(
+                                            onClick = openMetaAi,
+                                            contentDescription = appString(R.string.home_meta_ai_button),
+                                            imageVector = Icons.Rounded.AutoAwesome,
+                                            size = GlassButtonSize,
+                                            iconSize = 20.dp,
+                                            backdropState = backdropState,
+                                            classicMode = stealth.classicFlatLook
+                                        )
                                     }
                                     if (!stealth.hideHomeCameraShortcut) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(34.dp)
-                                                .clip(CircleShape)
-                                                .background(iosCircleBg)
-                                                .clickable(onClick = openCameraToChat),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Icon(
-                                                painter = painterResource(R.drawable.ic_camera_reply),
-                                                contentDescription = appString(R.string.chat_camera),
-                                                tint = colors.textPrimary,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                        }
+                                        WuppGlassCircleButton(
+                                            onClick = openCameraToChat,
+                                            contentDescription = appString(R.string.chat_camera),
+                                            drawableRes = R.drawable.ic_camera_reply,
+                                            size = GlassButtonSize,
+                                            iconSize = 20.dp,
+                                            backdropState = backdropState,
+                                            classicMode = stealth.classicFlatLook
+                                        )
                                     }
                                     if (showTopBarNewChat) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(34.dp)
-                                                .clip(CircleShape)
-                                                .background(homeAccent)
-                                                .combinedClickable(
-                                                    onClick = { showQuickContactPicker = true },
-                                                    onLongClick = openLockedChatsFromNewChat,
-                                                    onLongClickLabel = appString(R.string.home_open_locked_chats)
-                                                ),
-                                            contentAlignment = Alignment.Center
+                                        WuppGlassHoldButton(
+                                            onClick = { showQuickContactPicker = true },
+                                            onLongClick = openLockedChatsFromNewChat,
+                                            onLongClickLabel = appString(R.string.home_open_locked_chats),
+                                            fill = homeAccent,
+                                            backdropState = backdropState,
+                                            classicMode = stealth.classicFlatLook
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Rounded.Add,
@@ -1479,53 +1429,35 @@ fun HomeScreen(
                                     }
                                 }
                                 5 -> {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(34.dp)
-                                            .clip(CircleShape)
-                                            .background(iosCircleBg)
-                                            .clickable { showQuickContactPicker = true },
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Add,
-                                            contentDescription = appString(R.string.home_new_call),
-                                            tint = colors.textPrimary,
-                                            modifier = Modifier.size(21.dp)
-                                        )
-                                    }
+                                    WuppGlassCircleButton(
+                                        onClick = { showQuickContactPicker = true },
+                                        contentDescription = appString(R.string.home_new_call),
+                                        imageVector = Icons.Rounded.Add,
+                                        size = GlassButtonSize,
+                                        iconSize = 23.dp,
+                                        backdropState = backdropState,
+                                        classicMode = stealth.classicFlatLook
+                                    )
                                 }
                                 3 -> {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(34.dp)
-                                            .clip(CircleShape)
-                                            .background(iosCircleBg)
-                                            .clickable { showAccountSwitcherSheet = true },
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Add,
-                                            contentDescription = appString(R.string.ui_home_switch_account),
-                                            tint = colors.textPrimary,
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                    }
-                                    Box(
-                                        modifier = Modifier
-                                            .size(34.dp)
-                                            .clip(CircleShape)
-                                            .background(iosCircleBg)
-                                            .clickable { editProfileRequestNonce++ },
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Edit,
-                                            contentDescription = appString(R.string.home_edit_profile),
-                                            tint = colors.textPrimary,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
+                                    WuppGlassCircleButton(
+                                        onClick = { showAccountSwitcherSheet = true },
+                                        contentDescription = appString(R.string.ui_home_switch_account),
+                                        imageVector = Icons.Rounded.Add,
+                                        size = GlassButtonSize,
+                                        iconSize = 22.dp,
+                                        backdropState = backdropState,
+                                        classicMode = stealth.classicFlatLook
+                                    )
+                                    WuppGlassCircleButton(
+                                        onClick = { editProfileRequestNonce++ },
+                                        contentDescription = appString(R.string.home_edit_profile),
+                                        imageVector = Icons.Rounded.Edit,
+                                        size = GlassButtonSize,
+                                        iconSize = 20.dp,
+                                        backdropState = backdropState,
+                                        classicMode = stealth.classicFlatLook
+                                    )
                                 }
                             }
                         }
@@ -1712,33 +1644,27 @@ fun HomeScreen(
                     ) {
                         // #560: Meta AI above New chat, like WhatsApp (the place is picked in Settings).
                         if (stealth.metaAiButtonPlace == StealthMatrixManager.META_AI_BUTTON_FAB && bridgeStatus.isLoggedIn) {
-                            androidx.compose.material3.SmallFloatingActionButton(
+                            WuppGlassCircleButton(
                                 onClick = openMetaAi,
-                                containerColor = colors.elevatedBar,
-                                contentColor = colors.textPrimary,
-                                shape = CircleShape
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.AutoAwesome,
-                                    contentDescription = appString(R.string.home_meta_ai_button),
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
+                                contentDescription = appString(R.string.home_meta_ai_button),
+                                imageVector = Icons.Rounded.AutoAwesome,
+                                size = 46.dp,
+                                iconSize = 22.dp,
+                                backdropState = backdropState,
+                                classicMode = stealth.classicFlatLook
+                            )
                         }
                         // #384: a separate camera button above New chat (hidden with the camera shortcut setting).
                         if (!stealth.hideHomeCameraShortcut && bridgeStatus.isLoggedIn) {
-                            androidx.compose.material3.SmallFloatingActionButton(
+                            WuppGlassCircleButton(
                                 onClick = { openCameraToChat() },
-                                containerColor = colors.elevatedBar,
-                                contentColor = colors.textPrimary,
-                                shape = RoundedCornerShape(WuppRadius.Large)
-                            ) {
-                                Icon(
-                                    imageVector = WuppGlyphs.AttachCamera,
-                                    contentDescription = appString(R.string.chat_camera),
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
+                                contentDescription = appString(R.string.chat_camera),
+                                imageVector = WuppGlyphs.AttachCamera,
+                                size = 46.dp,
+                                iconSize = 22.dp,
+                                backdropState = backdropState,
+                                classicMode = stealth.classicFlatLook
+                            )
                         }
                         FloatingActionButton(
                             onClick = onNewChatFabClick,
@@ -5585,36 +5511,20 @@ private fun UpdatesStatusTab(
                             maxLines = 1
                         )
                     }
-                    Box(
-                        modifier = Modifier
-                            .size(34.dp)
-                            .clip(CircleShape)
-                            .background(iosCircleBg)
-                            .clickable { onAddStatus(StatusComposerMode.MEDIA) },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_camera_reply),
-                            contentDescription = appString(R.string.home_camera_status),
-                            tint = colors.textPrimary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                    Box(
-                        modifier = Modifier
-                            .size(34.dp)
-                            .clip(CircleShape)
-                            .background(iosCircleBg)
-                            .clickable { onAddStatus(StatusComposerMode.TEXT) },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Edit,
-                            contentDescription = appString(R.string.home_text_status),
-                            tint = colors.textPrimary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
+                    WuppGlassCircleButton(
+                        onClick = { onAddStatus(StatusComposerMode.MEDIA) },
+                        contentDescription = appString(R.string.home_camera_status),
+                        drawableRes = R.drawable.ic_camera_reply,
+                        size = 36.dp,
+                        iconSize = 18.dp
+                    )
+                    WuppGlassCircleButton(
+                        onClick = { onAddStatus(StatusComposerMode.TEXT) },
+                        contentDescription = appString(R.string.home_text_status),
+                        imageVector = Icons.Rounded.Edit,
+                        size = 36.dp,
+                        iconSize = 18.dp
+                    )
                 }
             }
         }
@@ -10420,7 +10330,7 @@ private fun SelectContactPage(
                                 tint = colors.textPrimary
                             )
                         }
-                        DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
+                        WuppGlassMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.ui_home_linked_devices)) },
                                 onClick = {

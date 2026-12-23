@@ -46,11 +46,7 @@ import com.wa.beastclient.ui.icons.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -813,11 +809,11 @@ private fun TypographyControls(cfg: HomeAppearanceConfig) {
         Text(stringResource(R.string.ui_home_appearance_chat_title_size), color = colors.textPrimary, fontSize = WuppTextSize.Body, fontWeight = FontWeight.SemiBold)
         Text("${(cfg.titleScale * 100).toInt()}%", color = accent, fontSize = WuppTextSize.BodySmall, fontWeight = FontWeight.Bold)
     }
-    Slider(
+    WuppSlider(
         value = cfg.titleScale,
         onValueChange = { v -> HomeAppearanceManager.update { it.copy(titleScale = v) } },
         valueRange = 0.85f..1.20f,
-        colors = SliderDefaults.colors(thumbColor = accent, activeTrackColor = accent)
+        accent = accent
     )
 
     Row(
@@ -827,11 +823,11 @@ private fun TypographyControls(cfg: HomeAppearanceConfig) {
         Text(stringResource(R.string.ui_home_appearance_message_preview_size), color = colors.textPrimary, fontSize = WuppTextSize.Body, fontWeight = FontWeight.SemiBold)
         Text("${(cfg.subtitleScale * 100).toInt()}%", color = accent, fontSize = WuppTextSize.BodySmall, fontWeight = FontWeight.Bold)
     }
-    Slider(
+    WuppSlider(
         value = cfg.subtitleScale,
         onValueChange = { v -> HomeAppearanceManager.update { it.copy(subtitleScale = v) } },
         valueRange = 0.85f..1.15f,
-        colors = SliderDefaults.colors(thumbColor = accent, activeTrackColor = accent)
+        accent = accent
     )
 
     ToggleRow(
@@ -1121,10 +1117,10 @@ private fun ToggleRow(
             Text(text = title, color = colors.textPrimary, fontSize = WuppTextSize.Body, fontWeight = FontWeight.Medium)
             Text(text = subtitle, color = colors.textSecondary, fontSize = WuppTextSize.Label)
         }
-        Switch(
+        WuppSwitch(
             checked = checked,
             onCheckedChange = onCheckedChange,
-            colors = SwitchDefaults.colors(checkedThumbColor = accent.contrastingContentColor(), checkedTrackColor = accent)
+            accent = accent
         )
     }
 }

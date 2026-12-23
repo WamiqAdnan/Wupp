@@ -46,8 +46,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -573,13 +571,9 @@ fun AppLockConfigDialog(
                                 fontSize = WuppTextSize.Label
                             )
                         }
-                        Switch(
+                        WuppSwitch(
                             checked = config.allowScreenshots,
-                            onCheckedChange = { AppLockManager.setAllowScreenshots(it) },
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = Color.White,
-                                checkedTrackColor = colors.accentGreen
-                            )
+                            onCheckedChange = { AppLockManager.setAllowScreenshots(it) }
                         )
                     }
 
@@ -601,13 +595,9 @@ fun AppLockConfigDialog(
                                 fontSize = WuppTextSize.Label
                             )
                         }
-                        Switch(
+                        WuppSwitch(
                             checked = config.hideInRecents,
-                            onCheckedChange = { AppLockManager.setHideInRecents(it) },
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = Color.White,
-                                checkedTrackColor = colors.accentGreen
-                            )
+                            onCheckedChange = { AppLockManager.setHideInRecents(it) }
                         )
                     }
 
@@ -629,13 +619,9 @@ fun AppLockConfigDialog(
                                 fontSize = WuppTextSize.Label
                             )
                         }
-                        Switch(
+                        WuppSwitch(
                             checked = config.showNotificationContentWhileLocked,
-                            onCheckedChange = { AppLockManager.setShowNotificationContentWhileLocked(it) },
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = Color.White,
-                                checkedTrackColor = colors.accentGreen
-                            )
+                            onCheckedChange = { AppLockManager.setShowNotificationContentWhileLocked(it) }
                         )
                     }
                 }
@@ -658,14 +644,10 @@ fun AppLockConfigDialog(
                             fontSize = WuppTextSize.Label
                         )
                     }
-                    Switch(
+                    WuppSwitch(
                         checked = config.hideLockedChatsBehindLock || config.hasSecretCode,
                         enabled = !config.hasSecretCode,
-                        onCheckedChange = { AppLockManager.setHideLockedChatsBehindLock(it) },
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = Color.White,
-                            checkedTrackColor = colors.accentGreen
-                        )
+                        onCheckedChange = { AppLockManager.setHideLockedChatsBehindLock(it) }
                     )
                 }
 

@@ -735,6 +735,7 @@ private fun ChatPeekActionMenu(
         blurRadius = 12.dp,
         refractionHeight = 12.dp,
         refractionAmount = 22.dp,
+        rimAlpha = glassRimAlpha(colors.isDark),
         classicMode = classicMode
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {

@@ -20,8 +20,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -96,7 +94,6 @@ fun HomeWallpaperDialog(
         if (uri != null) onPick(uri)
     }
     val hasWallpaper = currentUri.startsWith("file:")
-    val sliderColors = SliderDefaults.colors(thumbColor = colors.accentGreen, activeTrackColor = colors.accentGreen)
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = colors.elevatedBar,
@@ -138,10 +135,10 @@ fun HomeWallpaperDialog(
                 }
                 if (hasWallpaper) {
                     Text(stringResource(R.string.home_wallpaper_dim), color = colors.textSecondary, fontSize = WuppTextSize.BodySmall)
-                    Slider(value = dim, onValueChange = onDimChange, valueRange = 0f..0.8f, colors = sliderColors)
+                    WuppSlider(value = dim, onValueChange = onDimChange, valueRange = 0f..0.8f)
                     Text(stringResource(R.string.home_wallpaper_blur), color = colors.textSecondary, fontSize = WuppTextSize.BodySmall)
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                        Slider(value = blurDp, onValueChange = onBlurChange, valueRange = 0f..24f, colors = sliderColors)
+                        WuppSlider(value = blurDp, onValueChange = onBlurChange, valueRange = 0f..24f)
                     } else {
                         Text(stringResource(R.string.home_wallpaper_blur_unsupported), color = colors.textSecondary, fontSize = WuppTextSize.Label)
                     }

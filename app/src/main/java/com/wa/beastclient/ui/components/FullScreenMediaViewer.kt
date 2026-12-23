@@ -1,5 +1,7 @@
 package com.wa.beastclient.ui.components
 
+import com.wa.beastclient.ui.theme.WuppRadius
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.annotation.OptIn
 import com.wa.beastclient.core.i18n.appString
 
@@ -346,6 +348,11 @@ fun FullScreenMediaViewer(
                 throw e
             }
         }
+        // Photos are recorded so the buttons over them are real glass. Videos aren't: every frame
+        // would have to be drawn twice.
+        val viewerBackdrop = rememberWuppBackdropState()
+        val glassOverPhoto = !isLightboxVideo(current)
+        val buttonBackdrop = viewerBackdrop.takeIf { glassOverPhoto }
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -358,7 +365,9 @@ fun FullScreenMediaViewer(
             FlickToDismiss(
                 state = flickState,
                 enabled = !closing && zoomedPageIds[currentId] != true,
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(if (glassOverPhoto) Modifier.wuppBackdropSource(viewerBackdrop) else Modifier)
             ) {
                 HorizontalPager(
                     state = pagerState,
@@ -388,9 +397,7 @@ fun FullScreenMediaViewer(
                 }
             }
 
-            // Top bar overlay with AMOLED dark-glass circular action orbs
-            val darkOrbBg = Color(0xD914181D)
-            val darkOrbBorder = Color.White.copy(alpha = 0.14f)
+            // Top bar: round glass buttons over the photo
             if (chromeComposed) {
                 Row(
                     modifier = Modifier
@@ -407,8 +414,7 @@ fun FullScreenMediaViewer(
                 ) {
                     LightboxDarkOrb(
                         onClick = requestClose,
-                        bgColor = darkOrbBg,
-                        borderColor = darkOrbBorder
+                        backdropState = buttonBackdrop
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
@@ -490,10 +496,10 @@ fun FullScreenMediaViewer(
                         Row(
                             modifier = Modifier
                                 .clip(CircleShape)
-                                .background(if (isMarkedSeen) Color(0xFF0E2C1F) else darkOrbBg)
+                                .background(if (isMarkedSeen) Color(0xFF0E2C1F) else WuppFixedColors.PreviewButton.copy(alpha = 0.85f))
                                 .border(
                                     width = 1.dp,
-                                    color = if (isMarkedSeen) WuppFixedColors.Accent.copy(alpha = 0.55f) else darkOrbBorder,
+                                    color = if (isMarkedSeen) WuppFixedColors.Accent.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.14f),
                                     shape = CircleShape
                                 )
                                 .then(
@@ -531,8 +537,7 @@ fun FullScreenMediaViewer(
                     if (mediaFile != null) {
                         LightboxDarkOrb(
                             onClick = { onSaveToGallery(current) },
-                            bgColor = darkOrbBg,
-                            borderColor = darkOrbBorder
+                            backdropState = buttonBackdrop
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Download,
@@ -548,8 +553,7 @@ fun FullScreenMediaViewer(
                                 onReply(current)
                                 onDismiss()
                             },
-                            bgColor = darkOrbBg,
-                            borderColor = darkOrbBorder
+                            backdropState = buttonBackdrop
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Rounded.Reply,
@@ -562,8 +566,7 @@ fun FullScreenMediaViewer(
                     Box {
                         LightboxDarkOrb(
                             onClick = { showOverflow = true },
-                            bgColor = darkOrbBg,
-                            borderColor = darkOrbBorder
+                            backdropState = buttonBackdrop
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.MoreVert,
@@ -575,7 +578,8 @@ fun FullScreenMediaViewer(
                         DropdownMenu(
                             expanded = showOverflow,
                             onDismissRequest = { showOverflow = false },
-                            containerColor = Color(0xFF14181D)
+                            shape = RoundedCornerShape(WuppRadius.XLarge),
+                            containerColor = WuppFixedColors.Control
                         ) {
                             if (mediaFile != null) {
                                 DropdownMenuItem(
@@ -629,29 +633,21 @@ fun FullScreenMediaViewer(
                             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)
                         ) {
                             if (onReply != null) {
-                                val replyInteraction = remember { MutableInteractionSource() }
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(46.dp)
-                                        .expressivePressScale(replyInteraction, pressedScale = 0.97f)
-                                        .clip(CircleShape)
-                                        .background(Color(0xE812161B))
-                                        .border(0.65.dp, darkOrbBorder, CircleShape)
-                                        .clickable(
-                                            interactionSource = replyInteraction,
-                                            indication = null
-                                        ) {
-                                            onReply(current)
-                                            onDismiss()
-                                        }
-                                        .padding(horizontal = 18.dp),
-                                    contentAlignment = Alignment.CenterStart
+                                WuppGlassMediaButton(
+                                    onClick = {
+                                        onReply(current)
+                                        onDismiss()
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                    size = 46.dp,
+                                    wide = true,
+                                    backdropState = buttonBackdrop
                                 ) {
                                     Text(
                                         text = stringResource(R.string.ui_full_screen_media_viewer_reply_2),
-                                        color = Color(0xFFB8C0C6),
-                                        fontSize = WuppTextSize.BodyLarge
+                                        color = Color.White.copy(alpha = 0.88f),
+                                        fontSize = WuppTextSize.BodyLarge,
+                                        modifier = Modifier.padding(horizontal = 18.dp)
                                     )
                                 }
                             }
@@ -659,8 +655,7 @@ fun FullScreenMediaViewer(
                                 listOf("❤️", "🙏", "👍", "😊").forEach { emoji ->
                                     LightboxDarkOrb(
                                         onClick = { onQuickReaction(current, emoji) },
-                                        bgColor = Color(0xE812161B),
-                                        borderColor = darkOrbBorder
+                                        backdropState = buttonBackdrop
                                     ) {
                                         Text(text = emoji, fontSize = WuppTextSize.TitleLarge, maxLines = 1)
                                     }
@@ -697,30 +692,19 @@ private fun Modifier.lightboxEdgeScrim(top: Boolean): Modifier = drawBehind {
     )
 }
 
+/** Videos and GIFs play in their own surface, which isn't drawn into the glass. */
+internal fun isLightboxVideo(msg: ChatMessage): Boolean =
+    msg.mimeType.startsWith("video/", ignoreCase = true) ||
+        msg.msgType.equals("VIDEO", ignoreCase = true) ||
+        msg.msgType.equals("GIF", ignoreCase = true)
+
 @Composable
 private fun LightboxDarkOrb(
     onClick: () -> Unit,
-    bgColor: Color,
-    borderColor: Color,
+    backdropState: WuppBackdropState?,
     content: @Composable () -> Unit
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-    Box(
-        modifier = Modifier
-            .size(38.dp)
-            .expressivePressScale(interactionSource, pressedScale = 0.88f)
-            .clip(CircleShape)
-            .background(bgColor)
-            .border(0.65.dp, borderColor, CircleShape)
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = onClick
-            ),
-        contentAlignment = Alignment.Center
-    ) {
-        content()
-    }
+    WuppGlassMediaButton(onClick = onClick, backdropState = backdropState) { content() }
 }
 
 @Composable

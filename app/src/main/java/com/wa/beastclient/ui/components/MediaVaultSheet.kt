@@ -70,8 +70,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -495,10 +493,9 @@ fun MediaVaultSheet(
                             Text(stringResource(R.string.ui_media_vault_require_lock_to_open_vault), color = colors.textPrimary, fontSize = WuppTextSize.Body, fontWeight = FontWeight.SemiBold)
                             Text(stringResource(R.string.ui_media_vault_protects_saved_view_once_statuses), color = colors.textSecondary, fontSize = WuppTextSize.Label)
                         }
-                        Switch(
+                        WuppSwitch(
                             checked = vaultLockEnabled,
-                            onCheckedChange = onToggleVaultLock,
-                            colors = SwitchDefaults.colors(checkedTrackColor = colors.accentGreen, checkedThumbColor = Color.White)
+                            onCheckedChange = onToggleVaultLock
                         )
                     }
 
@@ -688,13 +685,9 @@ fun MediaVaultSheet(
                                         fontSize = WuppTextSize.Label
                                     )
                                 }
-                                Switch(
+                                WuppSwitch(
                                     checked = avatarAutoFetchEnabled,
-                                    onCheckedChange = onToggleAvatarAutoFetch,
-                                    colors = SwitchDefaults.colors(
-                                        checkedTrackColor = colors.accentGreen,
-                                        checkedThumbColor = Color.White
-                                    )
+                                    onCheckedChange = onToggleAvatarAutoFetch
                                 )
                             }
                             Row(

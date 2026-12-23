@@ -33,8 +33,6 @@ import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material3.AlertDialog
 import com.wa.beastclient.ui.icons.Icon
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -47,7 +45,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -278,14 +275,10 @@ fun NavBarEditorDialog(
                                     fontSize = WuppTextSize.BodyLarge,
                                     modifier = Modifier.weight(1f)
                                 )
-                                Switch(
+                                WuppSwitch(
                                     checked = visible,
                                     enabled = !(visible && visibleCount <= 1),
-                                    onCheckedChange = null,
-                                    colors = SwitchDefaults.colors(
-                                        checkedTrackColor = colors.accentGreen,
-                                        checkedThumbColor = Color.White
-                                    )
+                                    onCheckedChange = null
                                 )
                             }
                             }

@@ -66,11 +66,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -851,10 +847,9 @@ fun StickerStudioDialog(
                                 Text(stringResource(R.string.ui_sticker_studio_edge_color_cutout_works_best), color = colors.textSecondary, fontSize = WuppTextSize.Caption)
                             }
                         }
-                        Switch(
+                        WuppSwitch(
                             checked = removeBg,
-                            onCheckedChange = { removeBg = it },
-                            colors = SwitchDefaults.colors(checkedTrackColor = colors.accentGreen, checkedThumbColor = Color.White)
+                            onCheckedChange = { removeBg = it }
                         )
                     }
                     if (removeBg) {
@@ -864,11 +859,10 @@ fun StickerStudioDialog(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(stringResource(R.string.ui_sticker_studio_sensitivity), color = colors.textSecondary, fontSize = WuppTextSize.Label)
-                            Slider(
+                            WuppSlider(
                                 value = bgTolerance,
                                 onValueChange = { bgTolerance = it },
                                 valueRange = 18f..110f,
-                                colors = SliderDefaults.colors(thumbColor = colors.accentGreen, activeTrackColor = colors.accentGreen),
                                 modifier = Modifier.weight(1f)
                             )
                             Text("${bgTolerance.toInt()}", color = colors.textPrimary, fontSize = WuppTextSize.Label)
@@ -902,11 +896,10 @@ fun StickerStudioDialog(
                         }
                         Text(appString(R.string.sticker_studio_brush_px, brushWidth.toInt()), color = colors.textSecondary, fontSize = WuppTextSize.Label)
                     }
-                    Slider(
+                    WuppSlider(
                         value = brushWidth,
                         onValueChange = { brushWidth = it },
-                        valueRange = 6f..38f,
-                        colors = SliderDefaults.colors(thumbColor = colors.accentGreen, activeTrackColor = colors.accentGreen)
+                        valueRange = 6f..38f
                     )
                 }
 
@@ -961,10 +954,9 @@ fun StickerStudioDialog(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(stringResource(R.string.ui_sticker_studio_white_sticker_die_cut_border), color = colors.textPrimary, fontSize = WuppTextSize.Body)
-                    Switch(
+                    WuppSwitch(
                         checked = addOutline,
-                        onCheckedChange = { addOutline = it },
-                        colors = SwitchDefaults.colors(checkedTrackColor = colors.accentGreen, checkedThumbColor = Color.White)
+                        onCheckedChange = { addOutline = it }
                     )
                 }
 

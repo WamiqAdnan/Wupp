@@ -102,6 +102,10 @@ object WuppMotion {
     const val LAYOUT_DAMPING = 1f
     const val LAYOUT_STIFFNESS = 400f
 
+    /** Glass under a finger: soft, with a clear wobble when it's let go. */
+    const val LIQUID_DAMPING = 0.5f
+    const val LIQUID_STIFFNESS = 300f
+
     fun <T> springGesture(visibilityThreshold: T? = null): SpringSpec<T> =
         spring(GESTURE_DAMPING, GESTURE_STIFFNESS, visibilityThreshold)
 
@@ -110,6 +114,9 @@ object WuppMotion {
 
     fun <T> springLayout(visibilityThreshold: T? = null): SpringSpec<T> =
         spring(LAYOUT_DAMPING, LAYOUT_STIFFNESS, visibilityThreshold)
+
+    fun <T> springLiquid(visibilityThreshold: T? = null): SpringSpec<T> =
+        spring(LIQUID_DAMPING, LIQUID_STIFFNESS, visibilityThreshold)
 
     // ---- Loops ----
 

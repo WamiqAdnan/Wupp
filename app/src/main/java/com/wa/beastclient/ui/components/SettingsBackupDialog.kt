@@ -44,8 +44,6 @@ import com.wa.beastclient.ui.icons.Icon
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -263,13 +261,10 @@ fun SettingsBackupDialog(
                                 lineHeight = 16.sp
                             )
                         }
-                        Switch(
+                        WuppSwitch(
                             checked = includeChats,
                             onCheckedChange = { includeChats = it },
-                            colors = SwitchDefaults.colors(
-                                checkedTrackColor = colors.brightGreen,
-                                checkedThumbColor = colors.brightGreen.contrastingContentColor()
-                            )
+                            accent = colors.brightGreen
                         )
                     }
 

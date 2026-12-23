@@ -37,6 +37,7 @@ SOFTWARE.
 ## Third-party components
 
 - [whatsapp-rust](https://github.com/oxidezap/whatsapp-rust): MIT License, Copyright (c) 2025 João Lucas de Oliveira Lopes.
+- [AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass) (`backdrop`): Apache License 2.0, by Kyant. The press effect and the switch are adapted from its samples, with changes.
 - Call sound `fbi_1` (`app/src/main/res/raw/call_emoji_fbi.wav`): [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) (`attribution_4`). The other call sounds (`buzzer`, `cry`, `fart`, `meow`, `rimshot`) are CC0 / public domain.
 - Optional emoji fonts are downloaded only when picked, not shipped: Noto Color Emoji (SIL Open Font License 1.1) and OpenMoji (CC BY-SA 4.0).
 - Android, AndroidX, Jetpack Compose, Material 3, Room, Media3, CameraX, Coil and other libraries are used under their own licenses (mostly Apache-2.0).

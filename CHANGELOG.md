@@ -2,7 +2,10 @@
 
 ## [Unreleased]
 
+## [1.1.5-pre.1] - 2026-12-24
+
 ### ✨ New
+- Liquid glass across the app: chat header, message box, menus, buttons, switches and sliders.
 - Pick from ten app icons in Settings › Chats.
 
 ### 🐛 Fixes

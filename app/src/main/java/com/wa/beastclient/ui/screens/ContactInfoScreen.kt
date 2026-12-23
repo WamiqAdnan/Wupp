@@ -1,5 +1,9 @@
 package com.wa.beastclient.ui.screens
 
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.foundation.layout.PaddingValues
+import com.wa.beastclient.ui.components.WuppGlassMenu
+import com.wa.beastclient.ui.components.GlassButtonSize
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.wa.beastclient.core.i18n.appString
 
@@ -57,6 +61,7 @@ import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MoreHoriz
+import com.wa.beastclient.ui.components.WuppSwitch
 import com.wa.beastclient.ui.components.ExpressiveIconBadge
 import com.wa.beastclient.ui.components.WuppGlassCircleButton
 import com.wa.beastclient.ui.components.WuppGlassTopBar
@@ -78,7 +83,6 @@ import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -91,8 +95,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -496,19 +498,23 @@ fun ContactInfoScreen(
 
     val infoBackdropState = rememberWuppBackdropState()
     val classicMode = stealthConfig.classicFlatLook
+    // With live glass the page scrolls on under the header; without blur it stops at its edge.
+    val scrollsUnderHeader = infoBackdropState.live && !classicMode
 
     Scaffold(
         topBar = {
             WuppGlassTopBar(
                 backdropState = infoBackdropState,
                 classicMode = classicMode,
+                showBottomDivider = !scrollsUnderHeader,
+                feather = 24.dp,
                 leading = {
                     WuppGlassCircleButton(
                         onClick = onBack,
                         contentDescription = appString(R.string.full_screen_status_viewer_back),
                         imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        size = 36.dp,
-                        iconSize = 19.dp,
+                        size = GlassButtonSize,
+                        iconSize = 21.dp,
                         backdropState = infoBackdropState,
                         classicMode = classicMode
                     )
@@ -529,14 +535,16 @@ fun ContactInfoScreen(
                             onClick = { showOverflowMenu = true },
                             contentDescription = appString(R.string.full_screen_status_viewer_more),
                             imageVector = Icons.Rounded.MoreHoriz,
-                            size = 36.dp,
-                            iconSize = 19.dp,
+                            size = GlassButtonSize,
+                            iconSize = 21.dp,
                             backdropState = infoBackdropState,
                             classicMode = classicMode
                         )
-                        DropdownMenu(
+                        WuppGlassMenu(
                             expanded = showOverflowMenu,
-                            onDismissRequest = { showOverflowMenu = false }
+                            onDismissRequest = { showOverflowMenu = false },
+                            backdropState = infoBackdropState,
+                            classicMode = classicMode
                         ) {
                             DropdownMenuItem(
                                 leadingIcon = { Icon(Icons.Rounded.Share, null) },
@@ -625,8 +633,14 @@ fun ContactInfoScreen(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .then(if (!classicMode) Modifier.wuppBackdropSource(infoBackdropState) else Modifier)
-                .padding(innerPadding)
+                .then(
+                    if (scrollsUnderHeader) {
+                        Modifier.wuppBackdropSource(infoBackdropState)
+                    } else {
+                        Modifier.padding(innerPadding)
+                    }
+                ),
+            contentPadding = if (scrollsUnderHeader) innerPadding else PaddingValues()
         ) {
             // Hero section: Centered large avatar, Name, Subtitle, MB/iOS-style vertical quick action tiles
             item(key = "hero_section") {
@@ -724,7 +738,7 @@ fun ContactInfoScreen(
 
                     Spacer(modifier = Modifier.height(18.dp))
 
-                    // Equal-width vertical quick-action tiles: [Message] [Audio/Voice chat] [Video]
+                    // Quick actions like WhatsApp's: round glass with the name underneath.
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1533,16 +1547,12 @@ fun ContactInfoScreen(
                             icon = Icons.Rounded.Security,
                             colors = colors,
                             trailing = {
-                                Switch(
+                                WuppSwitch(
                                     checked = isLocked,
                                     onCheckedChange = { locked ->
                                         if (locked) keepOpenAfterLocking(chatJid, chat?.jid)
                                         viewModel.setChatLock(chatJid, locked)
-                                    },
-                                    colors = SwitchDefaults.colors(
-                                        checkedThumbColor = Color.White,
-                                        checkedTrackColor = colors.accentGreen
-                                    )
+                                    }
                                 )
                             },
                             onClick = {
@@ -1574,13 +1584,9 @@ fun ContactInfoScreen(
                             icon = Icons.Rounded.Translate,
                             colors = colors,
                             trailing = {
-                                Switch(
+                                WuppSwitch(
                                     checked = translateEnabled,
-                                    onCheckedChange = { translateEnabled = it },
-                                    colors = SwitchDefaults.colors(
-                                        checkedThumbColor = Color.White,
-                                        checkedTrackColor = colors.accentGreen
-                                    )
+                                    onCheckedChange = { translateEnabled = it }
                                 )
                             },
                             onClick = { translateEnabled = !translateEnabled }
@@ -2051,10 +2057,9 @@ fun ContactInfoScreen(
                         .padding(vertical = 4.dp)
                 ) {
                     Text(stringResource(R.string.ui_contact_info_photos), color = colors.textPrimary, modifier = Modifier.weight(1f))
-                    Switch(
+                    WuppSwitch(
                         checked = photoOn,
-                        onCheckedChange = { photoOn = it },
-                        colors = SwitchDefaults.colors(checkedThumbColor = colors.accentGreen, checkedTrackColor = colors.accentGreen.copy(alpha = 0.4f))
+                        onCheckedChange = { photoOn = it }
                     )
                 }
                 // Videos toggle
@@ -2065,10 +2070,9 @@ fun ContactInfoScreen(
                         .padding(vertical = 4.dp)
                 ) {
                     Text(stringResource(R.string.ui_contact_info_videos), color = colors.textPrimary, modifier = Modifier.weight(1f))
-                    Switch(
+                    WuppSwitch(
                         checked = videoOn,
-                        onCheckedChange = { videoOn = it },
-                        colors = SwitchDefaults.colors(checkedThumbColor = colors.accentGreen, checkedTrackColor = colors.accentGreen.copy(alpha = 0.4f))
+                        onCheckedChange = { videoOn = it }
                     )
                 }
                 // Audio toggle
@@ -2079,10 +2083,9 @@ fun ContactInfoScreen(
                         .padding(vertical = 4.dp)
                 ) {
                     Text(stringResource(R.string.ui_contact_info_audio), color = colors.textPrimary, modifier = Modifier.weight(1f))
-                    Switch(
+                    WuppSwitch(
                         checked = audioOn,
-                        onCheckedChange = { audioOn = it },
-                        colors = SwitchDefaults.colors(checkedThumbColor = colors.accentGreen, checkedTrackColor = colors.accentGreen.copy(alpha = 0.4f))
+                        onCheckedChange = { audioOn = it }
                     )
                 }
                 // Documents toggle
@@ -2093,10 +2096,9 @@ fun ContactInfoScreen(
                         .padding(vertical = 4.dp)
                 ) {
                     Text(stringResource(R.string.ui_contact_info_documents), color = colors.textPrimary, modifier = Modifier.weight(1f))
-                    Switch(
+                    WuppSwitch(
                         checked = docOn,
-                        onCheckedChange = { docOn = it },
-                        colors = SwitchDefaults.colors(checkedThumbColor = colors.accentGreen, checkedTrackColor = colors.accentGreen.copy(alpha = 0.4f))
+                        onCheckedChange = { docOn = it }
                     )
                 }
 
@@ -2207,36 +2209,31 @@ private fun InfoActionPill(
     modifier: Modifier = Modifier
 ) {
     val colors = LocalWaColors.current
-    val cardBorder = if (colors.isDark) Color.White.copy(alpha = 0.08f) else colors.divider
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(WuppRadius.Large),
-        color = colors.elevatedBar,
-        tonalElevation = 0.dp,
-        modifier = modifier.border(0.65.dp, cardBorder, RoundedCornerShape(WuppRadius.Large))
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Column(
+        WuppGlassCircleButton(
+            onClick = onClick,
+            contentDescription = label,
+            imageVector = icon,
+            size = 54.dp,
+            iconSize = 24.dp,
+            tint = colors.accentGreen
+        )
+        Text(
+            text = label,
+            color = colors.textPrimary,
+            fontSize = WuppTextSize.BodySmall,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            // TalkBack already gets the name from the button.
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(5.dp)
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = label,
-                tint = colors.accentGreen,
-                modifier = Modifier.size(22.dp)
-            )
-            Text(
-                text = label,
-                color = colors.textPrimary,
-                fontSize = WuppTextSize.BodySmall,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
+                .clearAndSetSemantics { }
+                .clickable(interactionSource = null, indication = null, onClick = onClick)
+        )
     }
 }
 

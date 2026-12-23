@@ -311,7 +311,7 @@ internal fun FloatingChatSelectionMenuOverlay(
                         refractionAmount = 20.dp,
                         surfaceTintOverride = popupGlassTint,
                         surfaceAlphaOverride = popupGlassAlpha,
-                        showHighlight = false,
+                        rimAlpha = glassRimAlpha(colors.isDark),
                         classicMode = classicMode
                     ) {
                         val scrollState = rememberScrollState()

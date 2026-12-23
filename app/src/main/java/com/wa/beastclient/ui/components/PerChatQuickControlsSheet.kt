@@ -36,8 +36,6 @@ import com.wa.beastclient.ui.icons.Icon
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -48,7 +46,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -211,26 +208,23 @@ fun PerChatQuickControlsSheet(
             }
             Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                 Text(stringResource(R.string.ui_per_chat_quick_controls_send_read_receipts_blue_ticks), color = colors.textPrimary, fontSize = WuppTextSize.Body)
-                Switch(
+                WuppSwitch(
                     checked = sendRead,
-                    onCheckedChange = { sendRead = it },
-                    colors = SwitchDefaults.colors(checkedTrackColor = colors.accentGreen, checkedThumbColor = Color.White)
+                    onCheckedChange = { sendRead = it }
                 )
             }
             Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                 Text(stringResource(R.string.ui_per_chat_quick_controls_send_audio_played_receipts), color = colors.textPrimary, fontSize = WuppTextSize.Body)
-                Switch(
+                WuppSwitch(
                     checked = sendPlayed,
-                    onCheckedChange = { sendPlayed = it },
-                    colors = SwitchDefaults.colors(checkedTrackColor = colors.accentGreen, checkedThumbColor = Color.White)
+                    onCheckedChange = { sendPlayed = it }
                 )
             }
             Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                 Text(stringResource(R.string.ui_per_chat_quick_controls_send_live_typing_recording), color = colors.textPrimary, fontSize = WuppTextSize.Body)
-                Switch(
+                WuppSwitch(
                     checked = sendTyping,
-                    onCheckedChange = { sendTyping = it },
-                    colors = SwitchDefaults.colors(checkedTrackColor = colors.accentGreen, checkedThumbColor = Color.White)
+                    onCheckedChange = { sendTyping = it }
                 )
             }
 
@@ -245,30 +239,27 @@ fun PerChatQuickControlsSheet(
                 if (onSetHideChatNamesAndDps != null) {
                     Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                         Text(stringResource(R.string.ui_per_chat_quick_controls_hide_names_dps_in_chats), color = colors.textPrimary, fontSize = WuppTextSize.Body)
-                        Switch(
+                        WuppSwitch(
                             checked = stealthConfig.hidesNamesIn(chatJid) && stealthConfig.hidesDpsIn(chatJid),
-                            onCheckedChange = onSetHideChatNamesAndDps,
-                            colors = SwitchDefaults.colors(checkedTrackColor = colors.accentGreen, checkedThumbColor = Color.White)
+                            onCheckedChange = onSetHideChatNamesAndDps
                         )
                     }
                 }
                 if (onSetHideChatNames != null) {
                     Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                         Text(stringResource(R.string.ui_per_chat_quick_controls_hide_contact_names), color = colors.textPrimary, fontSize = WuppTextSize.Body)
-                        Switch(
+                        WuppSwitch(
                             checked = stealthConfig.hidesNamesIn(chatJid),
-                            onCheckedChange = onSetHideChatNames,
-                            colors = SwitchDefaults.colors(checkedTrackColor = colors.accentGreen, checkedThumbColor = Color.White)
+                            onCheckedChange = onSetHideChatNames
                         )
                     }
                 }
                 if (onSetHideChatDps != null) {
                     Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                         Text(stringResource(R.string.ui_per_chat_quick_controls_hide_profile_pictures_dps), color = colors.textPrimary, fontSize = WuppTextSize.Body)
-                        Switch(
+                        WuppSwitch(
                             checked = stealthConfig.hidesDpsIn(chatJid),
-                            onCheckedChange = onSetHideChatDps,
-                            colors = SwitchDefaults.colors(checkedTrackColor = colors.accentGreen, checkedThumbColor = Color.White)
+                            onCheckedChange = onSetHideChatDps
                         )
                     }
                 }
@@ -282,10 +273,9 @@ fun PerChatQuickControlsSheet(
                         Text(stringResource(R.string.per_chat_keep_history_title), color = colors.textPrimary, fontSize = WuppTextSize.Body)
                         Text(stringResource(R.string.per_chat_keep_history_subtitle), color = colors.textSecondary, fontSize = WuppTextSize.Label)
                     }
-                    Switch(
+                    WuppSwitch(
                         checked = stealthConfig.keepsHistoryFor(chatJid),
-                        onCheckedChange = onSetKeepHistory,
-                        colors = SwitchDefaults.colors(checkedTrackColor = colors.accentGreen, checkedThumbColor = Color.White)
+                        onCheckedChange = onSetKeepHistory
                     )
                 }
             }

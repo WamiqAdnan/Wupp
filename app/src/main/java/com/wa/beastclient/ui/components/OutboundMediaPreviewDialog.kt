@@ -369,9 +369,8 @@ fun OutboundMediaPreviewDialog(
         )
     }
 
-    // WhatsApp's preview: flat dark discs with no outline.
-    val darkOrbBg = WuppFixedColors.PreviewButton
-    val darkOrbBorder = Color.Transparent
+    // WhatsApp's preview tools: a row of round glass buttons.
+    val toolFill = WuppFixedColors.PreviewButton
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -600,8 +599,7 @@ fun OutboundMediaPreviewDialog(
             ) {
                 PreviewGlassOrbButton(
                     onClick = onDismiss,
-                    bgColor = darkOrbBg,
-                    borderColor = darkOrbBorder
+                    fill = toolFill
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Close,
@@ -626,8 +624,7 @@ fun OutboundMediaPreviewDialog(
                                     applyUndoAction(lastAction, strokes, textOverlays, stickerOverlays)
                                 }
                             },
-                            bgColor = darkOrbBg,
-                            borderColor = darkOrbBorder
+                            fill = toolFill
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Rounded.Undo,
@@ -641,8 +638,7 @@ fun OutboundMediaPreviewDialog(
                     // Download / Save copy button (matches ↓ icon in top toolbar)
                     PreviewGlassOrbButton(
                         onClick = handleSaveCopy,
-                        bgColor = darkOrbBg,
-                        borderColor = darkOrbBorder
+                        fill = toolFill
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.Download,
@@ -681,8 +677,7 @@ fun OutboundMediaPreviewDialog(
                             }
                         },
                         enabled = !staged.isVideo,
-                        bgColor = if (isHdActive) darkOrbBg else WuppFixedColors.PreviewButtonOff,
-                        borderColor = darkOrbBorder
+                        fill = if (isHdActive) toolFill else WuppFixedColors.PreviewButtonOff
                     ) {
                         Box(
                             modifier = Modifier
@@ -710,8 +705,8 @@ fun OutboundMediaPreviewDialog(
                         val isRotated = rotationAngle % 360 != 0
                         PreviewGlassOrbButton(
                             onClick = openCropEditor,
-                            bgColor = darkOrbBg,
-                            borderColor = if (isRotated) Color.White.copy(alpha = 0.28f) else darkOrbBorder
+                            fill = toolFill,
+                            used = isRotated
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.CropRotate,
@@ -725,8 +720,8 @@ fun OutboundMediaPreviewDialog(
                         val hasStickers = stickerOverlays.isNotEmpty()
                         PreviewGlassOrbButton(
                             onClick = { showEmojiSheet = true },
-                            bgColor = darkOrbBg,
-                            borderColor = if (hasStickers) Color.White.copy(alpha = 0.28f) else darkOrbBorder
+                            fill = toolFill,
+                            used = hasStickers
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.EmojiEmotions,
@@ -740,8 +735,8 @@ fun OutboundMediaPreviewDialog(
                         val hasText = textOverlays.isNotEmpty()
                         PreviewGlassOrbButton(
                             onClick = { showTextInputDialog = true },
-                            bgColor = darkOrbBg,
-                            borderColor = if (hasText) Color.White.copy(alpha = 0.28f) else darkOrbBorder
+                            fill = toolFill,
+                            used = hasText
                         ) {
                             Text(
                                 text = stringResource(R.string.ui_outbound_media_preview_aa),
@@ -758,8 +753,7 @@ fun OutboundMediaPreviewDialog(
                                 isPenActive = !isPenActive
                                 if (isPenActive) showFilterBar = false
                             },
-                            bgColor = if (isPenActive) Color.White else darkOrbBg,
-                            borderColor = if (isPenActive) Color.White else darkOrbBorder
+                            fill = if (isPenActive) Color.White else toolFill
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.Edit,
@@ -1104,29 +1098,19 @@ private suspend fun saveStagedPreviewToGallery(
 @Composable
 private fun PreviewGlassOrbButton(
     onClick: () -> Unit,
-    bgColor: Color,
-    borderColor: Color,
+    fill: Color,
+    /** Something was added with this tool: a brighter edge says so. */
+    used: Boolean = false,
     enabled: Boolean = true,
     content: @Composable () -> Unit
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-    Box(
-        modifier = Modifier
-            .size(41.dp)
-            .expressivePressScale(interactionSource, pressedScale = 0.88f)
-            .clip(CircleShape)
-            .background(bgColor)
-            .border(0.6.dp, borderColor, CircleShape)
-            .clickable(
-                enabled = enabled,
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = onClick
-            ),
-        contentAlignment = Alignment.Center
-    ) {
-        content()
-    }
+    WuppGlassMediaButton(
+        onClick = onClick,
+        size = 41.dp,
+        ring = used,
+        fill = fill,
+        enabled = enabled
+    ) { content() }
 }
 
 /** Enter (not Shift+Enter) pressed on a hardware or watch keyboard (#570). */

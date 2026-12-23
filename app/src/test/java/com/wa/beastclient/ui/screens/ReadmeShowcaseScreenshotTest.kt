@@ -16,10 +16,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.EmojiEmotions
+import androidx.compose.material.icons.rounded.Call
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material3.Icon
-import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.ui.Alignment
@@ -34,6 +36,17 @@ import androidx.compose.ui.unit.sp
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.wa.beastclient.data.db.ChatEntity
 import com.wa.beastclient.data.db.MessageEntity
+import com.wa.beastclient.ui.components.GlassButtonSize
+import com.wa.beastclient.ui.components.GlassCapsuleAction
+import com.wa.beastclient.ui.components.WuppGlassBackButton
+import com.wa.beastclient.ui.components.WuppGlassCapsule
+import com.wa.beastclient.ui.components.WuppGlassCircleButton
+import com.wa.beastclient.ui.components.WuppGlassField
+import com.wa.beastclient.ui.components.WuppGlassHoldButton
+import com.wa.beastclient.ui.components.WuppGlassTintedCircle
+import com.wa.beastclient.ui.components.rememberWuppBackdropState
+import com.wa.beastclient.ui.components.wuppBackdropSource
+import com.wa.beastclient.ui.theme.contrastingContentColor
 import com.wa.beastclient.ui.components.WuppGlassNavBar
 import com.wa.beastclient.ui.components.WuppGlassTopBar
 import com.wa.beastclient.ui.theme.LocalWaColors
@@ -213,20 +226,32 @@ class ReadmeShowcaseScreenshotTest(private val dark: Boolean) {
         composeRule.setContent {
             WuppTheme(themeMode = theme, assetManager = LocalContext.current.assets) {
                 val colors = LocalWaColors.current
+                val glass = rememberWuppBackdropState()
                 Box(modifier = Modifier.fillMaxSize().background(colors.chatCanvas)) {
                     Column(modifier = Modifier.fillMaxSize()) {
                         WuppGlassTopBar(
+                            showBottomDivider = false,
+                            height = 56.dp,
                             leading = {
+                                WuppGlassBackButton({}, "Back", backdropState = glass)
+                                Spacer(Modifier.width(8.dp))
                                 ContactAvatar(jid = "sara.malik@s.whatsapp.net", avatarPath = null, isGroup = false, size = 36.dp)
                                 Spacer(Modifier.width(10.dp))
                                 Column {
                                     Text("Sara Malik", color = colors.textPrimary, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
                                     Text("online", color = colors.brightGreen, fontSize = 12.sp)
                                 }
+                            },
+                            trailing = {
+                                WuppGlassCapsule(backdropState = glass) {
+                                    GlassCapsuleAction({}, "Video call", Icons.Rounded.Videocam, iconSize = 24.dp)
+                                    GlassCapsuleAction({}, "Voice call", Icons.Rounded.Call)
+                                    GlassCapsuleAction({}, "More", Icons.Rounded.MoreVert)
+                                }
                             }
                         )
                         Column(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+                            modifier = Modifier.fillMaxWidth().wuppBackdropSource(glass).padding(horizontal = 8.dp, vertical = 6.dp),
                             verticalArrangement = Arrangement.spacedBy(3.dp)
                         ) {
                             DateHeaderPill(timestamp = NOW)
@@ -257,20 +282,27 @@ class ReadmeShowcaseScreenshotTest(private val dark: Boolean) {
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Icon(Icons.Rounded.Add, null, tint = colors.textPrimary, modifier = Modifier.padding(5.dp).size(28.dp))
-                        Row(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(22.dp))
-                                .background(if (colors.isDark) Color(0xFF262B30) else Color(0xFFE9EDF0))
-                                .padding(start = 14.dp, end = 10.dp, top = 11.dp, bottom = 11.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                        WuppGlassCircleButton({}, "Attach", imageVector = Icons.Rounded.Add, size = GlassButtonSize, iconSize = 26.dp, backdropState = glass)
+                        WuppGlassField(
+                            shape = RoundedCornerShape(22.dp),
+                            flatColor = colors.elevatedBar,
+                            modifier = Modifier.weight(1f),
+                            backdropState = glass
                         ) {
-                            Text("Message", color = colors.textSecondary, fontSize = 16.sp, modifier = Modifier.weight(1f))
-                            Icon(Icons.Rounded.EmojiEmotions, null, tint = colors.textPrimary.copy(alpha = 0.86f), modifier = Modifier.size(21.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth().height(40.dp).padding(start = 14.dp, end = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("Message", color = colors.textSecondary, fontSize = 16.sp, modifier = Modifier.weight(1f))
+                                Icon(Icons.Rounded.EmojiEmotions, null, tint = colors.textPrimary.copy(alpha = 0.86f), modifier = Modifier.size(21.dp))
+                            }
                         }
-                        Icon(Icons.Rounded.PhotoCamera, null, tint = colors.textPrimary, modifier = Modifier.padding(7.dp).size(24.dp))
-                        Icon(Icons.Rounded.Mic, null, tint = colors.textPrimary, modifier = Modifier.padding(7.dp).size(24.dp))
+                        WuppGlassHoldButton({}, {}, backdropState = glass) {
+                            Icon(Icons.Rounded.PhotoCamera, null, tint = colors.textPrimary, modifier = Modifier.size(23.dp))
+                        }
+                        WuppGlassTintedCircle(colors.brightGreen, Modifier.size(GlassButtonSize), glass) {
+                            Icon(Icons.Rounded.Mic, null, tint = colors.brightGreen.contrastingContentColor(), modifier = Modifier.size(23.dp))
+                        }
                     }
                 }
             }

@@ -53,7 +53,11 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.Constraints
 import com.wa.beastclient.domain.appearance.HomeAppearanceManager
 import com.wa.beastclient.ui.motion.projectGesturePosition
 import com.wa.beastclient.ui.motion.settleGesture
@@ -77,6 +81,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -116,7 +121,6 @@ import kotlin.math.roundToInt
 import kotlin.math.sign
 import com.wa.beastclient.ui.theme.WuppTextSize
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.ui.res.stringResource
@@ -234,7 +238,10 @@ class WuppBackdropState internal constructor(
      * glass shows the frosted (more opaque) look instead.
      */
     val live: Boolean
-)
+) {
+    /** Where the recorded content sits, for glass in another window (a menu's popup). */
+    internal var coordinates: LayoutCoordinates? = null
+}
 
 @Composable
 fun rememberWuppBackdropState(): WuppBackdropState {
@@ -253,7 +260,7 @@ internal fun liveBackdropOrEmpty(state: WuppBackdropState?): Backdrop =
  * work when nothing samples it.
  */
 fun Modifier.wuppBackdropSource(state: WuppBackdropState): Modifier =
-    if (state.live) this.layerBackdrop(state.backdrop) else this
+    if (state.live) this.onPlaced { state.coordinates = it }.layerBackdrop(state.backdrop) else this
 
 /**
  * Where a scrolling list fades out under a header ([topEdgePx] from the top) and above a
@@ -315,6 +322,57 @@ fun Modifier.scrollEdgeFade(
 }
 
 /**
+ * How messages leave the screen under floating glass, as gradient stops over [heightPx]. They run
+ * on under the header and the message bar, thinning out over [topRunPx] and [bottomRunPx], so the
+ * glass has something to bend. The clear part is exactly the space between the two bars.
+ */
+internal fun scrollUnderGlassStops(
+    heightPx: Float,
+    topEdgePx: Float,
+    bottomEdgePx: Float,
+    topRunPx: Float,
+    bottomRunPx: Float
+): List<Pair<Float, Float>> {
+    if (heightPx <= 0f) return listOf(0f to 1f, 1f to 1f)
+    fun frac(y: Float) = (y / heightPx).coerceIn(0f, 1f)
+    val topClear = frac(topEdgePx - topRunPx)
+    val topSolid = frac(topEdgePx).coerceAtLeast(topClear)
+    val bottomSolid = frac(heightPx - bottomEdgePx).coerceAtLeast(topSolid)
+    val bottomClear = frac(heightPx - bottomEdgePx + bottomRunPx).coerceAtLeast(bottomSolid)
+    return listOf(
+        0f to 0f,
+        topClear to 0f,
+        topSolid to 1f,
+        bottomSolid to 1f,
+        bottomClear to 0f,
+        1f to 0f
+    )
+}
+
+/**
+ * Lets scrolling content run on under a glass header and bottom bar, fading as it goes. For live
+ * glass only: without blur the content would sit behind the header's text, so use
+ * [scrollEdgeFade] there.
+ */
+fun Modifier.scrollUnderGlass(
+    topEdge: () -> Dp,
+    bottomEdge: () -> Dp,
+    topRun: Dp = 64.dp,
+    bottomRun: Dp = 44.dp
+): Modifier = graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+    .drawWithContent {
+        drawContent()
+        val stops = scrollUnderGlassStops(
+            heightPx = size.height,
+            topEdgePx = topEdge().toPx(),
+            bottomEdgePx = bottomEdge().toPx(),
+            topRunPx = topRun.toPx(),
+            bottomRunPx = bottomRun.toPx()
+        ).map { (at, alpha) -> at to Color.Black.copy(alpha = alpha) }.toTypedArray()
+        drawRect(brush = Brush.verticalGradient(*stops), blendMode = BlendMode.DstIn)
+    }
+
+/**
  * Fades a sideways-scrolling row out at whichever edge has more to scroll to, so its items
  * aren't cut mid-word against whatever sits next to it. Mirrors for right-to-left languages.
  */
@@ -369,6 +427,10 @@ fun WuppGlassContainer(
     surfaceTintOverride: Color? = null,
     surfaceAlphaOverride: Float? = null,
     showHighlight: Boolean = true,
+    /** How bright the light on the glass's edge is. Null: the quiet rim of a large surface. */
+    rimAlpha: Float? = null,
+    /** Makes the glass swell and lean under a finger. The content has to use [liquidTouch]. */
+    press: LiquidPress? = null,
     classicMode: Boolean = LocalWuppClassicUi.current,
     contentAlignment: Alignment = Alignment.TopStart,
     content: @Composable BoxScope.() -> Unit
@@ -431,8 +493,8 @@ fun WuppGlassContainer(
                 highlight = {
                     if (showHighlight) {
                         Highlight(
-                            width = 0.45.dp,
-                            alpha = if (colors.isDark) 0.10f else 0.55f,
+                            width = if (rimAlpha != null) 0.6.dp else 0.45.dp,
+                            alpha = rimAlpha ?: if (colors.isDark) 0.10f else 0.55f,
                             style = HighlightStyle.Default
                         )
                     } else {
@@ -455,6 +517,7 @@ fun WuppGlassContainer(
                         alpha = if (showHighlight) (if (colors.isDark) 0.08f else 0.06f) else 0f
                     )
                 },
+                layerBlock = press?.let { p -> { with(p) { applyTo() } } },
                 onDrawSurface = {
                     drawRect(surfaceTint.copy(alpha = surfaceAlpha))
                 }
@@ -477,10 +540,10 @@ fun WuppGlassContainer(
 }
 
 /**
- * Circular Liquid Glass icon button with spring press feedback and subtle specular rim,
- * used in floating headers, chat actions, scroll-to-bottom orb, and companion nav buttons.
+ * Round glass icon button that swells and leans under a finger, for floating headers, chat
+ * actions, the scroll-to-latest button and the tab bar's side button. [accentFill] is the same
+ * button in the app's green.
  */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun WuppGlassCircleButton(
     onClick: () -> Unit,
@@ -498,34 +561,48 @@ fun WuppGlassCircleButton(
 ) {
     val colors = LocalWaColors.current
     val interactionSource = remember { MutableInteractionSource() }
+    val press = rememberLiquidPress()
     val resolvedTint = tint ?: if (accentFill) {
         colors.brightGreen.contrastingContentColor()
     } else {
         colors.textPrimary
     }
+    val live = backdropState?.live == true
 
-    if (accentFill) {
+    WuppGlassContainer(
+        modifier = modifier
+            .size(size)
+            .then(
+                if (classicMode) Modifier.expressivePressScale(interactionSource, pressedScale = 0.90f) else Modifier
+            ),
+        colors = colors,
+        shape = CircleShape,
+        elevation = if (size >= 48.dp) 14.dp else 8.dp,
+        backdropState = backdropState,
+        blurRadius = if (size >= 48.dp) 8.dp else 5.dp,
+        refractionHeight = if (size >= 48.dp) 14.dp else 10.dp,
+        refractionAmount = if (size >= 48.dp) 28.dp else 20.dp,
+        surfaceTintOverride = if (accentFill) colors.brightGreen else null,
+        surfaceAlphaOverride = if (accentFill) {
+            if (live && !classicMode) TINTED_GLASS_ALPHA else 1f
+        } else {
+            resolveGlassButtonAlpha(colors.isDark, live)
+        },
+        rimAlpha = glassRimAlpha(colors.isDark),
+        press = press,
+        classicMode = classicMode && !accentFill,
+        contentAlignment = Alignment.Center
+    ) {
         Box(
-            modifier = modifier
-                .size(size)
-                .expressivePressScale(interactionSource, pressedScale = 0.90f)
-                .shadow(
-                    elevation = if (classicMode) 3.dp else 10.dp,
-                    shape = CircleShape,
-                    ambientColor = colors.brightGreen.copy(alpha = 0.32f),
-                    spotColor = colors.brightGreen.copy(alpha = 0.36f)
-                )
+            modifier = Modifier
+                .matchParentSize()
                 .clip(CircleShape)
-                .background(colors.brightGreen)
-                .border(
-                    width = 0.65.dp,
-                    color = Color.White.copy(alpha = 0.28f),
-                    shape = CircleShape
-                )
+                .then(if (classicMode) Modifier else Modifier.liquidTouch(press))
                 .clickable(
                     enabled = enabled,
                     interactionSource = interactionSource,
                     indication = null,
+                    role = Role.Button,
                     onClick = onClick
                 ),
             contentAlignment = Alignment.Center
@@ -546,46 +623,19 @@ fun WuppGlassCircleButton(
                 )
             }
         }
-        return
     }
+}
 
-    WuppGlassContainer(
-        modifier = modifier
-            .size(size)
-            .expressivePressScale(interactionSource, pressedScale = 0.90f)
-            .clip(CircleShape)
-            .clickable(
-                enabled = enabled,
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = onClick
-            ),
-        colors = colors,
-        shape = CircleShape,
-        elevation = if (size >= 48.dp) 10.dp else 4.dp,
-        backdropState = backdropState,
-        blurRadius = if (size >= 48.dp) 9.dp else 7.dp,
-        refractionHeight = if (size >= 48.dp) 12.dp else 8.dp,
-        refractionAmount = if (size >= 48.dp) 22.dp else 14.dp,
-        classicMode = classicMode,
-        contentAlignment = Alignment.Center
-    ) {
-        if (drawableRes != null) {
-            Icon(
-                painter = painterResource(drawableRes),
-                contentDescription = contentDescription,
-                tint = resolvedTint,
-                modifier = Modifier.size(iconSize)
-            )
-        } else if (imageVector != null) {
-            Icon(
-                imageVector = imageVector,
-                contentDescription = contentDescription,
-                tint = resolvedTint,
-                modifier = Modifier.size(iconSize)
-            )
-        }
-    }
+/** Tint over the blur of a feathered header: its name and status line sit right on this. */
+internal const val FEATHERED_BAR_ALPHA_DARK = 0.74f
+internal const val FEATHERED_BAR_ALPHA_LIGHT = 0.80f
+
+/** Draws [extra] taller than the space it's given, past the bottom edge. */
+private fun Modifier.runOnBelow(extra: Dp): Modifier = layout { measurable, constraints ->
+    val width = constraints.maxWidth
+    val height = constraints.maxHeight
+    val placeable = measurable.measure(Constraints.fixed(width, height + extra.roundToPx()))
+    layout(width, height) { placeable.place(0, 0) }
 }
 
 /**
@@ -598,6 +648,11 @@ fun WuppGlassTopBar(
     backdropState: WuppBackdropState? = null,
     classicMode: Boolean = LocalWuppClassicUi.current,
     showBottomDivider: Boolean = true,
+    /**
+     * Runs the header's blur on below it by this much before it fades out. For content that
+     * scrolls on under the header, so nothing sharp ever sits behind the header's text.
+     */
+    feather: Dp = 0.dp,
     height: Dp = 54.dp,
     leading: @Composable RowScope.() -> Unit = {},
     center: @Composable BoxScope.() -> Unit = {},
@@ -614,8 +669,40 @@ fun WuppGlassTopBar(
         classicMode = classicMode
     ).let { if (showBottomDivider) it else maxOf(it, if (colors.isDark) 0.84f else 0.88f) }
 
+    val feathered = feather > 0.dp && hasLiveBackdrop && !showBottomDivider
     val glassBgModifier = if (classicMode) {
         Modifier.background(colors.appSurface)
+    } else if (feathered) {
+        val tint = barTint.copy(alpha = if (colors.isDark) FEATHERED_BAR_ALPHA_DARK else FEATHERED_BAR_ALPHA_LIGHT)
+        Modifier
+            .runOnBelow(feather)
+            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+            .drawWithContent {
+                drawContent()
+                // Starts just under the header's text, so there's no line where the header ends.
+                val from = ((size.height - feather.toPx() - 8.dp.toPx()) / size.height).coerceIn(0f, 1f)
+                fun at(part: Float) = from + (1f - from) * part
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        0f to Color.Black,
+                        from to Color.Black,
+                        at(0.25f) to Color.Black.copy(alpha = 0.84f),
+                        at(0.5f) to Color.Black.copy(alpha = 0.5f),
+                        at(0.75f) to Color.Black.copy(alpha = 0.16f),
+                        1f to Color.Transparent
+                    ),
+                    blendMode = BlendMode.DstIn
+                )
+            }
+            .drawBackdrop(
+                backdrop = backdrop,
+                shape = { RectangleShape },
+                effects = { blur(18.dp.toPx()) },
+                highlight = { Highlight(width = 0.dp, alpha = 0f, style = HighlightStyle.Default) },
+                shadow = { Shadow(radius = 0.dp, color = Color.Transparent) },
+                innerShadow = { InnerShadow(radius = 0.dp, alpha = 0f) },
+                onDrawSurface = { drawRect(tint) }
+            )
     } else {
         Modifier
             .then(
@@ -1097,6 +1184,7 @@ fun WuppGlassNavBar(
                                 tabId = tab.index,
                                 visibleIds = tabs.map { it.index },
                                 isLtr = navIsLtr,
+                                backdropState = null,
                                 onDismiss = { menuTabId = null },
                                 onMoveTab = onMoveTab,
                                 onHideTab = onHideTab,
@@ -1567,6 +1655,7 @@ fun WuppGlassNavBar(
                             tabId = tab.index,
                             visibleIds = tabs.map { it.index },
                             isLtr = navIsLtr,
+                            backdropState = backdropState,
                             onDismiss = { menuTabId = null },
                             onMoveTab = onMoveTab,
                             onHideTab = onHideTab,
@@ -1713,6 +1802,7 @@ private fun NavTabLongPressMenu(
     tabId: Int,
     visibleIds: List<Int>,
     isLtr: Boolean,
+    backdropState: WuppBackdropState?,
     onDismiss: () -> Unit,
     onMoveTab: ((tabId: Int, step: Int) -> Unit)?,
     onHideTab: ((tabId: Int) -> Unit)?,
@@ -1723,7 +1813,7 @@ private fun NavTabLongPressMenu(
     val leftStep = if (isLtr) -1 else 1
     val canMoveLeft = position >= 0 && (position + leftStep) in visibleIds.indices
     val canMoveRight = position >= 0 && (position - leftStep) in visibleIds.indices
-    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+    WuppGlassMenu(expanded = expanded, onDismissRequest = onDismiss, backdropState = backdropState) {
         if (onMoveTab != null) {
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.nav_tab_move_left)) },

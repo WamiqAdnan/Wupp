@@ -1,5 +1,6 @@
 package com.wa.beastclient.ui.components
 
+import com.wa.beastclient.ui.theme.LocalWuppClassicUi
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -25,7 +26,6 @@ import com.wa.beastclient.ui.icons.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -59,7 +59,9 @@ fun PinnedMessageBanner(
     colors: WaColors = LocalWaColors.current,
     onMessageClick: (ChatMessage) -> Unit,
     onUnpinClick: (ChatMessage) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    backdropState: WuppBackdropState? = null,
+    classicMode: Boolean = LocalWuppClassicUi.current
 ) {
     if (pinnedMessages.isEmpty()) return
 
@@ -67,13 +69,13 @@ fun PinnedMessageBanner(
     val safeIndex = activeIndex.coerceIn(0, pinnedMessages.lastIndex)
     val current = pinnedMessages.getOrNull(safeIndex) ?: pinnedMessages.first()
 
-    Surface(
+    WuppGlassPanel(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 10.dp, vertical = 4.dp),
-        shape = RoundedCornerShape(WuppRadius.Medium),
-        color = colors.elevatedBar.copy(alpha = 0.94f),
-        shadowElevation = 2.dp
+        shape = RoundedCornerShape(WuppRadius.Large),
+        backdropState = backdropState,
+        classicMode = classicMode
     ) {
         Row(
             modifier = Modifier

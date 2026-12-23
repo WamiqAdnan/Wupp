@@ -23,8 +23,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.ripple
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -59,7 +57,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.wa.beastclient.ui.theme.LocalWaColors
-import com.wa.beastclient.ui.theme.contrastingContentColor
 import com.wa.beastclient.ui.theme.WuppTextSize
 
 enum class ExpressiveSegmentPosition {
@@ -217,31 +214,17 @@ fun ExpressiveIconBadge(
     }
 }
 
-/** The standard Material switch, in the app's accent color. */
+/** [WuppSwitch] in the app's accent color. */
 @Composable
 fun SettingsSwitch(
     checked: Boolean,
     onCheckedChange: ((Boolean) -> Unit)?,
     enabled: Boolean = true
 ) {
-    val colors = LocalWaColors.current
-    Switch(
+    WuppSwitch(
         checked = checked,
         onCheckedChange = onCheckedChange,
-        enabled = enabled,
-        colors = SwitchDefaults.colors(
-            checkedThumbColor = colors.accentGreen.contrastingContentColor(),
-            checkedTrackColor = colors.accentGreen,
-            checkedBorderColor = Color.Transparent,
-            uncheckedThumbColor = colors.textSecondary,
-            uncheckedTrackColor = if (colors.isDark) Color.White.copy(alpha = 0.06f) else Color.Black.copy(alpha = 0.04f),
-            uncheckedBorderColor = colors.textSecondary.copy(alpha = 0.7f),
-            disabledCheckedTrackColor = colors.accentGreen.copy(alpha = 0.4f),
-            disabledCheckedThumbColor = colors.accentGreen.contrastingContentColor().copy(alpha = 0.8f),
-            disabledUncheckedThumbColor = colors.textSecondary.copy(alpha = 0.5f),
-            disabledUncheckedTrackColor = Color.Transparent,
-            disabledUncheckedBorderColor = colors.textSecondary.copy(alpha = 0.35f)
-        )
+        enabled = enabled
     )
 }
 
@@ -495,16 +478,11 @@ fun ExpressiveSegmentedSliderRow(
                     maxLines = 1
                 )
             }
-            androidx.compose.material3.Slider(
+            WuppSlider(
                 value = value,
                 onValueChange = onValueChange,
                 valueRange = valueRange,
                 steps = steps,
-                colors = androidx.compose.material3.SliderDefaults.colors(
-                    thumbColor = colors.accentGreen,
-                    activeTrackColor = colors.accentGreen,
-                    inactiveTrackColor = colors.pillInactiveBg
-                ),
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(start = 56.dp)

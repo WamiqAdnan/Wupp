@@ -43,7 +43,6 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -452,7 +451,7 @@ fun WhatsAppAccountPrivacyDialog(
                             Text(stringResource(R.string.ui_whats_app_settings_account_read_receipts), color = colors.textPrimary, fontSize = WuppTextSize.Body, fontWeight = FontWeight.Medium)
                             Text(stringResource(R.string.ui_whats_app_settings_server_wide_toggle_wupp_ghost), color = colors.textSecondary, fontSize = WuppTextSize.Label)
                         }
-                        Switch(
+                        WuppSwitch(
                             checked = state.readReceipts == "all",
                             enabled = state.syncSupported,
                             onCheckedChange = { checked ->
@@ -473,7 +472,7 @@ fun WhatsAppAccountPrivacyDialog(
                             Text(stringResource(R.string.ui_whats_app_settings_silence_unknown_callers), color = colors.textPrimary, fontSize = WuppTextSize.Body, fontWeight = FontWeight.Medium)
                             Text(stringResource(R.string.ui_whats_app_settings_mute_calls_from_unsaved_numbers), color = colors.textSecondary, fontSize = WuppTextSize.Label)
                         }
-                        Switch(
+                        WuppSwitch(
                             checked = state.callAdd == "known",
                             enabled = state.syncSupported,
                             onCheckedChange = { checked ->

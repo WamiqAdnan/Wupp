@@ -48,11 +48,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import com.wa.beastclient.ui.icons.Icon
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -172,13 +168,9 @@ fun ThemeSelectorGrid(
                         fontSize = WuppTextSize.Label
                     )
                 }
-                Switch(
+                WuppSwitch(
                     checked = followSystemTheme,
-                    onCheckedChange = null,
-                    colors = SwitchDefaults.colors(
-                        checkedTrackColor = colors.accentGreen,
-                        checkedThumbColor = colors.accentGreen.contrastingContentColor()
-                    )
+                    onCheckedChange = null
                 )
             }
         }
@@ -244,14 +236,10 @@ fun ThemeSelectorGrid(
                         fontSize = WuppTextSize.Label
                     )
                 }
-                Switch(
+                WuppSwitch(
                     checked = dynamicMaterialYou && dynamicSupported,
                     enabled = dynamicSupported,
-                    onCheckedChange = null,
-                    colors = SwitchDefaults.colors(
-                        checkedTrackColor = colors.accentGreen,
-                        checkedThumbColor = colors.accentGreen.contrastingContentColor()
-                    )
+                    onCheckedChange = null
                 )
             }
         }
@@ -284,13 +272,9 @@ fun ThemeSelectorGrid(
                         fontSize = WuppTextSize.Label
                     )
                 }
-                Switch(
+                WuppSwitch(
                     checked = pureBlackOled,
-                    onCheckedChange = null,
-                    colors = SwitchDefaults.colors(
-                        checkedTrackColor = colors.accentGreen,
-                        checkedThumbColor = Color.White
-                    )
+                    onCheckedChange = null
                 )
             }
         }
@@ -422,14 +406,10 @@ fun ThemeSelectorGrid(
                         fontWeight = FontWeight.SemiBold
                     )
                 }
-                Slider(
+                WuppSlider(
                     value = bubbleCornerRadiusDp.toFloat(),
                     onValueChange = { onBubbleCornerRadiusChange(it.toInt().coerceIn(4, 24)) },
-                    valueRange = 4f..24f,
-                    colors = SliderDefaults.colors(
-                        thumbColor = colors.accentGreen,
-                        activeTrackColor = colors.accentGreen
-                    )
+                    valueRange = 4f..24f
                 )
             }
         }
@@ -462,13 +442,9 @@ fun ThemeSelectorGrid(
                         fontSize = WuppTextSize.Label
                     )
                 }
-                Switch(
+                WuppSwitch(
                     checked = bubbleTails,
-                    onCheckedChange = null,
-                    colors = SwitchDefaults.colors(
-                        checkedTrackColor = colors.accentGreen,
-                        checkedThumbColor = Color.White
-                    )
+                    onCheckedChange = null
                 )
             }
         }
@@ -502,13 +478,9 @@ fun ThemeSelectorGrid(
                         fontSize = WuppTextSize.Label
                     )
                 }
-                Switch(
+                WuppSwitch(
                     checked = bubbleTailOnTop,
-                    onCheckedChange = null,
-                    colors = SwitchDefaults.colors(
-                        checkedTrackColor = colors.accentGreen,
-                        checkedThumbColor = Color.White
-                    )
+                    onCheckedChange = null
                 )
             }
         }
@@ -1125,24 +1097,19 @@ fun WallpaperPickerDialog(
                                 )
                             }
                         }
-                        Slider(
+                        WuppSlider(
                             value = activeScale.coerceIn(1f, 3f),
                             onValueChange = { scaleVal ->
                                 updatePosition(scaleVal, activeOffsetX, activeOffsetY)
                             },
-                            valueRange = 1f..3f,
-                            colors = SliderDefaults.colors(
-                                thumbColor = colors.brightGreen,
-                                activeTrackColor = colors.accentGreen,
-                                inactiveTrackColor = colors.divider
-                            )
+                            valueRange = 1f..3f
                         )
                         Text(
                             text = appString(R.string.theme_picker_overlay_dimness, (activeDim * 100).toInt()),
                             color = colors.textSecondary,
                             fontSize = WuppTextSize.Label
                         )
-                        Slider(
+                        WuppSlider(
                             value = activeDim.coerceIn(0f, 0.75f),
                             onValueChange = { dimVal ->
                                 if (supportsPerChat && editThisChat) {
@@ -1151,12 +1118,7 @@ fun WallpaperPickerDialog(
                                     onDimChange(dimVal)
                                 }
                             },
-                            valueRange = 0f..0.75f,
-                            colors = SliderDefaults.colors(
-                                thumbColor = colors.brightGreen,
-                                activeTrackColor = colors.accentGreen,
-                                inactiveTrackColor = colors.divider
-                            )
+                            valueRange = 0f..0.75f
                         )
                     }
                 } else if (activeUri.startsWith("preset:")) {
@@ -1170,7 +1132,7 @@ fun WallpaperPickerDialog(
                             color = colors.textPrimary,
                             fontSize = WuppTextSize.Body
                         )
-                        Switch(
+                        WuppSwitch(
                             checked = activeShowDoodle,
                             onCheckedChange = { checked ->
                                 if (supportsPerChat && editThisChat) {
@@ -1178,11 +1140,7 @@ fun WallpaperPickerDialog(
                                 } else {
                                     onToggleDoodle(checked)
                                 }
-                            },
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = Color.White,
-                                checkedTrackColor = colors.accentGreen
-                            )
+                            }
                         )
                     }
                 }
