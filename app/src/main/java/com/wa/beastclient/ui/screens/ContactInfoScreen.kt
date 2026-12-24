@@ -4,6 +4,8 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.foundation.layout.PaddingValues
 import com.wa.beastclient.ui.components.WuppGlassMenu
 import com.wa.beastclient.ui.components.GlassButtonSize
+import com.wa.beastclient.ui.components.HeaderFadeBelow
+import com.wa.beastclient.ui.components.SoftGlassHeaderEdge
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.wa.beastclient.core.i18n.appString
 
@@ -507,7 +509,7 @@ fun ContactInfoScreen(
                 backdropState = infoBackdropState,
                 classicMode = classicMode,
                 showBottomDivider = !scrollsUnderHeader,
-                feather = 24.dp,
+                floating = scrollsUnderHeader,
                 leading = {
                     WuppGlassCircleButton(
                         onClick = onBack,
@@ -640,7 +642,15 @@ fun ContactInfoScreen(
                         Modifier.padding(innerPadding)
                     }
                 ),
-            contentPadding = if (scrollsUnderHeader) innerPadding else PaddingValues()
+            contentPadding = if (scrollsUnderHeader) {
+                PaddingValues(
+                    // The photo rests clear of the fade.
+                    top = innerPadding.calculateTopPadding() + HeaderFadeBelow - 24.dp,
+                    bottom = innerPadding.calculateBottomPadding()
+                )
+            } else {
+                PaddingValues()
+            }
         ) {
             // Hero section: Centered large avatar, Name, Subtitle, MB/iOS-style vertical quick action tiles
             item(key = "hero_section") {
@@ -1711,6 +1721,9 @@ fun ContactInfoScreen(
                     }
                 }
             }
+        }
+        if (scrollsUnderHeader) {
+            SoftGlassHeaderEdge(infoBackdropState, height = innerPadding.calculateTopPadding())
         }
     }
 

@@ -1,5 +1,8 @@
 package com.wa.beastclient.ui.components
 
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.layout.offset
 import android.app.Application
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -154,14 +157,19 @@ class LiquidGlassScreenshotTest(private val look: Look, private val theme: WuppT
 
     /** Header, messages and message bar put together the way ChatScreen does it. */
     @Composable
-    private fun Chat(draft: String = "", badge: String = "12", menu: Boolean = false) {
+    private fun Chat(draft: String = "", badge: String = "12", menu: Boolean = false, scrolled: Boolean = false) {
         val colors = LocalWaColors.current
         val glass = rememberWuppBackdropState()
-        val headerEdge = 56.dp
+        // Scrolled: a photo under each bar, on a phone with a status bar and a gesture bar.
+        val statusBar = if (scrolled) 32.dp else 0.dp
+        val gestureBar = if (scrolled) 20.dp else 0.dp
+        val headerEdge = statusBar + 56.dp
         val density = LocalDensity.current
         var barHeight by remember { mutableIntStateOf(0) }
         val barEdge = with(density) { barHeight.toDp() }
+        val floating = glass.live && !classic
         val sunset = Brush.linearGradient(listOf(Color(0xFFFFE0A3), Color(0xFFF2765A), Color(0xFF5B3A8C)))
+        val lake = Brush.linearGradient(listOf(Color(0xFF7FE3FF), Color(0xFF1E6BFF), Color(0xFF12B886)))
         val snow = Brush.verticalGradient(listOf(Color.White, Color(0xFFDDE9F5)))
         Box(Modifier.fillMaxSize().background(colors.chatCanvas)) {
             Box(
@@ -178,13 +186,18 @@ class LiquidGlassScreenshotTest(private val look: Look, private val theme: WuppT
                 Column(
                     Modifier
                         .fillMaxSize()
+                        // The chat's list ends at the phone's own navigation bar.
+                        .padding(bottom = gestureBar)
+                        .clipToBounds()
                         .then(
-                            if (glass.live && !classic) {
-                                Modifier.scrollUnderGlass({ headerEdge }, { barEdge })
+                            if (floating) {
+                                Modifier
                             } else {
-                                Modifier.scrollEdgeFade({ headerEdge }, { barEdge }, softEdges = look == Look.LIVE)
+                                Modifier.scrollEdgeFade({ headerEdge }, { barEdge + gestureBar }, softEdges = look == Look.LIVE)
                             }
                         )
+                        .wrapContentHeight(Alignment.Top, unbounded = true)
+                        .offset(y = if (scrolled) (-70).dp else 0.dp)
                 ) {
                     Bubble("Sunset from the roof last night", mine = false, photo = sunset)
                     Bubble("That's unreal. Where was this?", mine = true)
@@ -192,14 +205,21 @@ class LiquidGlassScreenshotTest(private val look: Look, private val theme: WuppT
                     Bubble("Taking everyone there on Friday", mine = true)
                     Bubble("And this is the first snow", mine = true, photo = snow)
                     Bubble("Bring gloves this time, please", mine = false)
-                    Bubble("I always do", mine = true)
+                    Bubble("I always do", mine = true, photo = if (scrolled) lake else null)
+                }
+            }
+            if (floating) {
+                SoftGlassHeaderEdge(glass, headerEdge)
+                Box(Modifier.fillMaxSize().padding(bottom = gestureBar)) {
+                    SoftGlassBarEdge(glass, barEdge, below = gestureBar, Modifier.align(Alignment.BottomCenter))
                 }
             }
             WuppGlassTopBar(
+                modifier = Modifier.padding(top = statusBar),
                 backdropState = glass,
                 classicMode = classic,
                 showBottomDivider = false,
-                feather = 24.dp,
+                floating = floating,
                 height = 56.dp,
                 leading = {
                     WuppGlassBackButton(
@@ -213,7 +233,7 @@ class LiquidGlassScreenshotTest(private val look: Look, private val theme: WuppT
                     )
                     Column(Modifier.padding(start = 4.dp, end = 125.dp)) {
                         Text("Sara Malik", color = colors.textPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                        Text("last seen today at 9:12", color = colors.textSecondary, fontSize = 13.sp, maxLines = 1)
+                        Text("last seen today at 9:12", color = headerStatusColor(colors, onGlass = floating), fontSize = 13.sp, maxLines = 1)
                     }
                 },
                 trailing = {
@@ -245,7 +265,7 @@ class LiquidGlassScreenshotTest(private val look: Look, private val theme: WuppT
                     }
                 }
             }
-            Column(Modifier.align(Alignment.BottomCenter), horizontalAlignment = Alignment.End) {
+            Column(Modifier.align(Alignment.BottomCenter).padding(bottom = gestureBar), horizontalAlignment = Alignment.End) {
                 WuppGlassCircleButton(
                     onClick = {},
                     contentDescription = "Latest",
@@ -257,6 +277,7 @@ class LiquidGlassScreenshotTest(private val look: Look, private val theme: WuppT
                 )
                 WuppGlassBottomBar(
                     modifier = Modifier.onSizeChanged { barHeight = it.height },
+                    floating = floating,
                     backdropState = glass,
                     classicMode = classic
                 ) {
@@ -314,6 +335,13 @@ class LiquidGlassScreenshotTest(private val look: Look, private val theme: WuppT
     fun chat() {
         show { Chat() }
         composeRule.onRoot().captureRoboImage("build/outputs/roborazzi/liquid_chat_$name.png")
+    }
+
+    @Test
+    fun photosUnderBothBars() {
+        assumeTrue(look == Look.LIVE)
+        show { Chat(scrolled = true) }
+        composeRule.onRoot().captureRoboImage("build/outputs/roborazzi/liquid_scrolled_$name.png")
     }
 
     @Test

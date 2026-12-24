@@ -1,5 +1,8 @@
 package com.wa.beastclient.ui.screens
 
+import com.wa.beastclient.domain.stealth.GlobalStealthConfig
+import com.wa.beastclient.ui.components.WuppBackdropState
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.wa.beastclient.core.i18n.appString
@@ -364,7 +367,10 @@ import com.wa.beastclient.ui.components.WuppGlassPanel
 import com.wa.beastclient.ui.components.WuppGlassTintedCircle
 import com.wa.beastclient.ui.components.WuppGlassTopBar
 import com.wa.beastclient.ui.components.glassRimAlpha
-import com.wa.beastclient.ui.components.scrollUnderGlass
+import com.wa.beastclient.ui.components.HeaderFadeBelow
+import com.wa.beastclient.ui.components.SoftGlassBarEdge
+import com.wa.beastclient.ui.components.SoftGlassHeaderEdge
+import com.wa.beastclient.ui.components.headerStatusColor
 import com.wa.beastclient.ui.components.scrollEdgeFade
 import com.wa.beastclient.ui.components.wuppBackdropSource
 import com.wa.beastclient.ui.components.buildDocumentExportFileName
@@ -1979,6 +1985,9 @@ fun ChatScreen(
         contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal),
         topBar = {
             val topMotion = MaterialTheme.motionScheme
+            val floatingBars = barsFloat(wallpaperBackdropState, stealthConfig)
+            val statusColor = headerStatusColor(colors, onGlass = floatingBars)
+            val activeColor = headerStatusColor(colors, onGlass = floatingBars, active = true)
             Column {
                 // Determine which top-bar state we're in:
                 // 0 = normal, 1 = single-message action, 2 = multi-select
@@ -2006,7 +2015,7 @@ fun ChatScreen(
                             backdropState = wallpaperBackdropState,
                             classicMode = stealthConfig.classicFlatLook,
                             showBottomDivider = false,
-                            feather = CHAT_HEADER_FEATHER,
+                            floating = floatingBars,
                             height = 56.dp,
                             leading = {
                                 WuppGlassBackButton(
@@ -2075,7 +2084,7 @@ fun ChatScreen(
                         backdropState = wallpaperBackdropState,
                         classicMode = stealthConfig.classicFlatLook,
                         showBottomDivider = false,
-                        feather = CHAT_HEADER_FEATHER,
+                        floating = floatingBars,
                         height = 56.dp,
                         leading = {
                             WuppGlassBackButton(
@@ -2104,7 +2113,7 @@ fun ChatScreen(
                         backdropState = wallpaperBackdropState,
                         classicMode = stealthConfig.classicFlatLook,
                         showBottomDivider = false,
-                        feather = CHAT_HEADER_FEATHER,
+                        floating = floatingBars,
                         height = 56.dp,
                         leading = {
                             WuppGlassBackButton(
@@ -2324,7 +2333,7 @@ fun ChatScreen(
                                         val lastSeen = livePresence.lastSeenOr(chat?.lastSeen ?: 0L)
                                         if (presence.isNotBlank()) {
                                             TypingDots(
-                                                color = colors.brightGreen,
+                                                color = activeColor,
                                                 modifier = Modifier.size(16.dp)
                                             )
                                             Spacer(modifier = Modifier.width(4.dp))
@@ -2333,7 +2342,7 @@ fun ChatScreen(
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis,
                                                 fontSize = WuppTextSize.BodySmall,
-                                                color = colors.brightGreen
+                                                color = activeColor
                                             )
                                         } else {
                                             val sub = when {
@@ -2373,7 +2382,7 @@ fun ChatScreen(
                                                 Text(
                                                     text = sub,
                                                     fontSize = WuppTextSize.BodySmall,
-                                                    color = if (livePresence.isOnline && !isChannel && chat?.isGroup != true) colors.brightGreen else colors.textSecondary,
+                                                    color = if (livePresence.isOnline && !isChannel && chat?.isGroup != true) activeColor else statusColor,
                                                     maxLines = 1,
                                                     onTextLayout = { subTextWidthPx = it.size.width },
                                                     modifier = Modifier
@@ -2400,7 +2409,7 @@ fun ChatScreen(
                                         Text(
                                             text = effectiveAbout,
                                             fontSize = WuppTextSize.Caption,
-                                            color = colors.textSecondary.copy(alpha = 0.85f),
+                                            color = statusColor.copy(alpha = 0.85f),
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
@@ -2660,6 +2669,7 @@ fun ChatScreen(
         }
     ) { innerPadding ->
         val topBarInsetDp = innerPadding.calculateTopPadding()
+        val floatingBars = barsFloat(wallpaperBackdropState, stealthConfig)
         Box(modifier = Modifier.fillMaxSize()) {
             Box(
                 modifier = Modifier
@@ -2709,14 +2719,9 @@ fun ChatScreen(
                             .imePadding()
                             .navigationBarsPadding()
                             .then(
-                                if (wallpaperBackdropState.live && !stealthConfig.classicFlatLook) {
-                                    // Live glass: messages run on under the header and the message
-                                    // bar, thinning out as they go. The header blurs what's behind
-                                    // its text, so the name and status line stay clear.
-                                    Modifier.scrollUnderGlass(
-                                        topEdge = { topBarInsetDp },
-                                        bottomEdge = { bottomOverlayInsetDp }
-                                    )
+                                if (floatingBars) {
+                                    // ChatGlassEdges blurs what runs on under the bars.
+                                    Modifier
                                 } else {
                                     // No blur: messages stop at the header's bottom edge and the
                                     // message bar's top edge, so they never run behind the text.
@@ -2734,7 +2739,7 @@ fun ChatScreen(
                             start = 8.dp,
                             end = 8.dp,
                             // Clear of the fade, so the first message never starts half see-through.
-                            top = topBarInsetDp + 18.dp,
+                            top = topBarInsetDp + if (floatingBars) HeaderFadeBelow else 18.dp,
                             bottom = bottomOverlayInsetDp + 8.dp
                         )
                     ) {
@@ -3255,6 +3260,14 @@ fun ChatScreen(
                 }
                     }
                 }
+                }
+
+                if (floatingBars) {
+                    ChatGlassEdges(
+                        backdropState = wallpaperBackdropState,
+                        headerHeight = topBarInsetDp,
+                        barHeight = if (composerOnlyPx > 0) bottomOverlayInsetDp else 0.dp
+                    )
                 }
 
                 Column(
@@ -4076,7 +4089,7 @@ fun ChatScreen(
                 ) {
                 if (isGroupComposerBlocked && !isChannel) {
                     Surface(
-                        color = colors.appSurface,
+                        color = if (floatingBars) Color.Transparent else colors.appSurface,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Box(
@@ -4087,7 +4100,7 @@ fun ChatScreen(
                         ) {
                             Text(
                                 text = stringResource(R.string.chat_announce_only_hint),
-                                color = colors.textSecondary,
+                                color = if (floatingBars) colors.textPrimary else colors.textSecondary,
                                 fontSize = WuppTextSize.Body
                             )
                         }
@@ -4597,7 +4610,8 @@ fun ChatScreen(
                             WuppGlassBottomBar(
                                 backdropState = wallpaperBackdropState,
                                 classicMode = stealthConfig.classicFlatLook,
-                                fadeBottom = !showAttachTray && !showEmojiPicker
+                                fadeBottom = !showAttachTray && !showEmojiPicker,
+                                floating = floatingBars
                             ) {
                                 Row(
                                     modifier = Modifier
@@ -10680,8 +10694,27 @@ private val MENTION_ALL_ICON = 24.dp
 /** About five and a half rows, as in WhatsApp; the rest scroll. */
 private val MENTION_LIST_MAX_HEIGHT = 320.dp
 
-/** How far the chat header's blur runs on below it, so messages melt into it instead of stopping. */
-private val CHAT_HEADER_FEATHER = 24.dp
+/** On live glass, messages run on under the header and the message bar, into a blur that builds up. */
+private fun barsFloat(backdropState: WuppBackdropState, config: GlobalStealthConfig): Boolean =
+    backdropState.live && !config.classicFlatLook
+
+/** The blur behind the chat's header and message bar. [barHeight] is 0 where you can't write, as in a channel. */
+@Composable
+private fun ChatGlassEdges(backdropState: WuppBackdropState, headerHeight: Dp, barHeight: Dp) {
+    Box(modifier = Modifier.fillMaxSize()) {
+        SoftGlassHeaderEdge(backdropState, height = headerHeight)
+        if (barHeight > 0.dp) {
+            Box(modifier = Modifier.fillMaxSize().imePadding().navigationBarsPadding()) {
+                SoftGlassBarEdge(
+                    backdropState = backdropState,
+                    height = barHeight,
+                    below = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                )
+            }
+        }
+    }
+}
 
 /** One person in the @mention list. */
 internal data class MentionCandidate(

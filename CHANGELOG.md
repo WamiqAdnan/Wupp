@@ -6,6 +6,7 @@
 
 ### ✨ New
 - Liquid glass across the app: chat header, message box, menus, buttons, switches and sliders.
+- Messages fade softly into the blur behind the chat header and message box.
 - Pick from ten app icons in Settings › Chats.
 
 ### 🐛 Fixes

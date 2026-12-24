@@ -57,7 +57,6 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.Constraints
 import com.wa.beastclient.domain.appearance.HomeAppearanceManager
 import com.wa.beastclient.ui.motion.projectGesturePosition
 import com.wa.beastclient.ui.motion.settleGesture
@@ -322,57 +321,6 @@ fun Modifier.scrollEdgeFade(
 }
 
 /**
- * How messages leave the screen under floating glass, as gradient stops over [heightPx]. They run
- * on under the header and the message bar, thinning out over [topRunPx] and [bottomRunPx], so the
- * glass has something to bend. The clear part is exactly the space between the two bars.
- */
-internal fun scrollUnderGlassStops(
-    heightPx: Float,
-    topEdgePx: Float,
-    bottomEdgePx: Float,
-    topRunPx: Float,
-    bottomRunPx: Float
-): List<Pair<Float, Float>> {
-    if (heightPx <= 0f) return listOf(0f to 1f, 1f to 1f)
-    fun frac(y: Float) = (y / heightPx).coerceIn(0f, 1f)
-    val topClear = frac(topEdgePx - topRunPx)
-    val topSolid = frac(topEdgePx).coerceAtLeast(topClear)
-    val bottomSolid = frac(heightPx - bottomEdgePx).coerceAtLeast(topSolid)
-    val bottomClear = frac(heightPx - bottomEdgePx + bottomRunPx).coerceAtLeast(bottomSolid)
-    return listOf(
-        0f to 0f,
-        topClear to 0f,
-        topSolid to 1f,
-        bottomSolid to 1f,
-        bottomClear to 0f,
-        1f to 0f
-    )
-}
-
-/**
- * Lets scrolling content run on under a glass header and bottom bar, fading as it goes. For live
- * glass only: without blur the content would sit behind the header's text, so use
- * [scrollEdgeFade] there.
- */
-fun Modifier.scrollUnderGlass(
-    topEdge: () -> Dp,
-    bottomEdge: () -> Dp,
-    topRun: Dp = 64.dp,
-    bottomRun: Dp = 44.dp
-): Modifier = graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-    .drawWithContent {
-        drawContent()
-        val stops = scrollUnderGlassStops(
-            heightPx = size.height,
-            topEdgePx = topEdge().toPx(),
-            bottomEdgePx = bottomEdge().toPx(),
-            topRunPx = topRun.toPx(),
-            bottomRunPx = bottomRun.toPx()
-        ).map { (at, alpha) -> at to Color.Black.copy(alpha = alpha) }.toTypedArray()
-        drawRect(brush = Brush.verticalGradient(*stops), blendMode = BlendMode.DstIn)
-    }
-
-/**
  * Fades a sideways-scrolling row out at whichever edge has more to scroll to, so its items
  * aren't cut mid-word against whatever sits next to it. Mirrors for right-to-left languages.
  */
@@ -626,18 +574,6 @@ fun WuppGlassCircleButton(
     }
 }
 
-/** Tint over the blur of a feathered header: its name and status line sit right on this. */
-internal const val FEATHERED_BAR_ALPHA_DARK = 0.74f
-internal const val FEATHERED_BAR_ALPHA_LIGHT = 0.80f
-
-/** Draws [extra] taller than the space it's given, past the bottom edge. */
-private fun Modifier.runOnBelow(extra: Dp): Modifier = layout { measurable, constraints ->
-    val width = constraints.maxWidth
-    val height = constraints.maxHeight
-    val placeable = measurable.measure(Constraints.fixed(width, height + extra.roundToPx()))
-    layout(width, height) { placeable.place(0, 0) }
-}
-
 /**
  * Floating translucent Liquid Glass top bar with live backdrop blur and a razor-thin bottom hairline.
  * Falls back cleanly to a flat elevated bar in Classic mode.
@@ -648,11 +584,8 @@ fun WuppGlassTopBar(
     backdropState: WuppBackdropState? = null,
     classicMode: Boolean = LocalWuppClassicUi.current,
     showBottomDivider: Boolean = true,
-    /**
-     * Runs the header's blur on below it by this much before it fades out. For content that
-     * scrolls on under the header, so nothing sharp ever sits behind the header's text.
-     */
-    feather: Dp = 0.dp,
+    /** Draws nothing behind the header, for a screen that puts a [SoftGlassHeaderEdge] there. */
+    floating: Boolean = false,
     height: Dp = 54.dp,
     leading: @Composable RowScope.() -> Unit = {},
     center: @Composable BoxScope.() -> Unit = {},
@@ -669,40 +602,10 @@ fun WuppGlassTopBar(
         classicMode = classicMode
     ).let { if (showBottomDivider) it else maxOf(it, if (colors.isDark) 0.84f else 0.88f) }
 
-    val feathered = feather > 0.dp && hasLiveBackdrop && !showBottomDivider
     val glassBgModifier = if (classicMode) {
         Modifier.background(colors.appSurface)
-    } else if (feathered) {
-        val tint = barTint.copy(alpha = if (colors.isDark) FEATHERED_BAR_ALPHA_DARK else FEATHERED_BAR_ALPHA_LIGHT)
+    } else if (floating) {
         Modifier
-            .runOnBelow(feather)
-            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-            .drawWithContent {
-                drawContent()
-                // Starts just under the header's text, so there's no line where the header ends.
-                val from = ((size.height - feather.toPx() - 8.dp.toPx()) / size.height).coerceIn(0f, 1f)
-                fun at(part: Float) = from + (1f - from) * part
-                drawRect(
-                    brush = Brush.verticalGradient(
-                        0f to Color.Black,
-                        from to Color.Black,
-                        at(0.25f) to Color.Black.copy(alpha = 0.84f),
-                        at(0.5f) to Color.Black.copy(alpha = 0.5f),
-                        at(0.75f) to Color.Black.copy(alpha = 0.16f),
-                        1f to Color.Transparent
-                    ),
-                    blendMode = BlendMode.DstIn
-                )
-            }
-            .drawBackdrop(
-                backdrop = backdrop,
-                shape = { RectangleShape },
-                effects = { blur(18.dp.toPx()) },
-                highlight = { Highlight(width = 0.dp, alpha = 0f, style = HighlightStyle.Default) },
-                shadow = { Shadow(radius = 0.dp, color = Color.Transparent) },
-                innerShadow = { InnerShadow(radius = 0.dp, alpha = 0f) },
-                onDrawSurface = { drawRect(tint) }
-            )
     } else {
         Modifier
             .then(
@@ -822,6 +725,8 @@ fun WuppGlassBottomBar(
     backdropState: WuppBackdropState? = null,
     classicMode: Boolean = LocalWuppClassicUi.current,
     fadeBottom: Boolean = true,
+    /** Draws nothing behind the bar, for a screen that puts a [SoftGlassBarEdge] there. */
+    floating: Boolean = false,
     content: @Composable BoxScope.() -> Unit
 ) {
     val colors = LocalWaColors.current
@@ -837,6 +742,8 @@ fun WuppGlassBottomBar(
     // showed up as a hard-edged dark band, so the fade goes smoothly to transparent instead.
     val glassBgModifier = if (classicMode) {
         Modifier.background(colors.appSurface)
+    } else if (floating) {
+        Modifier
     } else {
         val scrimAlpha = if (hasLiveBackdrop) barAlpha * 0.78f else barAlpha
         Modifier.drawBehind {
