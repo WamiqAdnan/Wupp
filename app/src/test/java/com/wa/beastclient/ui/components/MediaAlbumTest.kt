@@ -117,6 +117,28 @@ class MediaAlbumTest {
     }
 
     @Test
+    fun reactionsOnEveryPhotoOfTheAlbumAreAddedUp() {
+        val items = listOf(photo("1", 0, "A"), photo("2", 1, "A"), photo("3", 2, "A"), photo("4", 3, "A"))
+        val counts = mapOf("1" to listOf("❤️" to 2), "3" to listOf("😂" to 1, "❤️" to 1), "other" to listOf("👍" to 9))
+        assertEquals(listOf("❤️" to 3, "😂" to 1), MediaAlbum.reactionCounts(items, counts))
+        assertEquals(listOf("1", "3"), MediaAlbum.reacted(items, counts).map { it.id })
+    }
+
+    @Test
+    fun olderReactionsWithoutNamesCountToo() {
+        val items = listOf(photo("1", 0, "A"), photo("2", 1, "A").copy(reactionSummary = "🔥 💯"))
+        assertEquals(listOf("🔥" to 1, "💯" to 1), MediaAlbum.reactionCounts(items, emptyMap()))
+        assertEquals(listOf("2"), MediaAlbum.reacted(items, emptyMap()).map { it.id })
+    }
+
+    @Test
+    fun anAlbumNobodyReactedToHasNoReactions() {
+        val items = listOf(photo("1", 0, "A"), photo("2", 1, "A"))
+        assertEquals(emptyList<Pair<String, Int>>(), MediaAlbum.reactionCounts(items, emptyMap()))
+        assertEquals(emptyList<MessageEntity>(), MediaAlbum.reacted(items, emptyMap()))
+    }
+
+    @Test
     fun plusCountIsWhatTheGridDoesNotShow() {
         assertEquals(0, MediaAlbum.hiddenCount(4))
         assertEquals(3, MediaAlbum.hiddenCount(7))

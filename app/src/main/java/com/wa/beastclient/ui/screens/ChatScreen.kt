@@ -59,6 +59,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -81,6 +82,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -185,6 +187,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
@@ -225,6 +228,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.Dp
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
@@ -236,7 +240,9 @@ import androidx.paging.LoadState
 import androidx.paging.compose.LazyPagingItems
 import androidx.paging.compose.collectAsLazyPagingItems
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withTimeoutOrNull
@@ -355,6 +361,7 @@ import java.util.Calendar
 import java.util.Locale
 import kotlin.math.abs
 import com.wa.beastclient.ui.theme.WuppTextSize
+import com.wa.beastclient.ui.theme.WuppChatColors
 import com.wa.beastclient.ui.theme.WuppRadius
 import androidx.compose.animation.SizeTransform
 import androidx.compose.runtime.mutableStateListOf
@@ -367,6 +374,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.window.PopupProperties
 import com.wa.beastclient.ui.components.VOICE_LEVEL_BARS
 import com.wa.beastclient.ui.components.VOICE_LEVEL_SAMPLE_MS
 import com.wa.beastclient.ui.components.VoiceHoldEnd
@@ -2654,11 +2664,34 @@ internal fun ChatScreen(
                                         )
                                     }
                                 }
-                                val badgeText = remember(msg.reactionSummary, chatReactionCounts[msg.id]) {
-                                    formatReactionBadgeSummary(
-                                        legacySummary = msg.reactionSummary,
-                                        counts = chatReactionCounts[msg.id].orEmpty()
-                                    )
+                                // An album is one bubble for several messages: its pill adds up the
+                                // reactions on all of them, and opens the page that shows which photo
+                                // got which (#810). Channels only send totals per post.
+                                val isAlbum = albumItems.isNotEmpty() && !isChannel
+                                val badgeText = if (isAlbum) {
+                                    remember(albumItems, chatReactionCounts) {
+                                        formatReactionBadgeSummary(
+                                            legacySummary = "",
+                                            counts = MediaAlbum.reactionCounts(albumItems, chatReactionCounts)
+                                        )
+                                    }
+                                } else {
+                                    remember(msg.reactionSummary, chatReactionCounts[msg.id]) {
+                                        formatReactionBadgeSummary(
+                                            legacySummary = msg.reactionSummary,
+                                            counts = chatReactionCounts[msg.id].orEmpty()
+                                        )
+                                    }
+                                }
+                                val handleClickReaction: () -> Unit = {
+                                    if (isAlbum) {
+                                        ui.openAlbumPage(
+                                            albumItems,
+                                            startAt = MediaAlbum.reacted(albumItems, chatReactionCounts).firstOrNull()
+                                        )
+                                    } else {
+                                        ui.reactionDetailsTarget = msg
+                                    }
                                 }
                                 val handleOpenDocument: () -> Unit = {
                                     val docFile = msg.localMediaPath?.takeIf { it.isNotBlank() }?.let(::File)
@@ -2734,7 +2767,7 @@ internal fun ChatScreen(
                                         onToggleSelect = { toggleMessageSelection(msg) },
                                         onBubbleBoundsChanged = reportBubbleBounds,
                                         onQuickForward = handleQuickForward,
-                                        onClickReaction = { ui.reactionDetailsTarget = msg },
+                                        onClickReaction = handleClickReaction,
                                         reactionBadgeText = badgeText,
                                         onClickEditBadge = { withWholeMessage(msg) { ui.editHistoryTarget = it } },
                                         onClickQuoted = jumpToQuotedMessage,
@@ -2763,7 +2796,7 @@ internal fun ChatScreen(
                                         isAlbumItemDownloading = { id -> downloadingMediaIds.contains(id) },
                                         onOpenAlbumItem = { item -> ui.mediaLightboxTarget = item },
                                         onDownloadAlbumItem = { item, user -> viewModel.requestMediaDownload(item, userInitiated = user) },
-                                        onOpenAlbum = { ui.albumPageIds = albumItems.map { it.id } },
+                                        onOpenAlbum = { ui.openAlbumPage(albumItems) },
                                         onLongPressAlbum = { toggleAlbumSelection(albumItems) },
                                         onRequestTranscribe = { requestTranscribeVoiceNote(msg) },
                                         onCancelUpload = { viewModel.cancelUpload(msg.id) },
@@ -2803,7 +2836,7 @@ internal fun ChatScreen(
                                             onToggleSelect = { toggleMessageSelection(msg) },
                                             onBubbleBoundsChanged = reportBubbleBounds,
                                             onQuickForward = handleQuickForward,
-                                            onClickReaction = { ui.reactionDetailsTarget = msg },
+                                            onClickReaction = handleClickReaction,
                                             reactionBadgeText = badgeText,
                                             onClickEditBadge = { withWholeMessage(msg) { ui.editHistoryTarget = it } },
                                             onClickQuoted = jumpToQuotedMessage,
@@ -2832,7 +2865,7 @@ internal fun ChatScreen(
                                             isAlbumItemDownloading = { id -> downloadingMediaIds.contains(id) },
                                             onOpenAlbumItem = { item -> ui.mediaLightboxTarget = item },
                                             onDownloadAlbumItem = { item, user -> viewModel.requestMediaDownload(item, userInitiated = user) },
-                                            onOpenAlbum = { ui.albumPageIds = albumItems.map { it.id } },
+                                            onOpenAlbum = { ui.openAlbumPage(albumItems) },
                                             onLongPressAlbum = { toggleAlbumSelection(albumItems) },
                                             onRequestTranscribe = { requestTranscribeVoiceNote(msg) },
                                             onCancelUpload = { viewModel.cancelUpload(msg.id) },
@@ -3114,73 +3147,25 @@ internal fun ChatScreen(
                                     classicMode = stealthConfig.classicFlatLook,
                                     modifier = Modifier.onSizeChanged { reactionRowWidthPx = it.width }
                                 ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .border(
-                                                width = 0.55.dp,
-                                                color = if (colors.isDark) Color.White.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.45f),
-                                                shape = CircleShape
-                                            )
-                                            .padding(horizontal = 11.dp, vertical = 6.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(2.dp)
-                                    ) {
-                                        val activeReactions = stealthConfig.quickReactionEmojis.ifEmpty {
+                                    val myReaction by remember(target.id) {
+                                        viewModel.observeMyReaction(target.id)
+                                    }.collectAsStateWithLifecycle(initialValue = null)
+                                    QuickReactionRow(
+                                        emojis = stealthConfig.quickReactionEmojis.ifEmpty {
                                             StealthMatrixManager.DEFAULT_QUICK_REACTIONS
-                                        }
-                                        val myReaction by remember(target.id) {
-                                            viewModel.observeMyReaction(target.id)
-                                        }.collectAsStateWithLifecycle(initialValue = null)
-                                        activeReactions.forEach { emoji ->
-                                            val isCurrent = myReaction == emoji
-                                            val emojiInteraction = remember(emoji) { MutableInteractionSource() }
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(40.dp)
-                                                    .expressivePressScale(emojiInteraction, pressedScale = 0.80f)
-                                                    .clip(CircleShape)
-                                                    .background(if (isCurrent) colors.brightGreen.copy(alpha = 0.24f) else Color.Transparent)
-                                                    .clickable(
-                                                        interactionSource = emojiInteraction,
-                                                        indication = null
-                                                    ) {
-                                                        runWithOutboundGuard {
-                                                            viewModel.sendReaction(chatJid, target, emoji)
-                                                        }
-                                                        ui.actionMenuTarget = null
-                                                        ui.showMoreReactionEmojis = false
-                                                        ui.showSelectionOverflow = false
-                                                    },
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                Text(text = emoji, fontSize = WuppTextSize.Display)
+                                        },
+                                        current = myReaction,
+                                        moreOpen = ui.showMoreReactionEmojis,
+                                        onPick = { emoji ->
+                                            runWithOutboundGuard {
+                                                viewModel.sendReaction(chatJid, target, emoji)
                                             }
-                                        }
-                                        Spacer(modifier = Modifier.width(2.dp))
-                                        val moreInteraction = remember { MutableInteractionSource() }
-                                        Box(
-                                            modifier = Modifier
-                                                .size(32.dp)
-                                                .expressivePressScale(moreInteraction, pressedScale = 0.84f)
-                                                .clip(CircleShape)
-                                                .background(
-                                                    if (colors.isDark) Color.White.copy(alpha = 0.34f)
-                                                    else Color.Black.copy(alpha = 0.14f)
-                                                )
-                                                .clickable(
-                                                    interactionSource = moreInteraction,
-                                                    indication = null
-                                                ) { ui.showMoreReactionEmojis = !ui.showMoreReactionEmojis },
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Icon(
-                                                imageVector = if (ui.showMoreReactionEmojis) Icons.Rounded.Close else Icons.Rounded.Add,
-                                                contentDescription = appString(R.string.chat_more_reactions),
-                                                tint = if (colors.isDark) Color(0xFF14171A) else colors.textPrimary,
-                                                modifier = Modifier.size(20.dp)
-                                            )
-                                        }
-                                    }
+                                            ui.actionMenuTarget = null
+                                            ui.showMoreReactionEmojis = false
+                                            ui.showSelectionOverflow = false
+                                        },
+                                        onMore = { ui.showMoreReactionEmojis = !ui.showMoreReactionEmojis }
+                                    )
                                 }
 
                                 val moreReactionsOrigin = TransformOrigin(
@@ -5145,7 +5130,11 @@ internal fun ChatScreen(
         loadedMessagesById = loadedMessagesById,
         downloadingMediaIds = downloadingMediaIds,
         runWithOutboundGuard = runWithOutboundGuard,
-        startReplyTo = startReplyTo
+        startReplyTo = startReplyTo,
+        stealthConfig = stealthConfig,
+        reactionTextFor = { item ->
+            formatReactionBadgeSummary(item.reactionSummary, chatReactionCounts[item.id].orEmpty())
+        }
     )
 
     OutgoingMediaPopups(
@@ -8228,7 +8217,77 @@ private fun MediaAlbumTile(
     }
 }
 
-/** Every photo and video of one album, full width, like WhatsApp's album page. */
+/** The emojis of a reaction bar, with the one you picked marked, and "+" for more. */
+@Composable
+internal fun QuickReactionRow(
+    emojis: List<String>,
+    current: String?,
+    onPick: (String) -> Unit,
+    onMore: () -> Unit,
+    moreOpen: Boolean = false
+) {
+    val colors = LocalWaColors.current
+    Row(
+        modifier = Modifier
+            .border(
+                width = 0.55.dp,
+                color = if (colors.isDark) Color.White.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.45f),
+                shape = CircleShape
+            )
+            .padding(horizontal = 11.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        emojis.forEach { emoji ->
+            val isCurrent = current == emoji
+            val emojiInteraction = remember(emoji) { MutableInteractionSource() }
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .expressivePressScale(emojiInteraction, pressedScale = 0.80f)
+                    .clip(CircleShape)
+                    .background(if (isCurrent) colors.brightGreen.copy(alpha = 0.24f) else Color.Transparent)
+                    .clickable(
+                        interactionSource = emojiInteraction,
+                        indication = null
+                    ) { onPick(emoji) },
+                contentAlignment = Alignment.Center
+            ) {
+                Text(text = emoji, fontSize = WuppTextSize.Display)
+            }
+        }
+        Spacer(modifier = Modifier.width(2.dp))
+        val moreInteraction = remember { MutableInteractionSource() }
+        Box(
+            modifier = Modifier
+                .size(32.dp)
+                .expressivePressScale(moreInteraction, pressedScale = 0.84f)
+                .clip(CircleShape)
+                .background(
+                    if (colors.isDark) Color.White.copy(alpha = 0.34f)
+                    else Color.Black.copy(alpha = 0.14f)
+                )
+                .clickable(
+                    interactionSource = moreInteraction,
+                    indication = null,
+                    onClick = onMore
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = if (moreOpen) Icons.Rounded.Close else Icons.Rounded.Add,
+                contentDescription = appString(R.string.chat_more_reactions),
+                tint = if (colors.isDark) Color(0xFF14171A) else colors.textPrimary,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+    }
+}
+
+/**
+ * Every photo and video of one album, full width, like WhatsApp's album page. Each one shows its own
+ * reactions, and a long press reacts to just that one (#810).
+ */
 @Composable
 internal fun MediaAlbumPage(
     items: List<ChatMessage>,
@@ -8236,9 +8295,21 @@ internal fun MediaAlbumPage(
     isItemDownloading: (String) -> Boolean,
     onOpenItem: (ChatMessage) -> Unit,
     onDownloadItem: (ChatMessage) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    startAtId: String? = null,
+    reactionTextFor: (ChatMessage) -> String = { "" },
+    onOpenReactions: (ChatMessage) -> Unit = {},
+    quickReactions: List<String> = emptyList(),
+    myReactionTo: (String) -> Flow<String?> = { flowOf(null) },
+    /** Null where you can't react, as in channels. */
+    onReact: ((ChatMessage, String) -> Unit)? = null,
+    onReactWithAny: (ChatMessage) -> Unit = {}
 ) {
     val colors = LocalWaColors.current
+    val listState = rememberLazyListState(
+        initialFirstVisibleItemIndex = items.indexOfFirst { it.id == startAtId }.coerceAtLeast(0)
+    )
+    var reactingToId by remember { mutableStateOf<String?>(null) }
     androidx.compose.ui.window.Dialog(
         onDismissRequest = onDismiss,
         properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
@@ -8279,6 +8350,7 @@ internal fun MediaAlbumPage(
                 }
             }
             androidx.compose.foundation.lazy.LazyColumn(
+                state = listState,
                 modifier = Modifier
                     .fillMaxSize()
                     .navigationBarsPadding(),
@@ -8290,24 +8362,101 @@ internal fun MediaAlbumPage(
                     val ratio = if (item.mediaWidth > 0 && item.mediaHeight > 0) {
                         (item.mediaWidth.toFloat() / item.mediaHeight).coerceIn(0.5f, 2f)
                     } else 1f
-                    MediaAlbumTile(
-                        item = item,
-                        size = 0.dp,
-                        plusCount = 0,
-                        isDownloading = isItemDownloading(item.id),
-                        onClick = {
-                            if (!item.localMediaPath.isNullOrBlank()) onOpenItem(item) else onDownloadItem(item)
-                        },
-                        onLongPress = {},
-                        onAutoDownload = {},
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .aspectRatio(ratio)
-                            .clip(RoundedCornerShape(WuppRadius.Small))
-                    )
+                    Column {
+                        Box {
+                            MediaAlbumTile(
+                                item = item,
+                                size = 0.dp,
+                                plusCount = 0,
+                                isDownloading = isItemDownloading(item.id),
+                                onClick = {
+                                    if (!item.localMediaPath.isNullOrBlank()) onOpenItem(item) else onDownloadItem(item)
+                                },
+                                onLongPress = { if (onReact != null) reactingToId = item.id },
+                                onAutoDownload = {},
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .aspectRatio(ratio)
+                                    .clip(RoundedCornerShape(WuppRadius.Small))
+                            )
+                            if (onReact != null && reactingToId == item.id) {
+                                AlbumReactionBar(
+                                    emojis = quickReactions,
+                                    myReaction = remember(item.id) { myReactionTo(item.id) },
+                                    onPick = { emoji ->
+                                        reactingToId = null
+                                        onReact(item, emoji)
+                                    },
+                                    onMore = {
+                                        reactingToId = null
+                                        onReactWithAny(item)
+                                    },
+                                    onDismiss = { reactingToId = null }
+                                )
+                            }
+                        }
+                        val reactionText = reactionTextFor(item)
+                        if (reactionText.isNotBlank()) {
+                            ReactionPill(
+                                resolvedReactionText = reactionText,
+                                isSelectionMode = false,
+                                onClickReaction = { onOpenReactions(item) }
+                            )
+                        }
+                    }
                 }
             }
         }
+    }
+}
+
+/** The reaction bar for one photo of the album page. A tap outside it or Back closes it. */
+@Composable
+private fun AlbumReactionBar(
+    emojis: List<String>,
+    myReaction: Flow<String?>,
+    onPick: (String) -> Unit,
+    onMore: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val colors = LocalWaColors.current
+    val density = LocalDensity.current
+    val gapPx = with(density) { 8.dp.roundToPx() }
+    val topPx = WindowInsets.statusBars.getTop(density) + gapPx
+    Popup(
+        popupPositionProvider = remember(gapPx, topPx) { OnPhotoPosition(gapPx, topPx) },
+        onDismissRequest = onDismiss,
+        properties = PopupProperties(focusable = true)
+    ) {
+        val current by myReaction.collectAsStateWithLifecycle(initialValue = null)
+        Box(
+            modifier = Modifier
+                .shadow(elevation = 14.dp, shape = CircleShape)
+                .background(if (colors.isDark) WuppChatColors.ChipDark else colors.elevatedBar, CircleShape)
+        ) {
+            QuickReactionRow(emojis = emojis, current = current, onPick = onPick, onMore = onMore)
+        }
+    }
+}
+
+/**
+ * Inside the top edge of a photo, so it's clear which one it belongs to: above it, the bar would lie on
+ * the photo before. A photo scrolled partly off the screen still gets its bar on it, no higher than
+ * [topPx].
+ */
+internal class OnPhotoPosition(private val gapPx: Int, private val topPx: Int) : PopupPositionProvider {
+    override fun calculatePosition(
+        anchorBounds: IntRect,
+        windowSize: IntSize,
+        layoutDirection: LayoutDirection,
+        popupContentSize: IntSize
+    ): IntOffset {
+        val maxX = (windowSize.width - popupContentSize.width - gapPx).coerceAtLeast(gapPx)
+        val maxY = (windowSize.height - popupContentSize.height - gapPx).coerceAtLeast(topPx)
+        return IntOffset(
+            x = (anchorBounds.center.x - popupContentSize.width / 2).coerceIn(gapPx, maxX),
+            y = (anchorBounds.top + gapPx).coerceIn(topPx, maxY)
+        )
     }
 }
 

@@ -108,6 +108,26 @@ internal object MediaAlbum {
         )
     }
 
+    /** The photos and videos someone reacted to. [counts] holds each message's emojis and how many. */
+    fun reacted(items: List<ChatMessage>, counts: Map<String, List<Pair<String, Int>>>): List<ChatMessage> =
+        items.filter { !counts[it.id].isNullOrEmpty() || it.reactionSummary.isNotBlank() }
+
+    /** All the reactions in an album added up, for the one pill under its bubble (#810). */
+    fun reactionCounts(
+        items: List<ChatMessage>,
+        counts: Map<String, List<Pair<String, Int>>>
+    ): List<Pair<String, Int>> {
+        val total = LinkedHashMap<String, Int>()
+        items.forEach { item ->
+            val own = counts[item.id].orEmpty().ifEmpty {
+                // Reactions from before the app kept who reacted: only the emojis are known.
+                item.reactionSummary.split(' ').filter { it.isNotBlank() }.distinct().map { it to 1 }
+            }
+            own.forEach { (emoji, n) -> if (emoji.isNotBlank()) total[emoji] = (total[emoji] ?: 0) + n }
+        }
+        return total.toList()
+    }
+
     /** "+N" on the last tile: how many items the grid doesn't show. */
     fun hiddenCount(items: Int): Int = (items - GRID_TILES).coerceAtLeast(0)
 }

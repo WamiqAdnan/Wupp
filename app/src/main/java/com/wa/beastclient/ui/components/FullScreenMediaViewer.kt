@@ -260,6 +260,11 @@ fun FullScreenMediaViewer(
     onSaveToGallery: (ChatMessage) -> Unit,
     onReply: ((ChatMessage) -> Unit)? = null,
     onQuickReaction: ((ChatMessage, String) -> Unit)? = null,
+    /** "Add reaction" in the menu: any emoji, not only the ones under the photo. */
+    onReactWithAny: ((ChatMessage) -> Unit)? = null,
+    /** The reactions a photo already has, shown above the buttons; a tap calls [onOpenReactions]. */
+    reactionTextFor: (ChatMessage) -> String = { "" },
+    onOpenReactions: (ChatMessage) -> Unit = {},
     onMarkViewOnceSeen: ((ChatMessage) -> Unit)? = null,
     gallery: List<ChatMessage> = emptyList(),
     senderDisplayNameFor: (ChatMessage) -> String = { senderDisplayName },
@@ -752,6 +757,15 @@ fun FullScreenMediaViewer(
                                     }
                                 )
                             }
+                            if (onReactWithAny != null) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.chat_add_reaction), color = Color.White) },
+                                    onClick = {
+                                        showOverflow = false
+                                        onReactWithAny(current)
+                                    }
+                                )
+                            }
                         }
                     }
                 }
@@ -776,6 +790,20 @@ fun FullScreenMediaViewer(
                             color = Color.White,
                             fontSize = WuppTextSize.BodyLarge,
                             lineHeight = 20.sp
+                        )
+                    }
+                    val reactionText = reactionTextFor(current)
+                    if (reactionText.isNotBlank()) {
+                        Text(
+                            text = reactionText,
+                            color = Color.White,
+                            fontSize = WuppTextSize.BodyLarge,
+                            maxLines = 1,
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(WuppFixedColors.PreviewButton)
+                                .clickable { onOpenReactions(current) }
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
                         )
                     }
                     if (onReply != null || onQuickReaction != null) {

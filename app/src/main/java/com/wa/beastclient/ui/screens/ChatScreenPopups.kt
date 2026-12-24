@@ -111,6 +111,7 @@ import com.wa.beastclient.ui.components.PerChatQuickControlsSheet
 import com.wa.beastclient.ui.components.PinDurationDialog
 import com.wa.beastclient.ui.components.ProfilePhotoLightbox
 import com.wa.beastclient.ui.components.QuickScheduleSheet
+import com.wa.beastclient.ui.components.ReactionQuickAddDialog
 import com.wa.beastclient.ui.components.ScheduleMessageDialog
 import com.wa.beastclient.ui.components.ScheduledMessagesSheet
 import com.wa.beastclient.ui.components.SendContactPreviewDialog
@@ -1479,10 +1480,15 @@ internal fun ChatMediaPopups(
     loadedMessagesById: Map<String, ChatMessage>,
     downloadingMediaIds: Set<String>,
     runWithOutboundGuard: (() -> Unit) -> Unit,
-    startReplyTo: (ChatMessage) -> Unit
+    startReplyTo: (ChatMessage) -> Unit,
+    stealthConfig: GlobalStealthConfig,
+    reactionTextFor: (ChatMessage) -> String
 ) {
     val colors = LocalWaColors.current
     val context = LocalContext.current
+    val react: (ChatMessage, String) -> Unit = { item, emoji ->
+        runWithOutboundGuard { viewModel.sendReaction(chatJid, item, emoji) }
+    }
     ui.pendingViewOnceSheetTarget?.let { target ->
         val isStub = com.wa.beastclient.core.service.WaRealtimeService.isViewOnceStubWithoutKeys(target)
         val kindLabel = when (target.msgType.uppercase()) {
@@ -1552,7 +1558,16 @@ internal fun ChatMediaPopups(
                 isItemDownloading = { id -> downloadingMediaIds.contains(id) },
                 onOpenItem = { item -> ui.mediaLightboxTarget = item },
                 onDownloadItem = { item -> viewModel.requestMediaDownload(item, userInitiated = true) },
-                onDismiss = { ui.albumPageIds = null }
+                onDismiss = { ui.albumPageIds = null },
+                startAtId = ui.albumPageStartId,
+                reactionTextFor = reactionTextFor,
+                onOpenReactions = { item -> ui.reactionDetailsTarget = item },
+                quickReactions = stealthConfig.quickReactionEmojis.ifEmpty {
+                    StealthMatrixManager.DEFAULT_QUICK_REACTIONS
+                },
+                myReactionTo = { id -> viewModel.observeMyReaction(id) },
+                onReact = if (isChannel) null else react,
+                onReactWithAny = { item -> ui.mediaReactionPickerTarget = item }
             )
         }
     }
@@ -1614,13 +1629,12 @@ internal fun ChatMediaPopups(
             onReply = if (isChannel || isGroupComposerBlocked) null else {
                 { item -> startReplyTo(item) }
             },
-            onQuickReaction = if (isChannel) null else {
-                { item, emoji ->
-                    runWithOutboundGuard {
-                        viewModel.sendReaction(chatJid, item, emoji)
-                    }
-                }
+            onQuickReaction = if (isChannel) null else react,
+            onReactWithAny = if (isChannel) null else {
+                { item -> ui.mediaReactionPickerTarget = item }
             },
+            reactionTextFor = reactionTextFor,
+            onOpenReactions = { item -> ui.reactionDetailsTarget = item },
             onMarkViewOnceSeen = { item ->
                 viewModel.markViewOnceOpened(item)
                 ui.mediaLightboxTarget = item.displayCopy(viewOnceState = "STRIPPED", deliveryStatus = "PLAYED")
@@ -1628,6 +1642,18 @@ internal fun ChatMediaPopups(
             },
             gallery = galleryItems,
             senderDisplayNameFor = resolveSenderLabel
+        )
+    }
+
+    // Any emoji for one photo, from the album page or from full screen.
+    ui.mediaReactionPickerTarget?.let { target ->
+        ReactionQuickAddDialog(
+            onPick = { emoji ->
+                react(target, emoji)
+                ui.mediaReactionPickerTarget = null
+            },
+            onDismiss = { ui.mediaReactionPickerTarget = null },
+            onAddToList = { emoji -> viewModel.addSavedReactionEmoji(emoji) }
         )
     }
 

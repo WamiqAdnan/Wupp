@@ -103,6 +103,12 @@ internal class ChatScreenState(
 
     // The album page (all photos and videos of one album), by message id.
     var albumPageIds by mutableStateOf<List<String>?>(null)
+
+    // The photo the album page opens at, when it isn't the first one.
+    var albumPageStartId by mutableStateOf<String?>(null)
+
+    // Picking any emoji for a photo on the album page or in full screen.
+    var mediaReactionPickerTarget by mutableStateOf<ChatMessage?>(null)
     var pendingViewOnceSheetTarget by mutableStateOf<ChatMessage?>(null)
     var activeStickerActionMsg by mutableStateOf<ChatMessage?>(null)
     var pdfViewerTarget by mutableStateOf<Pair<File, String>?>(null)
@@ -140,6 +146,11 @@ internal class ChatScreenState(
     var overlaySizePx by mutableStateOf(IntSize.Zero)
     var selectTextTarget by mutableStateOf<ChatMessage?>(null)
     var pendingTranscribeSetupTarget by mutableStateOf<ChatMessage?>(null)
+
+    fun openAlbumPage(items: List<ChatMessage>, startAt: ChatMessage? = null) {
+        albumPageStartId = startAt?.id
+        albumPageIds = items.map { it.id }
+    }
 }
 
 @Composable
