@@ -1,18 +1,16 @@
 package com.wa.beastclient.ui.components
 
-import com.wa.beastclient.core.i18n.appString
 
 import android.graphics.BitmapFactory
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -34,18 +32,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
-import androidx.compose.material.icons.rounded.Archive
-import androidx.compose.material.icons.rounded.CheckCircleOutline
-import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.MarkChatRead
-import androidx.compose.material.icons.rounded.MarkChatUnread
-import androidx.compose.material.icons.rounded.Notifications
-import androidx.compose.material.icons.rounded.NotificationsOff
-import androidx.compose.material.icons.rounded.PushPin
-import androidx.compose.material.icons.rounded.Shield
-import androidx.compose.material.icons.rounded.Star
-import androidx.compose.material.icons.rounded.StarOutline
-import androidx.compose.material.icons.rounded.Unarchive
 import androidx.compose.material3.HorizontalDivider
 import com.wa.beastclient.ui.icons.Icon
 import androidx.compose.material3.Text
@@ -60,14 +46,16 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.wa.beastclient.R
@@ -82,6 +70,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import com.wa.beastclient.ui.theme.WuppFixedColors
+import com.wa.beastclient.ui.motion.WuppMotion
 import com.wa.beastclient.ui.theme.WuppTextSize
 import com.wa.beastclient.ui.theme.WuppRadius
 
@@ -168,19 +157,15 @@ private fun decodePeekThumbnail(path: String?): ImageBitmap? {
     return BitmapFactory.decodeFile(file.absolutePath, decodeOpts)?.asImageBitmap()
 }
 
-private data class PeekActionSpec(
-    val label: String,
-    val icon: ImageVector,
-    val tint: Color? = null,
-    val onClick: () -> Unit
-)
+/** How tall the preview stays while "More" is open; the menu scrolls if that leaves it short of room. */
+private val PEEK_CARD_MIN_HEIGHT = 190.dp
 
 /**
- * iOS-style Peek & Pop chat preview + floating quick-action menu triggered on chat row long-press.
+ * A chat's last messages with its long-press menu under them, opened by holding a chat row.
  * Reads only local messages and never sends read receipts or presence updates.
  */
 @Composable
-fun ChatPeekPopupOverlay(
+internal fun AnimatedVisibilityScope.ChatPeekPopupOverlay(
     chat: ChatEntity,
     recentMessagesDescending: List<ChatMessage>,
     showSeconds: Boolean,
@@ -190,54 +175,35 @@ fun ChatPeekPopupOverlay(
     lidToPn: Map<String, String> = emptyMap(),
     onDismiss: () -> Unit,
     onOpenChat: () -> Unit,
-    onToggleUnread: () -> Unit,
-    onTogglePin: () -> Unit,
-    onToggleMute: () -> Unit,
-    onToggleFavorite: () -> Unit,
-    onToggleArchive: () -> Unit,
-    onSelectChat: () -> Unit,
-    onQuickControls: (() -> Unit)? = null,
-    onDeleteChat: () -> Unit
+    onAction: (ChatContextMenuAction) -> Unit
 ) {
     val colors = LocalWaColors.current
-    val scale = remember(chat.jid) { Animatable(0.90f) }
-    LaunchedEffect(chat.jid) {
-        scale.animateTo(
-            targetValue = 1f,
-            animationSpec = spring(
-                dampingRatio = Spring.DampingRatioMediumBouncy,
-                stiffness = Spring.StiffnessMedium
-            )
-        )
-    }
-
+    val reducedMotion = rememberReducedMotion()
     val timeline = remember(recentMessagesDescending) {
         orderMessagesForPeek(recentMessagesDescending, maxMessages = 20)
     }
 
-    val scrimInteraction = remember { MutableInteractionSource() }
-    val cardInteraction = remember { MutableInteractionSource() }
-
-    Box(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = if (colors.isDark) 0.56f else 0.34f))
-            .clickable(interactionSource = scrimInteraction, indication = null, onClick = onDismiss)
+            .background(Color.Black.copy(alpha = resolvePopupScrimAlpha(colors.isDark)))
+            // Not clickable(): that is a button to screen readers, and it would swallow everything in it.
+            .pointerInput(onDismiss) { detectTapGestures { onDismiss() } }
             .statusBarsPadding()
             .navigationBarsPadding()
             .padding(horizontal = 20.dp, vertical = 18.dp),
         contentAlignment = Alignment.Center
     ) {
+        val gap = 8.dp
+        val maxMenuHeight = maxOf(maxHeight - PEEK_CARD_MIN_HEIGHT - gap, maxHeight / 2)
+        // The menu grows out of the corner it hangs from, like the message menu does.
+        val menuOrigin = TransformOrigin(if (LocalLayoutDirection.current == LayoutDirection.Rtl) 0.85f else 0.15f, 0f)
+
         Column(
             modifier = Modifier
                 .widthIn(max = 400.dp)
-                .fillMaxWidth()
-                .graphicsLayer {
-                    scaleX = scale.value
-                    scaleY = scale.value
-                }
-                .clickable(interactionSource = cardInteraction, indication = null) { /* Consume backdrop taps */ },
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(gap)
         ) {
             ChatPeekPreviewCard(
                 chat = chat,
@@ -248,29 +214,36 @@ fun ChatPeekPopupOverlay(
                 contactsByJid = contactsByJid,
                 lidToPn = lidToPn,
                 onOpenChat = onOpenChat,
-                modifier = Modifier
+                modifier = popupPart(TransformOrigin.Center, reducedMotion)
                     .fillMaxWidth()
-                    .heightIn(min = 190.dp, max = 360.dp)
+                    .heightIn(min = PEEK_CARD_MIN_HEIGHT, max = 360.dp)
                     .weight(1f, fill = false)
             )
 
-            ChatPeekActionMenu(
+            ChatContextMenuCard(
                 chat = chat,
+                maxHeight = maxMenuHeight,
                 backdropState = backdropState,
                 classicMode = classicMode,
-                onDismiss = onDismiss,
-                onToggleUnread = onToggleUnread,
-                onTogglePin = onTogglePin,
-                onToggleMute = onToggleMute,
-                onToggleFavorite = onToggleFavorite,
-                onToggleArchive = onToggleArchive,
-                onSelectChat = onSelectChat,
-                onQuickControls = onQuickControls,
-                onDeleteChat = onDeleteChat
+                canSelect = true,
+                onAction = { action ->
+                    onDismiss()
+                    onAction(action)
+                },
+                modifier = popupPart(menuOrigin, reducedMotion)
             )
         }
     }
 }
+
+/** Comes and goes like the message menu. A tap between its buttons does nothing; one beside it closes the preview. */
+private fun AnimatedVisibilityScope.popupPart(origin: TransformOrigin, reducedMotion: Boolean): Modifier =
+    Modifier
+        .animateEnterExit(
+            enter = WuppMotion.growFromOriginEnter(origin, reducedMotion = reducedMotion),
+            exit = WuppMotion.shrinkToOriginExit(origin, reducedMotion = reducedMotion)
+        )
+        .pointerInput(Unit) { detectTapGestures {} }
 
 @Composable
 private fun ChatPeekPreviewCard(
@@ -291,7 +264,7 @@ private fun ChatPeekPreviewCard(
 
     LaunchedEffect(chat.jid, messages.size) {
         if (messages.isNotEmpty()) {
-            listState.scrollToItem(messages.lastIndex)
+            listState.scrollToItem(0)
         }
     }
 
@@ -428,11 +401,13 @@ private fun ChatPeekPreviewCard(
         } else {
             LazyColumn(
                 state = listState,
+                // Newest at the bottom, also while "More" makes the preview shorter.
+                reverseLayout = true,
                 modifier = Modifier.fillMaxWidth(),
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                items(items = messages, key = { it.id }) { msg ->
+                items(items = messages.asReversed(), key = { it.id }) { msg ->
                     ChatPeekMessageBubble(
                         msg = msg,
                         isGroupChat = chat.isGroup,
@@ -617,160 +592,6 @@ private fun ChatPeekMessageBubble(
                 )
                 if (msg.isFromMe) {
                     DeliveryTickIcon(status = msg.deliveryStatus, mutedColor = colors.textSecondary)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ChatPeekActionMenu(
-    chat: ChatEntity,
-    backdropState: WuppBackdropState?,
-    classicMode: Boolean,
-    onDismiss: () -> Unit,
-    onToggleUnread: () -> Unit,
-    onTogglePin: () -> Unit,
-    onToggleMute: () -> Unit,
-    onToggleFavorite: () -> Unit,
-    onToggleArchive: () -> Unit,
-    onSelectChat: () -> Unit,
-    onQuickControls: (() -> Unit)? = null,
-    onDeleteChat: () -> Unit
-) {
-    val colors = LocalWaColors.current
-    val actions = buildList {
-        add(
-            PeekActionSpec(
-                label = stringResource(if (chat.unreadCount > 0) R.string.chat_peek_mark_read else R.string.chat_peek_mark_unread),
-                icon = if (chat.unreadCount > 0) Icons.Rounded.MarkChatRead else Icons.Rounded.MarkChatUnread,
-                onClick = {
-                    onToggleUnread()
-                    onDismiss()
-                }
-            )
-        )
-        add(
-            PeekActionSpec(
-                label = stringResource(if (chat.isPinned) R.string.chat_action_unpin else R.string.chat_action_pin),
-                icon = Icons.Rounded.PushPin,
-                onClick = {
-                    onTogglePin()
-                    onDismiss()
-                }
-            )
-        )
-        add(
-            PeekActionSpec(
-                label = stringResource(if (chat.isMuted) R.string.chat_action_unmute else R.string.chat_action_mute),
-                icon = if (chat.isMuted) Icons.Rounded.Notifications else Icons.Rounded.NotificationsOff,
-                onClick = {
-                    onToggleMute()
-                    onDismiss()
-                }
-            )
-        )
-        add(
-            PeekActionSpec(
-                label = stringResource(if (chat.isFavorite) R.string.chat_peek_remove_favorite else R.string.chat_peek_add_favorite),
-                icon = if (chat.isFavorite) Icons.Rounded.StarOutline else Icons.Rounded.Star,
-                onClick = {
-                    onToggleFavorite()
-                    onDismiss()
-                }
-            )
-        )
-        add(
-            PeekActionSpec(
-                label = stringResource(if (chat.isArchived) R.string.chat_action_unarchive else R.string.chat_action_archive),
-                icon = if (chat.isArchived) Icons.Rounded.Unarchive else Icons.Rounded.Archive,
-                onClick = {
-                    onToggleArchive()
-                    onDismiss()
-                }
-            )
-        )
-        if (onQuickControls != null) {
-            add(
-                PeekActionSpec(
-                    label = appString(R.string.ui_chat_quick_controls_privacy),
-                    icon = Icons.Rounded.Shield,
-                    tint = colors.accentGreen,
-                    onClick = {
-                        onDismiss()
-                        onQuickControls()
-                    }
-                )
-            )
-        }
-        add(
-            PeekActionSpec(
-                label = stringResource(R.string.chat_peek_select),
-                icon = Icons.Rounded.CheckCircleOutline,
-                onClick = {
-                    onSelectChat()
-                    onDismiss()
-                }
-            )
-        )
-        add(
-            PeekActionSpec(
-                label = stringResource(R.string.chat_peek_delete),
-                icon = Icons.Rounded.Delete,
-                tint = colors.antiDeleteRed,
-                onClick = {
-                    onDismiss()
-                    onDeleteChat()
-                }
-            )
-        )
-    }
-
-    WuppGlassContainer(
-        modifier = Modifier.widthIn(min = 230.dp, max = 280.dp),
-        colors = colors,
-        shape = RoundedCornerShape(WuppRadius.XXLarge),
-        elevation = 20.dp,
-        backdropState = backdropState,
-        blurRadius = 12.dp,
-        refractionHeight = 12.dp,
-        refractionAmount = 22.dp,
-        rimAlpha = glassRimAlpha(colors.isDark),
-        classicMode = classicMode
-    ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            actions.forEachIndexed { index, spec ->
-                val tint = spec.tint ?: colors.textPrimary
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable(onClick = spec.onClick)
-                        .padding(horizontal = 16.dp, vertical = 11.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = spec.label,
-                        color = tint,
-                        fontSize = WuppTextSize.BodyLarge,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Icon(
-                        imageVector = spec.icon,
-                        contentDescription = null,
-                        tint = spec.tint ?: colors.textSecondary,
-                        modifier = Modifier.size(19.dp)
-                    )
-                }
-                if (index < actions.lastIndex) {
-                    HorizontalDivider(
-                        thickness = 0.5.dp,
-                        color = colors.divider.copy(alpha = 0.5f)
-                    )
                 }
             }
         }

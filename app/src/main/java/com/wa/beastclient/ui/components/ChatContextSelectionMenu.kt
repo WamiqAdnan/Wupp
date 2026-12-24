@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Archive
+import androidx.compose.material.icons.rounded.CheckCircleOutline
 import androidx.compose.material.icons.rounded.MarkChatRead
 import androidx.compose.material.icons.rounded.MarkChatUnread
 import androidx.compose.material.icons.rounded.Notifications
@@ -61,6 +62,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -147,6 +149,7 @@ internal enum class ChatContextMenuAction {
     ARCHIVE_UNARCHIVE,
     FAVORITE_UNFAVORITE,
     QUICK_CONTROLS,
+    SELECT,
     INFO,
     DELETE
 }
@@ -156,7 +159,8 @@ internal data class ChatContextMenuLayout(
     val moreActions: List<ChatContextMenuAction>
 )
 
-internal fun resolveChatContextMenuLayout(chat: ChatEntity): ChatContextMenuLayout {
+/** [canSelect] is for the chat preview: without it, the long press has already selected the chat. */
+internal fun resolveChatContextMenuLayout(chat: ChatEntity, canSelect: Boolean = false): ChatContextMenuLayout {
     val isChannel = chat.jid.endsWith("@newsletter", ignoreCase = true)
     val primary = listOf(
         ChatContextMenuAction.PIN_UNPIN,
@@ -170,6 +174,9 @@ internal fun resolveChatContextMenuLayout(chat: ChatEntity): ChatContextMenuLayo
         add(ChatContextMenuAction.FAVORITE_UNFAVORITE)
         if (!isChannel) {
             add(ChatContextMenuAction.QUICK_CONTROLS)
+        }
+        if (canSelect) {
+            add(ChatContextMenuAction.SELECT)
         }
     }
     return ChatContextMenuLayout(primaryActions = primary, moreActions = more)
@@ -185,26 +192,14 @@ internal fun FloatingChatSelectionMenuOverlay(
     backdropState: WuppBackdropState?,
     classicMode: Boolean = LocalWuppClassicUi.current,
     onDismiss: () -> Unit,
-    onTogglePin: (ChatEntity) -> Unit,
-    onToggleMute: (ChatEntity) -> Unit,
-    onToggleUnread: (ChatEntity) -> Unit,
-    onToggleArchive: (ChatEntity) -> Unit,
-    onToggleFavorite: (ChatEntity) -> Unit,
-    onQuickControls: (ChatEntity) -> Unit,
-    onOpenInfo: (ChatEntity) -> Unit,
-    onDeleteChat: (ChatEntity) -> Unit
+    onAction: (ChatEntity, ChatContextMenuAction) -> Unit
 ) {
     val colors = LocalWaColors.current
     val density = LocalDensity.current
     var lastTarget by remember { mutableStateOf<ChatEntity?>(null) }
-    var showOverflow by remember(targetChat?.jid) { mutableStateOf(false) }
 
     LaunchedEffect(targetChat) {
-        if (targetChat != null) {
-            lastTarget = targetChat
-        } else {
-            showOverflow = false
-        }
+        if (targetChat != null) lastTarget = targetChat
     }
 
     val motion = MaterialTheme.motionScheme
@@ -263,22 +258,10 @@ internal fun FloatingChatSelectionMenuOverlay(
                 }
                 val menuX = with(density) { 16.dp.roundToPx() }.coerceIn(marginPx, maxMenuX)
 
-                // Blur is only real when the backdrop is live (not in Smooth mode), whatever the
-                // Android version (#485).
-                val hasLiveGlass = !classicMode && backdropState?.live == true
-                val popupGlassTint = if (colors.isDark) Color(0xFF2B2E33) else Color(0xFFF8FAFC)
-                val popupGlassAlpha = resolvePopupGlassAlpha(colors.isDark, liveBlur = hasLiveGlass)
-
                 val maxMenuHeightDp = with(density) {
                     (overlayH - topSafePx - bottomSafePx)
                         .coerceAtLeast(220.dp.roundToPx())
                         .toDp()
-                }
-                val menuTextColor = if (colors.isDark) Color(0xFFF3F5F7) else colors.textPrimary
-                val menuDeleteRed = if (colors.isDark) Color(0xFFD92626) else Color(0xFFD32F2F)
-                val menuShape = RoundedCornerShape(WuppRadius.Sheet)
-                val layout = remember(target.jid, target.isPinned, target.isMuted, target.isArchived, target.isFavorite, target.unreadCount) {
-                    resolveChatContextMenuLayout(target)
                 }
 
                 Box(
@@ -300,152 +283,112 @@ internal fun FloatingChatSelectionMenuOverlay(
                             )
                         )
                 ) {
-                    WuppGlassContainer(
-                        modifier = Modifier.width(222.dp),
-                        shape = menuShape,
-                        colors = colors,
-                        elevation = 16.dp,
+                    ChatContextMenuCard(
+                        chat = target,
+                        maxHeight = maxMenuHeightDp,
                         backdropState = backdropState,
-                        blurRadius = 18.dp,
-                        refractionHeight = 10.dp,
-                        refractionAmount = 20.dp,
-                        surfaceTintOverride = popupGlassTint,
-                        surfaceAlphaOverride = popupGlassAlpha,
-                        rimAlpha = glassRimAlpha(colors.isDark),
-                        classicMode = classicMode
-                    ) {
-                        val scrollState = rememberScrollState()
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(max = maxMenuHeightDp)
-                                .border(
-                                    width = 0.55.dp,
-                                    color = if (colors.isDark) Color.White.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.45f),
-                                    shape = menuShape
-                                )
-                                .verticalScroll(scrollState)
-                                .padding(vertical = 10.dp)
-                        ) {
-                            layout.primaryActions.forEach { action ->
-                                val isDelete = action == ChatContextMenuAction.DELETE
-                                val itemTint = if (isDelete) menuDeleteRed else menuTextColor
-                                val itemLabel = chatActionLabel(target, action)
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable {
-                                            onDismiss()
-                                            dispatchChatContextAction(
-                                                action = action,
-                                                chat = target,
-                                                onTogglePin = onTogglePin,
-                                                onToggleMute = onToggleMute,
-                                                onToggleUnread = onToggleUnread,
-                                                onToggleArchive = onToggleArchive,
-                                                onToggleFavorite = onToggleFavorite,
-                                                onQuickControls = onQuickControls,
-                                                onOpenInfo = onOpenInfo,
-                                                onDeleteChat = onDeleteChat
-                                            )
-                                        }
-                                        .padding(start = 18.dp, end = 20.dp, top = 12.5.dp, bottom = 12.5.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(16.dp)
-                                ) {
-                                    ChatContextActionGlyph(
-                                        action = action,
-                                        chat = target,
-                                        tint = itemTint,
-                                        modifier = Modifier.size(22.dp)
-                                    )
-                                    Text(
-                                        text = itemLabel,
-                                        color = itemTint,
-                                        fontSize = WuppTextSize.Title,
-                                        fontWeight = FontWeight.Normal,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { showOverflow = !showOverflow }
-                                    .padding(start = 18.dp, end = 20.dp, top = 12.5.dp, bottom = 12.5.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(16.dp)
-                            ) {
-                                ChatContextActionGlyph(
-                                    action = null,
-                                    chat = target,
-                                    tint = menuTextColor,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                                Text(
-                                    text = if (showOverflow) appString(R.string.chat_context_selection_menu_less) else appString(R.string.full_screen_status_viewer_more),
-                                    color = menuTextColor,
-                                    fontSize = WuppTextSize.Title,
-                                    fontWeight = FontWeight.Normal
-                                )
-                            }
-
-                            AnimatedVisibility(visible = showOverflow) {
-                                Column(modifier = Modifier.fillMaxWidth()) {
-                                    HorizontalDivider(
-                                        thickness = 0.5.dp,
-                                        color = if (colors.isDark) Color.White.copy(alpha = 0.12f) else colors.divider,
-                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
-                                    )
-                                    layout.moreActions.forEach { action ->
-                                        val itemTint = if (action == ChatContextMenuAction.QUICK_CONTROLS) {
-                                            colors.accentGreen
-                                        } else {
-                                            menuTextColor
-                                        }
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .clickable {
-                                                    onDismiss()
-                                                    dispatchChatContextAction(
-                                                        action = action,
-                                                        chat = target,
-                                                        onTogglePin = onTogglePin,
-                                                        onToggleMute = onToggleMute,
-                                                        onToggleUnread = onToggleUnread,
-                                                        onToggleArchive = onToggleArchive,
-                                                        onToggleFavorite = onToggleFavorite,
-                                                        onQuickControls = onQuickControls,
-                                                        onOpenInfo = onOpenInfo,
-                                                        onDeleteChat = onDeleteChat
-                                                    )
-                                                }
-                                                .padding(start = 18.dp, end = 20.dp, top = 11.5.dp, bottom = 11.5.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(16.dp)
-                                        ) {
-                                            ChatContextActionGlyph(
-                                                action = action,
-                                                chat = target,
-                                                tint = itemTint,
-                                                modifier = Modifier.size(21.dp)
-                                            )
-                                            Text(
-                                                text = chatActionLabel(target, action),
-                                                color = itemTint,
-                                                fontSize = WuppTextSize.Title,
-                                                fontWeight = FontWeight.Normal,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                    }
-                                }
-                            }
+                        classicMode = classicMode,
+                        onAction = { action ->
+                            onDismiss()
+                            onAction(target, action)
                         }
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * The long-press menu of a chat, in the look of the message menu. The same one opens on a chat
+ * row and under the chat preview.
+ */
+@Composable
+internal fun ChatContextMenuCard(
+    chat: ChatEntity,
+    maxHeight: Dp,
+    backdropState: WuppBackdropState?,
+    classicMode: Boolean,
+    onAction: (ChatContextMenuAction) -> Unit,
+    modifier: Modifier = Modifier,
+    canSelect: Boolean = false
+) {
+    val colors = LocalWaColors.current
+    var showOverflow by remember(chat.jid) { mutableStateOf(false) }
+    val scroll = rememberScrollState()
+    // On a small screen the extra rows open below the edge; follow them so "More" visibly does something.
+    LaunchedEffect(showOverflow, scroll.maxValue) {
+        if (showOverflow) scroll.animateScrollTo(scroll.maxValue)
+    }
+    // Blur is only real when the backdrop is live (not in Smooth mode), whatever the
+    // Android version (#485).
+    val hasLiveGlass = !classicMode && backdropState?.live == true
+    val textColor = if (colors.isDark) Color(0xFFF3F5F7) else colors.textPrimary
+    val deleteRed = if (colors.isDark) Color(0xFFD92626) else Color(0xFFD32F2F)
+    val shape = RoundedCornerShape(WuppRadius.Sheet)
+    val layout = remember(chat.jid, canSelect) { resolveChatContextMenuLayout(chat, canSelect) }
+
+    WuppGlassContainer(
+        modifier = modifier.width(222.dp),
+        shape = shape,
+        colors = colors,
+        elevation = 16.dp,
+        backdropState = backdropState,
+        blurRadius = 18.dp,
+        refractionHeight = 10.dp,
+        refractionAmount = 20.dp,
+        surfaceTintOverride = if (colors.isDark) Color(0xFF2B2E33) else Color(0xFFF8FAFC),
+        surfaceAlphaOverride = resolvePopupGlassAlpha(colors.isDark, liveBlur = hasLiveGlass),
+        rimAlpha = glassRimAlpha(colors.isDark),
+        classicMode = classicMode
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = maxHeight)
+                .border(
+                    width = 0.55.dp,
+                    color = if (colors.isDark) Color.White.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.45f),
+                    shape = shape
+                )
+                .verticalScroll(scroll)
+                .padding(vertical = 10.dp)
+        ) {
+            layout.primaryActions.forEach { action ->
+                ChatContextMenuRow(
+                    chat = chat,
+                    action = action,
+                    label = chatActionLabel(chat, action),
+                    tint = if (action == ChatContextMenuAction.DELETE) deleteRed else textColor,
+                    onClick = { onAction(action) }
+                )
+            }
+            ChatContextMenuRow(
+                chat = chat,
+                action = null,
+                label = appString(
+                    if (showOverflow) R.string.chat_context_selection_menu_less else R.string.full_screen_status_viewer_more
+                ),
+                tint = textColor,
+                onClick = { showOverflow = !showOverflow }
+            )
+            AnimatedVisibility(visible = showOverflow) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    HorizontalDivider(
+                        thickness = 0.5.dp,
+                        color = if (colors.isDark) Color.White.copy(alpha = 0.12f) else colors.divider,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                    )
+                    layout.moreActions.forEach { action ->
+                        ChatContextMenuRow(
+                            chat = chat,
+                            action = action,
+                            label = chatActionLabel(chat, action),
+                            tint = if (action == ChatContextMenuAction.QUICK_CONTROLS) colors.accentGreen else textColor,
+                            verticalPadding = 11.5.dp,
+                            iconSize = 21.dp,
+                            onClick = { onAction(action) }
+                        )
                     }
                 }
             }
@@ -453,27 +396,39 @@ internal fun FloatingChatSelectionMenuOverlay(
     }
 }
 
-private fun dispatchChatContextAction(
-    action: ChatContextMenuAction,
+/** One row of the menu. No [action] means the "More" row. */
+@Composable
+private fun ChatContextMenuRow(
     chat: ChatEntity,
-    onTogglePin: (ChatEntity) -> Unit,
-    onToggleMute: (ChatEntity) -> Unit,
-    onToggleUnread: (ChatEntity) -> Unit,
-    onToggleArchive: (ChatEntity) -> Unit,
-    onToggleFavorite: (ChatEntity) -> Unit,
-    onQuickControls: (ChatEntity) -> Unit,
-    onOpenInfo: (ChatEntity) -> Unit,
-    onDeleteChat: (ChatEntity) -> Unit
+    action: ChatContextMenuAction?,
+    label: String,
+    tint: Color,
+    verticalPadding: Dp = 12.5.dp,
+    iconSize: Dp = 22.dp,
+    onClick: () -> Unit
 ) {
-    when (action) {
-        ChatContextMenuAction.PIN_UNPIN -> onTogglePin(chat)
-        ChatContextMenuAction.MUTE_UNMUTE -> onToggleMute(chat)
-        ChatContextMenuAction.MARK_UNREAD_READ -> onToggleUnread(chat)
-        ChatContextMenuAction.ARCHIVE_UNARCHIVE -> onToggleArchive(chat)
-        ChatContextMenuAction.FAVORITE_UNFAVORITE -> onToggleFavorite(chat)
-        ChatContextMenuAction.QUICK_CONTROLS -> onQuickControls(chat)
-        ChatContextMenuAction.INFO -> onOpenInfo(chat)
-        ChatContextMenuAction.DELETE -> onDeleteChat(chat)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(start = 18.dp, end = 20.dp, top = verticalPadding, bottom = verticalPadding),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        ChatContextActionGlyph(
+            action = action,
+            chat = chat,
+            tint = tint,
+            modifier = Modifier.size(iconSize)
+        )
+        Text(
+            text = label,
+            color = tint,
+            fontSize = WuppTextSize.Title,
+            fontWeight = FontWeight.Normal,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
@@ -495,6 +450,7 @@ private fun chatActionLabel(chat: ChatEntity, action: ChatContextMenuAction): St
         if (chat.isFavorite) R.string.chat_peek_remove_favorite else R.string.chat_peek_add_favorite
     )
     ChatContextMenuAction.QUICK_CONTROLS -> appString(R.string.chat_context_selection_menu_quick_controls)
+    ChatContextMenuAction.SELECT -> stringResource(R.string.chat_peek_select)
     ChatContextMenuAction.INFO -> appString(R.string.chat_context_selection_menu_info)
     ChatContextMenuAction.DELETE -> stringResource(R.string.chat_peek_delete)
 }
@@ -630,6 +586,12 @@ private fun ChatContextActionGlyph(
         )
         ChatContextMenuAction.QUICK_CONTROLS -> Icon(
             imageVector = Icons.Rounded.Shield,
+            contentDescription = null,
+            tint = tint,
+            modifier = modifier
+        )
+        ChatContextMenuAction.SELECT -> Icon(
+            imageVector = Icons.Rounded.CheckCircleOutline,
             contentDescription = null,
             tint = tint,
             modifier = modifier

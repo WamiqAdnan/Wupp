@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### ⚡ Improvements
+- With chat preview on, holding a chat opens the same menu as holding a message.
+- "Select" in that menu selects the chat right away.
+
 ## [1.1.5-pre.2] - 2026-12-24
 
 ### ✨ New

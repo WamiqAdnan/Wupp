@@ -335,6 +335,7 @@ import com.wa.beastclient.ui.MainViewModel
 import com.wa.beastclient.ui.normalizeSenderJid
 import com.wa.beastclient.ui.TOP_CHAT_PREWARM_COUNT
 import com.wa.beastclient.ui.archivedThreadsFor
+import com.wa.beastclient.ui.components.ChatContextMenuAction
 import com.wa.beastclient.ui.components.ChatLongPressBehavior
 import com.wa.beastclient.ui.components.StatusPreview
 import com.wa.beastclient.ui.components.SilentLoopVideo
@@ -698,6 +699,27 @@ fun HomeScreen(
                 )
                 if (result == SnackbarResult.ActionPerformed) viewModel.archiveChats(jids, !archive)
             }
+        }
+    }
+    val runChatMenuAction: (ChatEntity, ChatContextMenuAction) -> Unit = { chat, action ->
+        when (action) {
+            ChatContextMenuAction.PIN_UNPIN -> viewModel.togglePinChat(chat)
+            ChatContextMenuAction.MUTE_UNMUTE -> viewModel.muteChats(listOf(chat.jid), !chat.isMuted)
+            ChatContextMenuAction.MARK_UNREAD_READ ->
+                viewModel.setChatsUnreadLocal(listOf(chat.jid), chat.unreadCount == 0)
+            ChatContextMenuAction.ARCHIVE_UNARCHIVE -> archiveWithUndo(listOf(chat.jid), !chat.isArchived)
+            ChatContextMenuAction.FAVORITE_UNFAVORITE -> viewModel.toggleFavoriteChat(chat)
+            ChatContextMenuAction.QUICK_CONTROLS -> quickControlsChatTarget = chat
+            // Straight to the top bar: a single target would open this same menu again on the row.
+            ChatContextMenuAction.SELECT ->
+                chatSelectionState = ChatSelectionState(multiSelectedJids = setOf(chat.jid))
+            ChatContextMenuAction.INFO ->
+                if (chat.jid.endsWith("@newsletter", ignoreCase = true)) {
+                    onOpenContactInfo(chat.jid)
+                } else {
+                    quickContactTarget = chat
+                }
+            ChatContextMenuAction.DELETE -> pendingDeleteJids = listOf(chat.jid)
         }
     }
     var showHomeCallingSetupDialog by remember { mutableStateOf(false) }
@@ -2129,20 +2151,7 @@ fun HomeScreen(
                     backdropState = backdropState,
                     classicMode = stealth.classicFlatLook,
                     onDismiss = { chatSelectionState = ChatSelectionState() },
-                    onTogglePin = { viewModel.togglePinChat(it) },
-                    onToggleMute = { viewModel.muteChats(listOf(it.jid), !it.isMuted) },
-                    onToggleUnread = { viewModel.setChatsUnreadLocal(listOf(it.jid), it.unreadCount == 0) },
-                    onToggleArchive = { archiveWithUndo(listOf(it.jid), !it.isArchived) },
-                    onToggleFavorite = { viewModel.toggleFavoriteChat(it) },
-                    onQuickControls = { quickControlsChatTarget = it },
-                    onOpenInfo = {
-                        if (it.jid.endsWith("@newsletter", ignoreCase = true)) {
-                            onOpenContactInfo(it.jid)
-                        } else {
-                            quickContactTarget = it
-                        }
-                    },
-                    onDeleteChat = { pendingDeleteJids = listOf(it.jid) }
+                    onAction = runChatMenuAction
                 )
             }
         }
@@ -2983,24 +2992,7 @@ fun HomeScreen(
                     peekChatTarget = null
                     onOpenChat(jid)
                 },
-                onToggleUnread = {
-                    viewModel.setChatsUnreadLocal(listOf(activePeek.jid), activePeek.unreadCount == 0)
-                },
-                onTogglePin = { viewModel.togglePinChat(activePeek) },
-                onToggleMute = { viewModel.muteChats(listOf(activePeek.jid), !activePeek.isMuted) },
-                onToggleFavorite = { viewModel.toggleFavoriteChat(activePeek) },
-                onToggleArchive = { archiveWithUndo(listOf(activePeek.jid), !activePeek.isArchived) },
-                onSelectChat = {
-                    chatSelectionState = ChatSelectionState(singleTarget = activePeek)
-                },
-                onQuickControls = {
-                    peekChatTarget = null
-                    quickControlsChatTarget = activePeek
-                },
-                onDeleteChat = {
-                    peekChatTarget = null
-                    pendingDeleteJids = listOf(activePeek.jid)
-                }
+                onAction = { action -> runChatMenuAction(activePeek, action) }
             )
         }
     }

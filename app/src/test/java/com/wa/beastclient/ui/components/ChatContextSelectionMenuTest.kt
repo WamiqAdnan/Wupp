@@ -82,4 +82,14 @@ class ChatContextSelectionMenuTest {
         assertTrue(ChatContextMenuAction.ARCHIVE_UNARCHIVE in channelLayout.moreActions)
         assertTrue(ChatContextMenuAction.FAVORITE_UNFAVORITE in channelLayout.moreActions)
     }
+
+    @Test
+    fun onlyThePreviewOffersSelect() {
+        val alice = chat("111@s.whatsapp.net", "Alice")
+        val onRow = resolveChatContextMenuLayout(alice)
+        val inPreview = resolveChatContextMenuLayout(alice, canSelect = true)
+        assertFalse(ChatContextMenuAction.SELECT in onRow.primaryActions + onRow.moreActions)
+        assertEquals(onRow.primaryActions, inPreview.primaryActions)
+        assertEquals(onRow.moreActions + ChatContextMenuAction.SELECT, inPreview.moreActions)
+    }
 }
