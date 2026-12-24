@@ -104,7 +104,6 @@ import com.wa.beastclient.ui.components.ForwardMessageDialog
 import com.wa.beastclient.ui.components.FullScreenMediaViewer
 import com.wa.beastclient.ui.components.InAppContactPickerSheet
 import com.wa.beastclient.ui.components.InAppPdfViewerDialog
-import com.wa.beastclient.ui.components.MediaOrigins
 import com.wa.beastclient.ui.components.MessageHistorySheet
 import com.wa.beastclient.ui.components.MessageInfoPage
 import com.wa.beastclient.ui.components.OutboundMediaPreviewDialog
@@ -1595,7 +1594,7 @@ internal fun ChatMediaPopups(
         FullScreenMediaViewer(
             msg = liveTarget,
             senderDisplayName = resolveSenderLabel(liveTarget),
-            originBounds = remember(liveTarget.id) { MediaOrigins.boundsOf(liveTarget.id) },
+            originKeyFor = { it.id },
             onDismiss = { ui.mediaLightboxTarget = null },
             onSaveToGallery = { item ->
                 val (ext, fallbackMime) = when {

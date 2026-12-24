@@ -39,4 +39,17 @@ class MediaZoomTest {
         assertEquals(MediaZoomTransform(1f, 0f, 0f), mediaZoomTransform(Rect.Zero, w, h, 0f))
         assertEquals(MediaZoomTransform(1f, 0f, 0f), mediaZoomTransform(bubble, 0f, h, 0f))
     }
+
+    /** An album tile is square, the photo in it isn't: it starts cropped like the tile and opens up. */
+    @Test
+    fun aCroppedTileOpensUpAsItGrows() {
+        val tile = Rect(100f, 1000f, 400f, 1300f)
+        val aspect = 16f / 9f
+        val start = mediaZoomTransform(tile, w, h, 0f, aspect)
+        assertEquals("as wide as the tile", 300f, start.clipWidth * start.scale, 0.1f)
+        assertEquals("as tall as the tile", 300f, start.clipHeight * start.scale, 0.1f)
+        val almost = mediaZoomTransform(tile, w, h, 0.9999f, aspect)
+        assertEquals("the whole photo", w, almost.clipWidth, 1f)
+        assertEquals(w / aspect, almost.clipHeight, 1f)
+    }
 }

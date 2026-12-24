@@ -9,10 +9,12 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.paging.compose.LazyPagingItems
@@ -29,7 +31,9 @@ import com.wa.beastclient.domain.stealth.EffectiveChatPrivacy
 import com.wa.beastclient.domain.stealth.GlobalStealthConfig
 import com.wa.beastclient.ui.MainViewModel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Tells the app which chat is on screen, and clears the unread line on leaving. */
 @Composable
@@ -188,20 +192,25 @@ internal fun SaveDraftEffect(
  */
 @Composable
 internal fun rememberDraftLinkPreview(ui: ChatScreenState): LinkPreviewData? {
-    val draftLinkUrl = remember(ui.draftValue.text) { LinkPreviewFetcher.firstUrl(ui.draftValue.text) }
+    // Derived, so typing a letter that doesn't change the link doesn't run the chat again.
+    val draftLinkUrl by remember(ui) { derivedStateOf { LinkPreviewFetcher.firstUrl(ui.draftValue.text) } }
     LaunchedEffect(draftLinkUrl, ui.dismissedLinkUrl) {
-        if (ui.draftLinkPreview?.url != draftLinkUrl) ui.draftLinkPreview = null
-        if (draftLinkUrl == null || draftLinkUrl == ui.dismissedLinkUrl) {
+        val url = draftLinkUrl
+        if (ui.draftLinkPreview?.url != url) ui.draftLinkPreview = null
+        if (url == null || url == ui.dismissedLinkUrl) {
             ui.draftLinkPreview = null
             return@LaunchedEffect
         }
         delay(700)
-        ui.draftLinkPreview = LinkPreviewFetcher.fetch(draftLinkUrl)
+        ui.draftLinkPreview = LinkPreviewFetcher.fetch(url)
     }
     return ui.draftLinkPreview?.takeIf {
         it.url == draftLinkUrl && draftLinkUrl != ui.dismissedLinkUrl
     }
 }
+
+/** Longest the emoji panel waits for the keyboard to finish opening over it. */
+private const val KEYBOARD_RISE_TIMEOUT_MS = 1_000L
 
 /** Closes the emoji and attachment panels when the keyboard comes up or you record. */
 @Composable
@@ -212,17 +221,17 @@ internal fun DockEffects(
     isRecordingVoice: Boolean,
     keyboardController: SoftwareKeyboardController?,
     draftInteractionSource: MutableInteractionSource,
-    imeExclusivePx: Int
+    keyboard: KeyboardSpace
 ) {
-    LaunchedEffect(ui.holdDockForIme, imeExclusivePx) {
-        if (ui.holdDockForIme) {
-            if (imeExclusivePx > 0) {
-                ui.holdDockForIme = false
-            } else {
-                delay(320L)
-                ui.holdDockForIme = false
-            }
+    LaunchedEffect(ui.holdDockForIme) {
+        if (!ui.holdDockForIme) return@LaunchedEffect
+        // Wait for the keyboard to start, then keep the panel's space under it until it's all the
+        // way up. Letting go on its first frame dropped the message box and lifted it again.
+        val started = withTimeoutOrNull(320L) { snapshotFlow { keyboard.px > 0 }.first { it } } != null
+        if (started) {
+            withTimeoutOrNull(KEYBOARD_RISE_TIMEOUT_MS) { snapshotFlow { keyboard.settled }.first { it } }
         }
+        ui.holdDockForIme = false
     }
     LaunchedEffect(draftInteractionSource) {
         draftInteractionSource.interactions.collect { interaction ->

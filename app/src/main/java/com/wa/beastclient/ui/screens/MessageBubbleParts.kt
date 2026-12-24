@@ -253,7 +253,11 @@ internal fun BubbleQuote(
     val usePreviewThumb = !hasQuotedThumb && !quotedIsViewOnce && qTypeUpper != "STICKER" && qIsVisualMedia
     val quotedThumbContext = LocalContext.current
     val quotedThumbBmp by produceState<ImageBitmap?>(
-        initialValue = if (usePreviewThumb) MediaThumbs.cachedSharp(quotedPreviewId) else null,
+        initialValue = when {
+            hasQuotedThumb -> cachedQuotedThumbnailBitmap(quotedMediaPath, qTypeUpper == "VIDEO")
+            usePreviewThumb -> MediaThumbs.cachedSharp(quotedPreviewId)
+            else -> null
+        },
         quotedMediaPath,
         qTypeUpper,
         quotedIsViewOnce,

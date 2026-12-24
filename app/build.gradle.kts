@@ -251,8 +251,6 @@ dependencies {
     implementation("androidx.camera:camera-view:1.7.0")
 
     implementation("me.saket.telephoto:zoomable-image-coil3:0.19.0")
-    // Swipe a photo up or down to close it. Same author and license (Apache-2.0) as the zoom above.
-    implementation("me.saket.telephoto:flick:0.19.0")
     implementation("sh.calvin.reorderable:reorderable:3.1.0")
 
     implementation("com.airbnb.android:lottie-compose:6.4.0")

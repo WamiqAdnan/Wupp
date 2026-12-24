@@ -1,6 +1,9 @@
 package com.wa.beastclient.ui.components
 
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.currentStateAsState
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.StartOffset
 import androidx.compose.animation.core.animateFloat
@@ -34,7 +37,9 @@ fun TypingDots(
     val reducedMotion = remember(appearance.reducedMotion, context) {
         HomeAppearanceManager.isReducedMotionEffective(context, appearance)
     }
-    if (reducedMotion) {
+    // Still while its screen is covered by another one: an endless animation nobody sees costs battery.
+    val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    if (reducedMotion || !lifecycleState.isAtLeast(Lifecycle.State.STARTED)) {
         Canvas(modifier = modifier) {
             val radius = size.minDimension * 0.11f
             val gap = size.width / 4f

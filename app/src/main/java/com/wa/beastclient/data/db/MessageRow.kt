@@ -1,5 +1,6 @@
 package com.wa.beastclient.data.db
 
+import androidx.compose.runtime.Immutable
 import androidx.room.ColumnInfo
 
 /** A long text shows this many characters in the chat list; the rest loads when it's needed (A3.4). */
@@ -19,6 +20,7 @@ internal const val MESSAGE_ROW_QUOTE_CHARS: Int = 512
  * written back over the real text: load the full message by id first (see
  * [WaDao.getMessage]) whenever [isBodyCut] matters (copy, quote, forward, edit, share).
  */
+@Immutable
 interface ChatMessage {
     val id: String
     val chatJid: String
@@ -80,6 +82,7 @@ interface ChatMessage {
  * so a page of rows stays small in the CursorWindow and on the heap. Never saved; never a
  * [MessageEntity].
  */
+@Immutable
 data class MessageRow(
     @ColumnInfo(name = "id")
     override val id: String,

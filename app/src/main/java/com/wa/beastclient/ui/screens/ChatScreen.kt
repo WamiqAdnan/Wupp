@@ -25,7 +25,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -60,7 +59,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -68,7 +66,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -188,7 +185,6 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
@@ -1032,9 +1028,7 @@ internal fun ChatScreen(
     val isGroupThread = chat?.isGroup == true || chatJid.endsWith("@g.us")
     val pendingMentions = remember(chatJid) { mutableMapOf<String, String>() }
     val groupMembers = groupMembersUi.members
-    val activeMentionQuery = remember(ui.draftValue, isGroupThread) {
-        if (isGroupThread) extractActiveMentionQuery(ui.draftValue.text, ui.draftValue.selection.end) else null
-    }
+    val activeMentionQuery by rememberActiveMentionQuery(ui, isGroupThread)
     LaunchedEffect(groupMembers) {
         if (isGroupThread && groupMembers.isNotEmpty()) viewModel.resolveParticipantsLocally(groupMembers)
     }
@@ -1052,37 +1046,17 @@ internal fun ChatScreen(
     val draftInteractionSource = remember { MutableInteractionSource() }
     val density = LocalDensity.current
     val maxLandscapeDockDp = (LocalConfiguration.current.screenHeightDp * 0.48f).dp
-    val imeBottomPx = WindowInsets.ime.getBottom(density)
-    val navBarBottomPx = WindowInsets.navigationBars.getBottom(density)
-    val imeExclusivePx = (imeBottomPx - navBarBottomPx).coerceAtLeast(0)
-    val imeExclusiveDp = with(density) { imeExclusivePx.toDp() }
+    val keyboard = rememberKeyboardSpace()
     val uiPrefs = remember(context) {
         context.getSharedPreferences("wupp_ui_prefs", Context.MODE_PRIVATE)
     }
-    var rememberedKeyboardDp by remember {
-        mutableStateOf(uiPrefs.getFloat("cached_ime_height_dp", 296f).coerceIn(220f, 420f).dp)
-    }
+    val rememberedKeyboardDp by rememberKeyboardHeight(keyboard, uiPrefs)
     LaunchedEffect(ui.showEmojiPicker) {
         if (!ui.showEmojiPicker) {
             ui.isDockExpanded = false
         }
     }
 
-    val imeTargetBottomPx = WindowInsets.imeAnimationTarget.getBottom(density)
-    LaunchedEffect(imeExclusivePx, imeTargetBottomPx) {
-        // Only remember the height once the keyboard has finished opening. While it opens or
-        // closes the inset changes every frame, and the closing frames used to overwrite the
-        // real height with a small one, so the emoji/sticker dock opened too short.
-        if (imeBottomPx != imeTargetBottomPx) return@LaunchedEffect
-        val minImePx = with(density) { 120.dp.toPx() }
-        if (imeExclusivePx > minImePx) {
-            val measured = with(density) { imeExclusivePx.toDp().value }.coerceIn(220f, 420f)
-            if (abs(measured - rememberedKeyboardDp.value) > 4f) {
-                rememberedKeyboardDp = measured.dp
-                uiPrefs.edit().putFloat("cached_ime_height_dp", measured).apply()
-            }
-        }
-    }
     DockEffects(
         ui = ui,
         canSendOutbound = canSendOutbound,
@@ -1090,7 +1064,7 @@ internal fun ChatScreen(
         isRecordingVoice = isRecordingVoice,
         keyboardController = keyboardController,
         draftInteractionSource = draftInteractionSource,
-        imeExclusivePx = imeExclusivePx
+        keyboard = keyboard
     )
 
     TypingStateEffects(
@@ -1332,8 +1306,7 @@ internal fun ChatScreen(
 
     val wallpaperBackdropState = rememberWuppBackdropState()
     val overlayDensity = LocalDensity.current
-    val composerOnlyPx = (ui.bottomOverlayPx - ui.mentionListPx).coerceAtLeast(0)
-    val bottomOverlayInsetDp = if (composerOnlyPx > 0) with(overlayDensity) { composerOnlyPx.toDp() } else 58.dp
+    val messageBar = remember(ui, overlayDensity) { MessageBarSpace(ui, overlayDensity) }
     val messageBoundsInRoot = remember(chatJid) { mutableStateMapOf<String, androidx.compose.ui.geometry.Rect>() }
     // Each bubble's own shape, so the long-press dim hugs the bubble instead of a plain rounded box (#704).
     val messageShapesById = remember(chatJid) { HashMap<String, androidx.compose.ui.graphics.Shape>() }
@@ -2380,7 +2353,7 @@ internal fun ChatScreen(
                                     // message bar's top edge, so they never run behind the text.
                                     Modifier.scrollEdgeFade(
                                         topEdge = { topBarInsetDp },
-                                        bottomEdge = { bottomOverlayInsetDp },
+                                        bottomEdge = { messageBar.height },
                                         softEdges = !stealthConfig.classicFlatLook && !com.wa.beastclient.ui.theme.LocalWuppSmoothMode.current
                                     )
                                 }
@@ -2388,12 +2361,10 @@ internal fun ChatScreen(
                             .keepPlaceOnReload(reloadPlaceKeeper)
                             .drawReadingShift(readingKeeper),
                         reverseLayout = true,
-                        contentPadding = PaddingValues(
-                            start = 8.dp,
-                            end = 8.dp,
-                            // Clear of the fade, so the first message never starts half see-through.
+                        // Clear of the fade, so the first message never starts half see-through.
+                        contentPadding = rememberChatListPadding(
                             top = topBarInsetDp + if (floatingBars) HeaderFadeBelow else 18.dp,
-                            bottom = bottomOverlayInsetDp + 8.dp
+                            messageBar = messageBar
                         )
                     ) {
                     items(
@@ -2919,7 +2890,7 @@ internal fun ChatScreen(
                     ChatGlassEdges(
                         backdropState = wallpaperBackdropState,
                         headerHeight = topBarInsetDp,
-                        barHeight = if (composerOnlyPx > 0) bottomOverlayInsetDp else 0.dp
+                        messageBar = messageBar
                     )
                 }
 
@@ -2986,38 +2957,12 @@ internal fun ChatScreen(
                                 ui.overlaySizePx = coords.size
                             }
                     ) {
-                    // Floating date: while scrolling, the day of the topmost message stays visible
-                    // at the top and fades out shortly after the list stops.
-                    val topVisibleTimestamp by remember(listState, pagedItems) {
-                        derivedStateOf {
-                            val top = listState.layoutInfo.visibleItemsInfo.maxByOrNull { it.index }
-                            // The "load older" row sits past the last message; use the message under it.
-                            val idx = top?.index?.coerceAtMost(pagedItems.itemCount - 1) ?: -1
-                            if (idx < 0) 0L else pagedItems.peek(idx)?.timestamp ?: 0L
-                        }
-                    }
-                    var showFloatingDate by remember { mutableStateOf(false) }
-                    LaunchedEffect(listState.isScrollInProgress) {
-                        if (listState.isScrollInProgress) {
-                            showFloatingDate = true
-                        } else {
-                            delay(1200)
-                            showFloatingDate = false
-                        }
-                    }
-                    androidx.compose.animation.AnimatedVisibility(
-                        visible = showFloatingDate && topVisibleTimestamp > 0L && ui.actionMenuTarget == null,
-                        // Fades out slower than it came in on purpose: it leaves on its own once
-                        // scrolling stops, so a soft exit reads calmer than a quick one.
-                        enter = fadeIn(WuppMotion.fade(WuppMotion.MEDIUM_SHORT_MS)),
-                        exit = fadeOut(WuppMotion.fade(WuppMotion.LONG_MS)),
-                        modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            // Clear of the header, past the edge where messages fade out.
-                            .padding(top = 10.dp)
-                    ) {
-                        DateHeaderPill(timestamp = topVisibleTimestamp)
-                    }
+                    FloatingDate(
+                        listState = listState,
+                        pagedItems = pagedItems,
+                        hidden = { ui.actionMenuTarget != null },
+                        modifier = Modifier.align(Alignment.TopCenter)
+                    )
 
                 // Bubble-Anchored Emoji Reaction Pill + Floating Liquid Glass Context Menu Column
                 var lastReactionTarget by remember { mutableStateOf<ChatMessage?>(null) }
@@ -4109,7 +4054,8 @@ internal fun ChatScreen(
                         // A Column, not the content's default stacking: the @mention list sits on top of
                         // the message bar, like WhatsApp, instead of drawing over it.
                         Column(modifier = Modifier.fillMaxWidth()) {
-                            val hasDraftText = ui.draftValue.text.isNotBlank()
+                            val hasDraftText by rememberHasDraftText(ui)
+                            val draftIsEmpty by rememberDraftIsEmpty(ui)
                             // The message box's fill; the @mention list uses it too, like WhatsApp.
                             // In Dark that's #20272B, the theme's raised surface.
                             val composerPillColor = if (colors.isDark) colors.elevatedBar else Color(0xFFE9EDF0)
@@ -4522,7 +4468,7 @@ internal fun ChatScreen(
                                                     Spacer(modifier = Modifier.width(6.dp))
                                                 }
                                                 Box(modifier = Modifier.weight(1f).padding(vertical = 5.dp)) {
-                                                    if (ui.draftValue.text.isEmpty()) {
+                                                    if (draftIsEmpty) {
                                                         Text(
                                                             text = stringResource(R.string.chat_input_placeholder),
                                                             color = colors.textSecondary,
@@ -5006,109 +4952,85 @@ internal fun ChatScreen(
                 val standardDockDp = minOf(rememberedKeyboardDp, maxLandscapeDockDp)
                 val expandedDockDp = (screenHeightDp * 0.72f).coerceIn(460.dp, 640.dp)
                 val desiredDockDp = if (ui.isDockExpanded) expandedDockDp else standardDockDp
-                val targetDockDp = if (ui.showEmojiPicker || ui.holdDockForIme) {
-                    (desiredDockDp - imeExclusiveDp).coerceAtLeast(0.dp)
-                } else {
-                    0.dp
-                }
-                val animatedDockDp by animateDpAsState(
-                    targetValue = targetDockDp,
-                    // Snaps while the keyboard is taking over, so the two never fight over the space.
-                    animationSpec = if (imeExclusivePx > 0 || ui.holdDockForIme) {
-                        WuppMotion.none()
-                    } else {
-                        WuppMotion.move(WuppMotion.MEDIUM_MS)
-                    },
-                    label = "emoji_dock_height"
-                )
-                if (ui.showEmojiPicker || animatedDockDp > 0.dp) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(animatedDockDp)
-                            .clipToBounds()
-                    ) {
-                        if (ui.showEmojiPicker) {
-                            val recentGifs by viewModel.recentGifs.collectAsStateWithLifecycle()
-                            ChatEmojiPickerDock(
-                                dockHeight = desiredDockDp,
-                                colors = colors,
-                                isExpanded = ui.isDockExpanded,
-                                onToggleExpand = { ui.isDockExpanded = !ui.isDockExpanded },
-                                onExpand = { ui.isDockExpanded = true },
-                                onCollapse = { ui.isDockExpanded = false },
-                                onDismiss = {
-                                    ui.showEmojiPicker = false
-                                    ui.isDockExpanded = false
-                                },
-                                onEmojiSelected = { emoji ->
-                                    ui.draftValue = insertTextAtSelection(ui.draftValue, emoji)
-                                },
-                                onBackspace = {
-                                    ui.draftValue = deleteBeforeSelection(ui.draftValue)
-                                },
-                                recentGifs = recentGifs,
-                                onGifSelected = { gif ->
-                                    runWithOutboundGuard {
-                                        viewModel.sendGifMessage(
-                                            chatJid,
-                                            File(gif.localMediaPath.orEmpty()),
-                                            durationSec = gif.durationSec,
-                                            allowUnsavedColdStart = allowUnsavedColdStartFlag,
-                                            quoted = ui.replyTarget,
-                                            source = gif
-                                        )
-                                        ui.replyTarget = null
-                                    }
-                                },
-                                recentStickers = recentStickers,
-                                favoriteStickers = favoriteStickers,
-                                favoriteStickerKeys = favoriteStickerKeys,
-                                cuppyStickers = cuppyStickers,
-                                customStickers = customStickers,
-                                onStickerSelected = { stickerMsg ->
-                                    val path = stickerMsg.localMediaPath
-                                    if (!path.isNullOrBlank()) {
-                                        val file = File(path)
-                                        if (file.exists() && file.length() > 0L) {
-                                            val (soundPath, soundMime, soundDur) = viewModel.resolveStickerSoundForSend(stickerMsg)
-                                            sendStickerWithConfirm(
-                                                file = file,
-                                                soundPath = soundPath.orEmpty(),
-                                                soundMimeType = soundMime.orEmpty(),
-                                                soundDurationSec = soundDur,
-                                                source = stickerMsg
-                                            )
-                                        }
-                                    }
-                                },
-                                onSendBuiltinSticker = { builtinSticker ->
-                                    sendStickerWithConfirm(builtinSticker.file)
-                                },
-                                onSendCustomSticker = { customSticker ->
-                                    val file = File(customSticker.filePath)
-                                    if (file.exists() && file.length() > 0L) {
-                                        sendStickerWithConfirm(
-                                            file = file,
-                                            soundPath = customSticker.soundPath,
-                                            soundMimeType = customSticker.soundMimeType,
-                                            soundDurationSec = customSticker.soundDurationSec
-                                        )
-                                    }
-                                },
-                                onDeleteCustomSticker = { customSticker ->
-                                    viewModel.deleteCustomSticker(customSticker.id)
-                                },
-                                onToggleFavorite = { stickerMsg ->
-                                    viewModel.toggleFavoriteSticker(stickerMsg)
-                                },
-                                onCreateSticker = {
-                                    ui.showStickerStudioDialog = true
-                                },
-                                onStickerTabShown = { viewModel.fetchSyncedFavoriteStickers() }
-                            )
-                        }
-                    }
+                EmojiDockSpace(ui = ui, keyboard = keyboard, desiredHeight = desiredDockDp) {
+                    val recentGifs by viewModel.recentGifs.collectAsStateWithLifecycle()
+                    ChatEmojiPickerDock(
+                        dockHeight = desiredDockDp,
+                        colors = colors,
+                        isExpanded = ui.isDockExpanded,
+                        onToggleExpand = { ui.isDockExpanded = !ui.isDockExpanded },
+                        onExpand = { ui.isDockExpanded = true },
+                        onCollapse = { ui.isDockExpanded = false },
+                        onDismiss = {
+                            ui.showEmojiPicker = false
+                            ui.isDockExpanded = false
+                        },
+                        onEmojiSelected = { emoji ->
+                            ui.draftValue = insertTextAtSelection(ui.draftValue, emoji)
+                        },
+                        onBackspace = {
+                            ui.draftValue = deleteBeforeSelection(ui.draftValue)
+                        },
+                        recentGifs = recentGifs,
+                        onGifSelected = { gif ->
+                            runWithOutboundGuard {
+                                viewModel.sendGifMessage(
+                                    chatJid,
+                                    File(gif.localMediaPath.orEmpty()),
+                                    durationSec = gif.durationSec,
+                                    allowUnsavedColdStart = allowUnsavedColdStartFlag,
+                                    quoted = ui.replyTarget,
+                                    source = gif
+                                )
+                                ui.replyTarget = null
+                            }
+                        },
+                        recentStickers = recentStickers,
+                        favoriteStickers = favoriteStickers,
+                        favoriteStickerKeys = favoriteStickerKeys,
+                        cuppyStickers = cuppyStickers,
+                        customStickers = customStickers,
+                        onStickerSelected = { stickerMsg ->
+                            val path = stickerMsg.localMediaPath
+                            if (!path.isNullOrBlank()) {
+                                val file = File(path)
+                                if (file.exists() && file.length() > 0L) {
+                                    val (soundPath, soundMime, soundDur) = viewModel.resolveStickerSoundForSend(stickerMsg)
+                                    sendStickerWithConfirm(
+                                        file = file,
+                                        soundPath = soundPath.orEmpty(),
+                                        soundMimeType = soundMime.orEmpty(),
+                                        soundDurationSec = soundDur,
+                                        source = stickerMsg
+                                    )
+                                }
+                            }
+                        },
+                        onSendBuiltinSticker = { builtinSticker ->
+                            sendStickerWithConfirm(builtinSticker.file)
+                        },
+                        onSendCustomSticker = { customSticker ->
+                            val file = File(customSticker.filePath)
+                            if (file.exists() && file.length() > 0L) {
+                                sendStickerWithConfirm(
+                                    file = file,
+                                    soundPath = customSticker.soundPath,
+                                    soundMimeType = customSticker.soundMimeType,
+                                    soundDurationSec = customSticker.soundDurationSec
+                                )
+                            }
+                        },
+                        onDeleteCustomSticker = { customSticker ->
+                            viewModel.deleteCustomSticker(customSticker.id)
+                        },
+                        onToggleFavorite = { stickerMsg ->
+                            viewModel.toggleFavoriteSticker(stickerMsg)
+                        },
+                        onCreateSticker = {
+                            ui.showStickerStudioDialog = true
+                        },
+                        onStickerTabShown = { viewModel.fetchSyncedFavoriteStickers() }
+                    )
                 }
                 }
             }
@@ -6994,12 +6916,23 @@ private fun decodeImagePreviewMeta(path: String): MediaPreviewMeta {
     }.getOrElse { MediaPreviewMeta(null, 0, 0) }
 }
 
+/** Small pictures of quoted messages, so a reply scrolled back into view shows its picture at once. */
+private val quotedThumbs = android.util.LruCache<String, ImageBitmap>(48)
+
+/** The picture of a quoted photo or video if it's already in memory. Never decodes. */
+internal fun cachedQuotedThumbnailBitmap(path: String, isVideo: Boolean): ImageBitmap? =
+    if (isVideo) cachedMediaPreviewBitmap(path, isVideo = true) else quotedThumbs.get(path)
+
+/** Decodes the picture of a quoted photo or video. Call it off the main thread. */
 internal fun decodeQuotedThumbnailBitmap(path: String, isVideo: Boolean): ImageBitmap? {
+    cachedQuotedThumbnailBitmap(path, isVideo)?.let { return it }
     val file = File(path)
     if (!file.exists() || file.length() <= 0L) return null
     return runCatching {
         if (isVideo) {
-            extractVideoPreviewMeta(path).bitmap
+            // The same preview the video's own bubble uses. Opening the video file again for
+            // every reply that quotes it was slow.
+            loadMediaPreviewMeta(path, isVideo = true).bitmap
         } else {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeFile(path, bounds)
@@ -7008,7 +6941,7 @@ internal fun decodeQuotedThumbnailBitmap(path: String, isVideo: Boolean): ImageB
                 sample *= 2
             }
             val opts = BitmapFactory.Options().apply { inSampleSize = sample }
-            BitmapFactory.decodeFile(path, opts)?.asImageBitmap()
+            BitmapFactory.decodeFile(path, opts)?.asImageBitmap()?.also { quotedThumbs.put(path, it) }
         }
     }.getOrNull()
 }
@@ -7761,7 +7694,8 @@ private fun barsFloat(backdropState: WuppBackdropState, config: GlobalStealthCon
 
 /** The blur behind the chat's header and message bar. [barHeight] is 0 where you can't write, as in a channel. */
 @Composable
-private fun ChatGlassEdges(backdropState: WuppBackdropState, headerHeight: Dp, barHeight: Dp) {
+private fun ChatGlassEdges(backdropState: WuppBackdropState, headerHeight: Dp, messageBar: MessageBarSpace) {
+    val barHeight = if (messageBar.measured) messageBar.height else 0.dp
     Box(modifier = Modifier.fillMaxSize()) {
         SoftGlassHeaderEdge(backdropState, height = headerHeight)
         if (barHeight > 0.dp) {

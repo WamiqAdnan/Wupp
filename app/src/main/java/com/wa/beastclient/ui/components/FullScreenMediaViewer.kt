@@ -47,6 +47,8 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Reply
 import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
@@ -84,15 +86,29 @@ import androidx.media3.exoplayer.ExoPlayer
 import com.wa.beastclient.data.db.ChatMessage
 import com.wa.beastclient.ui.theme.LocalWuppShowSeconds
 import com.wa.beastclient.ui.theme.LocalWuppUse24Hour
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LifecycleEventEffect
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.media3.common.PlayerPool
+import androidx.media3.ui.compose.lifecycle.rememberPooledPlayer
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import me.saket.telephoto.ExperimentalTelephotoApi
-import me.saket.telephoto.flick.FlickToDismiss
-import me.saket.telephoto.flick.FlickToDismissState
-import me.saket.telephoto.flick.rememberFlickToDismissState
+import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -166,7 +182,76 @@ internal fun resolveLightboxStartIndex(pages: List<ChatMessage>, targetId: Strin
 internal fun resolveLightboxPageKey(pages: List<ChatMessage>, index: Int): String =
     pages.getOrNull(index)?.id ?: "page_$index"
 
-@kotlin.OptIn(ExperimentalTelephotoApi::class)
+/** One video on screen and one sliding in; a swipe never shows more. */
+private const val VIEWER_PLAYERS = 2
+
+/** A flick this fast (dp per second) closes the photo from any distance. */
+private const val MEDIA_FLICK_SPEED_DP = 900f
+
+/** Whether letting go of a photo dragged by [dragPx] at [velocity] px/s closes it. */
+internal fun mediaDragCloses(dragPx: Float, velocity: Float, heightPx: Float, density: Float): Boolean {
+    if (heightPx <= 0f) return false
+    // Pulled down and flicked back up means "never mind".
+    val sameWay = velocity == 0f || (velocity > 0f) == (dragPx > 0f)
+    val fast = kotlin.math.abs(velocity) > MEDIA_FLICK_SPEED_DP * density
+    return if (fast) sameWay else kotlin.math.abs(dragPx) > heightPx * MEDIA_FLICK_DISMISS_RATIO
+}
+
+/** Shape (width / height) of an item's picture, from its preview; 0 when that isn't known. */
+private fun mediaAspectOf(item: ChatMessage): Float {
+    val path = item.localMediaPath?.takeIf { it.isNotBlank() } ?: return 0f
+    val bitmap = com.wa.beastclient.ui.screens.cachedMediaPreviewBitmap(path, isLightboxVideo(item)) ?: return 0f
+    return if (bitmap.height > 0) bitmap.width.toFloat() / bitmap.height else 0f
+}
+
+/**
+ * Moves the page between its bubble ([origin], [progress] 0) and full screen (1), shifted by
+ * [dragY] while it's swiped away. With no bubble it fades and shrinks a touch instead. Everything
+ * is read while drawing, so a frame of the zoom never rebuilds anything.
+ */
+private fun Modifier.mediaZoom(
+    origin: () -> Rect?,
+    progress: () -> Float,
+    dragY: () -> Float,
+    mediaAspect: () -> Float
+): Modifier = this
+    .graphicsLayer {
+        val p = progress()
+        val from = origin()
+        val pulled = if (size.height > 0f) (kotlin.math.abs(dragY()) / size.height).coerceIn(0f, 1f) else 0f
+        val dragScale = 1f - pulled * 0.25f
+        if (from != null) {
+            val t = mediaZoomTransform(from, size.width, size.height, p, mediaAspect())
+            scaleX = t.scale * dragScale
+            scaleY = t.scale * dragScale
+            translationX = t.translationX
+            translationY = t.translationY + dragY()
+        } else {
+            scaleX = (0.92f + 0.08f * p) * dragScale
+            scaleY = scaleX
+            translationY = dragY()
+            alpha = p.coerceIn(0f, 1f)
+        }
+    }
+    .drawWithContent {
+        val p = progress()
+        val from = origin()
+        if (from == null || p >= 1f) {
+            drawContent()
+        } else {
+            val t = mediaZoomTransform(from, size.width, size.height, p, mediaAspect())
+            val w = t.clipWidth.coerceAtMost(size.width)
+            val h = t.clipHeight.coerceAtMost(size.height)
+            clipRect(
+                left = (size.width - w) / 2f,
+                top = (size.height - h) / 2f,
+                right = (size.width + w) / 2f,
+                bottom = (size.height + h) / 2f
+            ) { this@drawWithContent.drawContent() }
+        }
+    }
+
+@OptIn(UnstableApi::class)
 @Composable
 fun FullScreenMediaViewer(
     msg: ChatMessage,
@@ -178,8 +263,12 @@ fun FullScreenMediaViewer(
     onMarkViewOnceSeen: ((ChatMessage) -> Unit)? = null,
     gallery: List<ChatMessage> = emptyList(),
     senderDisplayNameFor: (ChatMessage) -> String = { senderDisplayName },
-    /** Where the tapped bubble is on screen. The photo grows out of it and shrinks back on close. */
-    originBounds: androidx.compose.ui.geometry.Rect? = null
+    /**
+     * The [trackMediaOrigin] key of a photo's bubble or tile. The photo grows out of it and shrinks
+     * back into it on close, also after swiping to another one. Without a key (or when that bubble
+     * isn't on screen) it fades in and out instead.
+     */
+    originKeyFor: (ChatMessage) -> String? = { null }
 ) {
     val pages = remember(msg, gallery) { resolveLightboxPages(msg, gallery) }
     val locallyMarkedSeenIds = remember { mutableStateMapOf<String, Boolean>() }
@@ -193,13 +282,21 @@ fun FullScreenMediaViewer(
     val zoomReducedMotion = remember(zoomAppearance.reducedMotion, zoomContext) {
         com.wa.beastclient.domain.appearance.HomeAppearanceManager.isReducedMotionEffective(zoomContext, zoomAppearance)
     }
-    val zoomFromBubble = originBounds != null && !zoomReducedMotion
-    val openProgress = remember(msg.id) { androidx.compose.animation.core.Animatable(if (zoomFromBubble) 0f else 1f) }
+    fun originOf(item: ChatMessage): Rect? = originKeyFor(item)?.let { MediaOrigins.boundsOf(it) }
+    // The bubble the photo grows out of, and later the one it goes back into.
+    var zoomOrigin by remember(msg.id) { mutableStateOf(originOf(msg)) }
+    // 0 = in the bubble (or faded out), 1 = full screen.
+    val openProgress = remember(msg.id) { Animatable(if (zoomReducedMotion) 1f else 0f) }
+    var opened by remember(msg.id) { mutableStateOf(zoomReducedMotion) }
+    val playerPool = remember {
+        PlayerPool(VIEWER_PLAYERS) { newVideoPlayer(zoomContext) }
+    }
+    DisposableEffect(playerPool) { onDispose { playerPool.release() } }
+    var playersPrepared by remember(msg.id) { mutableIntStateOf(0) }
     LaunchedEffect(msg.id) {
         if (openProgress.value < 1f) {
             val initialPath = msg.localMediaPath?.takeIf { it.isNotBlank() }
-            val initialIsVideo = msg.mimeType.startsWith("video/", ignoreCase = true) ||
-                msg.msgType.equals("VIDEO", ignoreCase = true)
+            val initialIsVideo = isLightboxVideo(msg)
             if (initialPath != null) {
                 WuppMotion.awaitDestinationReady(
                     isAlreadyReady = {
@@ -211,9 +308,17 @@ fun FullScreenMediaViewer(
                         }
                     }
                 )
+                // Building a video player takes a moment on the main thread. Do it while the
+                // picture still sits in its bubble, not halfway through the zoom.
+                if (initialIsVideo) {
+                    withTimeoutOrNull(WuppMotion.DESTINATION_READY_TIMEOUT_MS) {
+                        snapshotFlow { playersPrepared }.first { it > 0 }
+                    }
+                }
             }
-            openProgress.animateTo(1f, androidx.compose.animation.core.tween(MEDIA_ZOOM_OPEN_MS, easing = WuppMotion.ScreenEasing))
+            openProgress.animateTo(1f, tween(MEDIA_ZOOM_OPEN_MS, easing = WuppMotion.ScreenEasing))
         }
+        opened = true
     }
     val zoomScope = androidx.compose.runtime.rememberCoroutineScope()
     // Which message is on screen, by id. Reading it from the page index was wrong for a frame
@@ -221,36 +326,66 @@ fun FullScreenMediaViewer(
     // list, so the first photo's caption (always the same one) flashed on every photo.
     var currentId by remember(msg.id) { mutableStateOf(msg.id) }
     LaunchedEffect(pagerState, msg.id) {
-        androidx.compose.runtime.snapshotFlow { centeredLightboxPageKey(pagerState.layoutInfo.visiblePagesInfo) }
+        snapshotFlow { centeredLightboxPageKey(pagerState.layoutInfo.visiblePagesInfo) }
             .collect { key -> if (key != null) currentId = key }
     }
+    fun currentItem(): ChatMessage = pages.firstOrNull { it.id == currentId } ?: msg
     var closing by remember(msg.id) { mutableStateOf(false) }
-    val requestClose: () -> Unit = {
-        if (!closing) {
-            closing = true
-            zoomScope.launch {
-                if (zoomFromBubble && currentId == msg.id) {
-                    openProgress.animateTo(0f, androidx.compose.animation.core.tween(MEDIA_ZOOM_CLOSE_MS, easing = WuppMotion.ScreenEasing))
-                }
-                onDismiss()
+
+    // The photo's own bubble stays empty while the photo is up here, so it's never seen twice.
+    LaunchedEffect(currentId, closing) {
+        if (!closing) MediaOrigins.openInViewer = originKeyFor(currentItem())
+    }
+    DisposableEffect(msg.id) { onDispose { MediaOrigins.openInViewer = null } }
+
+    // The full screen button may have turned the screen; closing gives the phone its say back.
+    val viewerActivity = androidx.activity.compose.LocalActivity.current
+    DisposableEffect(viewerActivity) {
+        val before = viewerActivity?.requestedOrientation
+        onDispose { if (before != null && viewerActivity.requestedOrientation != before) viewerActivity.requestedOrientation = before }
+    }
+
+    // Swipe the photo up or down to close it, like WhatsApp (Part C3 M2): it follows the finger,
+    // and goes back into its bubble when let go. Off while zoomed in, so a zoomed photo pans.
+    val dragY = remember(msg.id) { Animatable(0f) }
+    var viewerHeightPx by remember { mutableFloatStateOf(0f) }
+    // How dark the black still was when a swipe let go: it only gets clearer from there.
+    var backdropAtRelease by remember(msg.id) { mutableFloatStateOf(1f) }
+    val dragFraction: () -> Float = {
+        if (viewerHeightPx > 0f) kotlin.math.abs(dragY.value) / viewerHeightPx else 0f
+    }
+
+    /** Shrinks the photo on screen back into its own bubble, or fades it out if that's gone. */
+    suspend fun close(intoBubble: Boolean = true) {
+        closing = true
+        zoomOrigin = if (intoBubble) originOf(currentItem()) else null
+        if (zoomOrigin == null) MediaOrigins.openInViewer = null
+        if (!zoomReducedMotion) {
+            val spec = tween<Float>(MEDIA_ZOOM_CLOSE_MS, easing = WuppMotion.ScreenEasing)
+            coroutineScope {
+                launch { openProgress.animateTo(0f, spec) }
+                // Without a bubble to return to, it fades where the finger left it.
+                if (zoomOrigin != null) launch { dragY.animateTo(0f, spec) }
             }
         }
-    }
-    // Swipe the photo up or down to close it, like WhatsApp (Part C3 M2). Off while zoomed in,
-    // so a zoomed photo pans instead. Let go past the line (or flick) and it flies off; the
-    // viewer closes once it's mostly gone.
-    val flickState = rememberFlickToDismissState(
-        dismissThresholdRatio = MEDIA_FLICK_DISMISS_RATIO,
-        rotateOnDrag = false
-    )
-    val zoomedPageIds = remember(msg.id) { mutableStateMapOf<String, Boolean>() }
-    val flickGesture = flickState.gestureState
-    if (flickGesture is FlickToDismissState.GestureState.Dismissing) {
-        LaunchedEffect(Unit) {
-            closing = true
-            delay(flickGesture.animationDuration / 2)
-            onDismiss()
+        if (MediaOrigins.openInViewer != null) {
+            // Give the chat a frame to draw the bubble again under the photo before it goes.
+            MediaOrigins.openInViewer = null
+            repeat(2) { withFrameNanos { } }
         }
+        onDismiss()
+    }
+    val requestClose: () -> Unit = { if (!closing) zoomScope.launch { close() } }
+    val replyAndClose: (ChatMessage) -> Unit = { item ->
+        // The keyboard moves the chat while this closes, so it fades instead of aiming at a bubble.
+        if (!closing) {
+            onReply?.invoke(item)
+            zoomScope.launch { close(intoBubble = false) }
+        }
+    }
+    val zoomedPageIds = remember(msg.id) { mutableStateMapOf<String, Boolean>() }
+    val dragState = rememberDraggableState { delta ->
+        zoomScope.launch(start = CoroutineStart.UNDISPATCHED) { dragY.snapTo(dragY.value + delta) }
     }
     var syncedInitialForGallery by remember(msg.id) { mutableStateOf(false) }
     LaunchedEffect(msg.id, pages) {
@@ -273,18 +408,22 @@ fun FullScreenMediaViewer(
     var showOverflow by remember { mutableStateOf(false) }
     // The bars go the moment closing starts (a short fade, not the default slow one), so they
     // never sit on top of the chat's own header while the photo shrinks back into its bubble.
-    val chromeToggleAlpha by androidx.compose.animation.core.animateFloatAsState(
-        targetValue = if (showChrome && !closing) 1f else 0f,
-        animationSpec = WuppMotion.fade(if (closing) WuppMotion.INSTANT_MS else WuppMotion.MEDIUM_MS),
+    // They're built once the photo has arrived, so a dozen glass buttons don't cost the zoom a frame.
+    val chromeToggleAlphaState = androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (showChrome && opened && !closing) 1f else 0f,
+        animationSpec = WuppMotion.fade(if (closing) WuppMotion.INSTANT_MS else WuppMotion.MEDIUM_SHORT_MS),
         label = "lightbox_chrome_alpha"
     )
     val chromeOpenEnough by remember(msg.id) {
         androidx.compose.runtime.derivedStateOf { mediaChromeOpenGate(openProgress.value) > 0f }
     }
     // Not composed while invisible, so hidden buttons can't catch taps meant for the photo.
-    val chromeComposed = chromeToggleAlpha > 0.01f && chromeOpenEnough
+    val chromeVisible by remember(msg.id) {
+        androidx.compose.runtime.derivedStateOf { showChrome && opened && !closing || chromeToggleAlphaState.value > 0.01f }
+    }
+    val chromeComposed = chromeVisible && chromeOpenEnough
     val chromeAlpha: () -> Float = {
-        chromeToggleAlpha * mediaChromeOpenGate(openProgress.value) * mediaFlickChromeAlpha(flickState.offsetFraction)
+        chromeToggleAlphaState.value * mediaChromeOpenGate(openProgress.value) * mediaFlickChromeAlpha(dragFraction())
     }
 
     val use24Hour = LocalWuppUse24Hour.current
@@ -324,20 +463,15 @@ fun FullScreenMediaViewer(
         }
         androidx.activity.compose.PredictiveBackHandler(enabled = !closing) { progress ->
             val startProgress = openProgress.value
+            zoomOrigin = originOf(currentItem())
             try {
                 progress.collect { event ->
                     openProgress.snapTo(
                         com.wa.beastclient.ui.motion.interruptibleBackProgress(startProgress, event.progress)
                     )
                 }
-                closing = true
-                if (zoomFromBubble && currentId == msg.id) {
-                    openProgress.animateTo(
-                        0f,
-                        androidx.compose.animation.core.tween(MEDIA_ZOOM_CLOSE_MS, easing = WuppMotion.ScreenEasing)
-                    )
-                }
-                onDismiss()
+                // On its own scope: the back handler switches off as soon as closing starts.
+                zoomScope.launch { close() }
             } catch (e: kotlin.coroutines.cancellation.CancellationException) {
                 zoomScope.launch {
                     openProgress.animateTo(
@@ -351,45 +485,67 @@ fun FullScreenMediaViewer(
         // Photos are recorded so the buttons over them are real glass. Videos aren't: every frame
         // would have to be drawn twice.
         val viewerBackdrop = rememberWuppBackdropState()
+        val viewerDensity = LocalDensity.current
         val glassOverPhoto = !isLightboxVideo(current)
         val buttonBackdrop = viewerBackdrop.takeIf { glassOverPhoto }
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .onSizeChanged { viewerHeightPx = it.height.toFloat() }
                 // Black fades in as the photo grows, so the chat shows around it at first.
                 .drawBehind {
-                    val alpha = mediaZoomBackdropAlpha(openProgress.value) * mediaFlickBackdropAlpha(flickState.offsetFraction)
-                    drawRect(Color.Black.copy(alpha = alpha))
+                    val dragged = if (closing) backdropAtRelease else mediaFlickBackdropAlpha(dragFraction())
+                    drawRect(Color.Black.copy(alpha = mediaZoomBackdropAlpha(openProgress.value) * dragged))
                 }
         ) {
-            FlickToDismiss(
-                state = flickState,
-                enabled = !closing && zoomedPageIds[currentId] != true,
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    .draggable(
+                        state = dragState,
+                        orientation = Orientation.Vertical,
+                        enabled = opened && !closing && zoomedPageIds[currentId] != true,
+                        onDragStopped = { velocity ->
+                            if (mediaDragCloses(dragY.value, velocity, viewerHeightPx, viewerDensity.density)) {
+                                backdropAtRelease = mediaFlickBackdropAlpha(dragFraction())
+                                requestClose()
+                            } else {
+                                zoomScope.launch {
+                                    dragY.animateTo(0f, WuppMotion.orNone(WuppMotion.springGesture(), zoomReducedMotion), velocity)
+                                }
+                            }
+                        }
+                    )
                     .then(if (glassOverPhoto) Modifier.wuppBackdropSource(viewerBackdrop) else Modifier)
             ) {
                 HorizontalPager(
                     state = pagerState,
                     modifier = Modifier
                         .fillMaxSize()
-                        .graphicsLayer {
-                            val origin = originBounds
-                            val p = openProgress.value
-                            if (origin != null && p < 1f) {
-                                val t = mediaZoomTransform(origin, size.width, size.height, p)
-                                scaleX = t.scale
-                                scaleY = t.scale
-                                translationX = t.translationX
-                                translationY = t.translationY
-                            }
-                        },
+                        .mediaZoom(
+                            origin = { zoomOrigin },
+                            progress = { openProgress.value },
+                            dragY = { dragY.value },
+                            mediaAspect = { mediaAspectOf(currentItem()) }
+                        ),
                     key = { index -> resolveLightboxPageKey(pages, index) }
                 ) { pageIndex ->
                     val pageMsg = pages.getOrElse(pageIndex) { msg }
+                    val visiblePage by remember(pageIndex) {
+                        androidx.compose.runtime.derivedStateOf {
+                            pagerState.settledPage == pageIndex ||
+                                pagerState.layoutInfo.visiblePagesInfo.any { it.index == pageIndex }
+                        }
+                    }
                     MediaLightboxPage(
                         msg = pageMsg,
                         isActivePage = pagerState.settledPage == pageIndex,
+                        // The next video gets ready as soon as a swipe brings it into view.
+                        isVisiblePage = visiblePage,
+                        // Sound starts once the picture has arrived, and stops as a swipe passes halfway.
+                        playing = opened && !closing && pagerState.settledPage == pageIndex && pagerState.currentPage == pageIndex,
+                        playerPool = playerPool,
+                        onPlayerPrepared = { playersPrepared++ },
                         showChrome = showChrome,
                         onToggleChrome = { showChrome = !showChrome },
                         onZoomedChange = { zoomed -> zoomedPageIds[pageMsg.id] = zoomed }
@@ -549,10 +705,7 @@ fun FullScreenMediaViewer(
                     }
                     if (onReply != null) {
                         LightboxDarkOrb(
-                            onClick = {
-                                onReply(current)
-                                onDismiss()
-                            },
+                            onClick = { replyAndClose(current) },
                             backdropState = buttonBackdrop
                         ) {
                             Icon(
@@ -595,8 +748,7 @@ fun FullScreenMediaViewer(
                                     text = { Text(stringResource(R.string.ui_full_screen_media_viewer_reply), color = Color.White) },
                                     onClick = {
                                         showOverflow = false
-                                        onReply(current)
-                                        onDismiss()
+                                        replyAndClose(current)
                                     }
                                 )
                             }
@@ -634,10 +786,7 @@ fun FullScreenMediaViewer(
                         ) {
                             if (onReply != null) {
                                 WuppGlassMediaButton(
-                                    onClick = {
-                                        onReply(current)
-                                        onDismiss()
-                                    },
+                                    onClick = { replyAndClose(current) },
                                     modifier = Modifier.weight(1f),
                                     size = 46.dp,
                                     wide = true,
@@ -711,6 +860,10 @@ private fun LightboxDarkOrb(
 private fun MediaLightboxPage(
     msg: ChatMessage,
     isActivePage: Boolean,
+    isVisiblePage: Boolean,
+    playing: Boolean,
+    playerPool: PlayerPool<ExoPlayer>,
+    onPlayerPrepared: () -> Unit,
     showChrome: Boolean,
     onToggleChrome: () -> Unit,
     onZoomedChange: (Boolean) -> Unit = {}
@@ -753,21 +906,16 @@ private fun MediaLightboxPage(
         }
 
         isVideo && mediaFile != null -> {
-            // Only the settled page owns a player so neighbouring videos never start playing mid-swipe.
-            if (isActivePage) {
-                VideoLightboxStage(
-                    file = mediaFile,
-                    showChrome = showChrome,
-                    onToggleChrome = onToggleChrome
-                )
-            } else {
-                // Neighbouring video: show its still frame from the chat instead of a black page.
-                LightboxPreviewStill(
-                    bitmap = remember(mediaFile.absolutePath) {
-                        com.wa.beastclient.ui.screens.cachedMediaPreviewBitmap(mediaFile.absolutePath, isVideo = true)
-                    }
-                )
-            }
+            VideoLightboxStage(
+                file = mediaFile,
+                isGif = msg.msgType.equals("GIF", ignoreCase = true),
+                wantsPlayer = isVisiblePage,
+                playing = playing,
+                playerPool = playerPool,
+                onPlayerPrepared = onPlayerPrepared,
+                showChrome = showChrome,
+                onToggleChrome = onToggleChrome
+            )
         }
 
         mediaFile != null -> {
@@ -787,7 +935,7 @@ private fun MediaLightboxPage(
                 }
             }
             when (readable) {
-                null -> Box(modifier = Modifier.fillMaxSize().background(Color.Black))
+                null -> Box(modifier = Modifier.fillMaxSize())
                 true -> ZoomableLightboxPhoto(
                     file = mediaFile,
                     contentDescription = msg.body,
@@ -840,19 +988,15 @@ private fun ZoomableLightboxPhoto(
     }
 }
 
-/** A still preview filling the page the same way the full photo will; black when there is none. */
+/** A still preview filling the page the same way the full photo will. */
 @Composable
-private fun LightboxPreviewStill(bitmap: androidx.compose.ui.graphics.ImageBitmap?) {
-    if (bitmap == null) {
-        Box(modifier = Modifier.fillMaxSize().background(Color.Black))
-    } else {
-        androidx.compose.foundation.Image(
-            bitmap = bitmap,
-            contentDescription = null,
-            contentScale = ContentScale.Fit,
-            modifier = Modifier.fillMaxSize()
-        )
-    }
+private fun LightboxPreviewStill(bitmap: androidx.compose.ui.graphics.ImageBitmap) {
+    androidx.compose.foundation.Image(
+        bitmap = bitmap,
+        contentDescription = null,
+        contentScale = ContentScale.Fit,
+        modifier = Modifier.fillMaxSize()
+    )
 }
 
 @Composable
@@ -892,30 +1036,37 @@ private fun LightboxMessagePlaceholder(
 @Composable
 private fun VideoLightboxStage(
     file: File,
-    showChrome: Boolean = true,
+    isGif: Boolean,
+    wantsPlayer: Boolean,
+    playing: Boolean,
+    playerPool: PlayerPool<ExoPlayer>,
+    onPlayerPrepared: () -> Unit,
+    showChrome: Boolean,
     onToggleChrome: () -> Unit
 ) {
-    val context = LocalContext.current
-    val player = remember(file.absolutePath) {
-        ExoPlayer.Builder(context).build().apply {
-            setMediaItem(MediaItem.fromUri(Uri.fromFile(file)))
-            prepare()
-            playWhenReady = true
+    val path = file.absolutePath
+    val still by produceState(com.wa.beastclient.ui.screens.cachedMediaPreviewBitmap(path, isVideo = true), path) {
+        if (value == null) {
+            value = withContext(Dispatchers.IO) { com.wa.beastclient.ui.screens.prewarmMediaPreviewBitmap(path, isVideo = true) }
         }
     }
-    val playPauseState = rememberPlayPauseButtonState(player)
-    val errorState = rememberErrorState(player)
-    val progressState = rememberProgressStateWithTickInterval(player, 200L)
-    val showPlay = playPauseState.showPlay
-    val playbackFailed = errorState.error != null
-    val durationMs = progressState.durationMs
-
-    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { player.pause() }
-
-    DisposableEffect(player) {
-        onDispose { player.release() }
+    val player = if (wantsPlayer) {
+        rememberPooledPlayer(
+            mediaItem = remember(path) { MediaItem.fromUri(Uri.fromFile(file)) },
+            playerPool = playerPool,
+            playerSetup = { pooled ->
+                // Ready on its first frame, but quiet until this page is the one being watched.
+                pooled.playWhenReady = false
+                pooled.setSilent(isGif)
+                pooled.repeatMode = if (isGif) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
+                pooled.setMediaItem(MediaItem.fromUri(Uri.fromFile(file)))
+                pooled.prepare()
+                onPlayerPrepared()
+            }
+        )
+    } else {
+        null
     }
-
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -926,51 +1077,80 @@ private fun VideoLightboxStage(
             ),
         contentAlignment = Alignment.Center
     ) {
-        AspectFitVideoSurface(
-            player = player,
-            modifier = Modifier.fillMaxSize()
-        )
-        AnimatedVisibility(
-            visible = showChrome || showPlay,
-            enter = fadeIn(),
-            exit = fadeOut()
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(62.dp)
-                    .clip(CircleShape)
-                    .background(Color.Black.copy(alpha = 0.56f))
-                    .clickable { playPauseState.onClick() },
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = if (!showPlay) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                    contentDescription = when {
-                        playbackFailed -> appString(R.string.full_screen_media_viewer_retry_playback)
-                        !showPlay -> appString(R.string.full_screen_media_viewer_pause)
-                        else -> appString(R.string.full_screen_media_viewer_play)
-                    },
-                    tint = Color.White,
-                    modifier = Modifier.size(34.dp)
-                )
-            }
+        AspectFitVideoSurface(player = player, still = still, modifier = Modifier.fillMaxSize())
+        if (player != null) {
+            VideoLightboxControls(player = player, playing = playing, showChrome = showChrome)
         }
-        if (playbackFailed) {
-            Text(
-                text = stringResource(R.string.ui_full_screen_media_viewer_video_couldn_t_play_tap),
-                color = Color.White,
-                modifier = Modifier.align(Alignment.Center).offset(y = 52.dp)
+    }
+}
+
+@OptIn(UnstableApi::class, ExperimentalApi::class)
+@Composable
+private fun BoxScope.VideoLightboxControls(player: ExoPlayer, playing: Boolean, showChrome: Boolean) {
+    var started by remember(player) { mutableStateOf(false) }
+    LaunchedEffect(player, playing) {
+        if (playing) {
+            player.play()
+            started = true
+        } else {
+            player.pause()
+        }
+    }
+    PauseInBackground(player)
+    KeepScreenOnWhilePlaying(player)
+    if (!started || !playing) return
+
+    val playPauseState = rememberPlayPauseButtonState(player)
+    val errorState = rememberErrorState(player)
+    val progressState = rememberProgressStateWithTickInterval(player, 200L)
+    val showPlay = playPauseState.showPlay
+    val playbackFailed = errorState.error != null
+    val durationMs = progressState.durationMs
+
+    AnimatedVisibility(
+        visible = showChrome || showPlay,
+        enter = fadeIn(),
+        exit = fadeOut()
+    ) {
+        Box(
+            modifier = Modifier
+                .size(62.dp)
+                .clip(CircleShape)
+                .background(Color.Black.copy(alpha = 0.56f))
+                .clickable { playPauseState.onClick() },
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = if (!showPlay) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                contentDescription = when {
+                    playbackFailed -> appString(R.string.full_screen_media_viewer_retry_playback)
+                    !showPlay -> appString(R.string.full_screen_media_viewer_pause)
+                    else -> appString(R.string.full_screen_media_viewer_play)
+                },
+                tint = Color.White,
+                modifier = Modifier.size(34.dp)
             )
         }
-        AnimatedVisibility(
-            visible = !playbackFailed && durationMs > 0L && durationMs != C.TIME_UNSET && (showChrome || showPlay),
-            enter = fadeIn(),
-            exit = fadeOut(),
-            modifier = Modifier.align(Alignment.BottomCenter)
+    }
+    if (playbackFailed) {
+        Text(
+            text = stringResource(R.string.ui_full_screen_media_viewer_video_couldn_t_play_tap),
+            color = Color.White,
+            modifier = Modifier.align(Alignment.Center).offset(y = 52.dp)
+        )
+    }
+    AnimatedVisibility(
+        visible = !playbackFailed && durationMs > 0L && durationMs != C.TIME_UNSET && (showChrome || showPlay),
+        enter = fadeIn(),
+        exit = fadeOut(),
+        modifier = Modifier.align(Alignment.BottomCenter)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 92.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Column(
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 92.dp)
-            ) {
+            Box(modifier = Modifier.weight(1f)) {
                 ProgressSlider(
                     player = player,
                     colors = SliderDefaults.colors(
@@ -980,7 +1160,38 @@ private fun VideoLightboxStage(
                     )
                 )
             }
+            FullScreenButton()
         }
+    }
+}
+
+/** Turns the screen sideways for a wide video, also when the phone's rotation is locked, and back. */
+@Composable
+private fun FullScreenButton() {
+    val activity = androidx.activity.compose.LocalActivity.current ?: return
+    val landscape = androidx.compose.ui.platform.LocalConfiguration.current.orientation ==
+        android.content.res.Configuration.ORIENTATION_LANDSCAPE
+    Box(
+        modifier = Modifier
+            .size(44.dp)
+            .clip(CircleShape)
+            .clickable {
+                activity.requestedOrientation = if (landscape) {
+                    android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+                } else {
+                    android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                }
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = if (landscape) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
+            contentDescription = stringResource(
+                if (landscape) R.string.full_screen_media_viewer_exit_full_screen else R.string.full_screen_media_viewer_full_screen
+            ),
+            tint = Color.White,
+            modifier = Modifier.size(28.dp)
+        )
     }
 }
 
@@ -994,7 +1205,7 @@ private fun AudioLightboxStage(
 ) {
     val context = LocalContext.current
     val player = remember(file.absolutePath) {
-        ExoPlayer.Builder(context).build().apply {
+        newVideoPlayer(context).apply {
             setMediaItem(MediaItem.fromUri(Uri.fromFile(file)))
             prepare()
             playWhenReady = true
@@ -1010,7 +1221,7 @@ private fun AudioLightboxStage(
     val durationMs = if (durationKnown) playerDurationMs else durationSec.coerceAtLeast(0) * 1000L
     val positionMs = progressState.currentPositionMs
 
-    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { player.pause() }
+    PauseInBackground(player)
 
     DisposableEffect(player) {
         val listener = object : Player.Listener {

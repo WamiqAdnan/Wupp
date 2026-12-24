@@ -2,13 +2,21 @@ package com.wa.beastclient.ui.components
 
 import androidx.annotation.OptIn
 import android.media.MediaMetadataRetriever
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.compose.ContentFrame
 import androidx.media3.ui.compose.SURFACE_TYPE_TEXTURE_VIEW
+import androidx.media3.ui.compose.state.rememberPresentationState
+import com.wa.beastclient.ui.motion.WuppMotion
 import java.io.File
 
 internal data class ProbedVideoMeta(
@@ -59,17 +67,40 @@ internal fun probeVideoMetadata(file: File): ProbedVideoMeta {
  * Renders [player] fitted to the video's true aspect ratio inside the available box, using the
  * official media3 Compose [ContentFrame]. A TextureView is used on purpose: it behaves inside
  * dialogs and animated containers where a SurfaceView would punch through or flicker.
+ *
+ * [still] (the video's preview picture) shows until the first frame is drawn, and the video then
+ * fades in over it. Media3's own cover is plain black, which made every video open as a black box.
  */
 @OptIn(UnstableApi::class)
 @Composable
 fun AspectFitVideoSurface(
-    player: Player,
-    modifier: Modifier = Modifier
+    player: Player?,
+    modifier: Modifier = Modifier,
+    still: ImageBitmap? = null
 ) {
-    ContentFrame(
-        player = player,
-        modifier = modifier,
-        surfaceType = SURFACE_TYPE_TEXTURE_VIEW,
-        contentScale = ContentScale.Fit
-    )
+    Box(modifier) {
+        if (still != null) {
+            Image(
+                bitmap = still,
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+        if (player != null) {
+            val presentation = rememberPresentationState(player)
+            val alpha = animateFloatAsState(
+                targetValue = if (presentation.coverSurface) 0f else 1f,
+                animationSpec = WuppMotion.fade(WuppMotion.SHORT_MS),
+                label = "video_first_frame"
+            )
+            ContentFrame(
+                player,
+                Modifier.fillMaxSize().graphicsLayer { this.alpha = alpha.value },
+                SURFACE_TYPE_TEXTURE_VIEW,
+                ContentScale.Fit,
+                false
+            ) {}
+        }
+    }
 }

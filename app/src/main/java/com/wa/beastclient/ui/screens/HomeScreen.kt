@@ -2141,12 +2141,15 @@ fun HomeScreen(
                         activeRowBounds.value = jid?.let { rowBoundsInRoot[it] }
                     }
                 }
+                // Read only while the menu is up: this spot moves on every frame of a screen slide.
+                val menuOrigin = remember { arrayOf(Offset.Zero) }
+                if (activeSingle != null) menuOrigin[0] = overlayOriginInRoot
                 FloatingChatSelectionMenuOverlay(
                     targetChat = activeSingle,
                     rowBoundsInRoot = activeSingle?.let { active ->
                         activeRowBounds.value.takeIf { activeRowJid.value == active.jid } ?: rowBoundsInRoot[active.jid]
                     },
-                    overlayOriginInRoot = overlayOriginInRoot,
+                    overlayOriginInRoot = menuOrigin[0],
                     overlaySizePx = overlaySizePx,
                     backdropState = backdropState,
                     classicMode = stealth.classicFlatLook,
@@ -3781,6 +3784,7 @@ private fun ChatsTabContent(
     val colors = LocalWaColors.current
     val mono = LocalWaMonoFamily.current
     val scope = rememberCoroutineScope()
+    val rowActions = rememberRowActions(onAvatarClick, onChatClick, onChatLongClick, onRowBoundsChanged)
     var showExtraFilters by remember { mutableStateOf(false) }
     var isRefreshing by remember { mutableStateOf(false) }
     val pullRefreshState = rememberPullToRefreshState()
@@ -4261,10 +4265,10 @@ private fun ChatsTabContent(
                         reducedMotion = reducedMotion,
                         showSeconds = showSeconds,
                         hideStealthBadges = hideStealthBadges,
-                        onAvatarClick = { onAvatarClick(chat) },
-                        onRowClick = { onChatClick(chat) },
-                        onRowLongClick = { onChatLongClick(chat) },
-                        onBoundsChanged = { rect -> onRowBoundsChanged(chat.jid, rect) }
+                        onAvatarClick = { rowActions.avatar(chat) },
+                        onRowClick = { rowActions.open(chat) },
+                        onRowLongClick = { rowActions.hold(chat) },
+                        onBoundsChanged = { rect -> rowActions.bounds(chat.jid, rect) }
                     )
                     if (homeAppearance.showRowDividers) {
                         HorizontalDivider(
@@ -4617,6 +4621,7 @@ private fun ArchivedChatsContent(
     onChatClick: (ChatEntity) -> Unit,
     onChatLongClick: (ChatEntity) -> Unit
 ) {
+    val rowActions = rememberRowActions(onAvatarClick, onChatClick, onChatLongClick, onRowBoundsChanged)
     val colors = LocalWaColors.current
     Box(
         modifier = Modifier
@@ -4662,10 +4667,10 @@ private fun ArchivedChatsContent(
                             reducedMotion = reducedMotion,
                             showSeconds = showSeconds,
                             hideStealthBadges = hideStealthBadges,
-                            onAvatarClick = { onAvatarClick(chat) },
-                            onRowClick = { onChatClick(chat) },
-                            onRowLongClick = { onChatLongClick(chat) },
-                            onBoundsChanged = { rect -> onRowBoundsChanged(chat.jid, rect) }
+                            onAvatarClick = { rowActions.avatar(chat) },
+                            onRowClick = { rowActions.open(chat) },
+                            onRowLongClick = { rowActions.hold(chat) },
+                            onBoundsChanged = { rect -> rowActions.bounds(chat.jid, rect) }
                         )
                         if (homeAppearance.showRowDividers) {
                             HorizontalDivider(
@@ -4678,6 +4683,39 @@ private fun ArchivedChatsContent(
                 }
             }
         }
+    }
+}
+
+/**
+ * What a chat row does when touched. The same object for as long as the list is on screen, always
+ * calling the newest handlers, so one chat changing doesn't make every other row run again.
+ */
+@androidx.compose.runtime.Stable
+private class ChatRowActions(
+    val avatar: (ChatEntity) -> Unit,
+    val open: (ChatEntity) -> Unit,
+    val hold: (ChatEntity) -> Unit,
+    val bounds: (String, Rect) -> Unit
+)
+
+@Composable
+private fun rememberRowActions(
+    onAvatarClick: (ChatEntity) -> Unit,
+    onChatClick: (ChatEntity) -> Unit,
+    onChatLongClick: (ChatEntity) -> Unit,
+    onRowBoundsChanged: (String, Rect) -> Unit
+): ChatRowActions {
+    val avatar by rememberUpdatedState(onAvatarClick)
+    val open by rememberUpdatedState(onChatClick)
+    val hold by rememberUpdatedState(onChatLongClick)
+    val bounds by rememberUpdatedState(onRowBoundsChanged)
+    return remember {
+        ChatRowActions(
+            avatar = { avatar(it) },
+            open = { open(it) },
+            hold = { hold(it) },
+            bounds = { jid, rect -> bounds(jid, rect) }
+        )
     }
 }
 

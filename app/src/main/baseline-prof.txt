@@ -27,3 +27,25 @@ Lcom/kyant/**;
 # Zoomable image viewer.
 HSPLme/saket/telephoto/**->**(**)**
 Lme/saket/telephoto/**;
+
+# Video player: opening a video or a status runs all of this for the first time at once.
+HSPLandroidx/media3/common/**->**(**)**
+Landroidx/media3/common/**;
+HSPLandroidx/media3/datasource/**->**(**)**
+Landroidx/media3/datasource/**;
+HSPLandroidx/media3/decoder/**->**(**)**
+Landroidx/media3/decoder/**;
+HSPLandroidx/media3/exoplayer/**->**(**)**
+Landroidx/media3/exoplayer/**;
+HSPLandroidx/media3/extractor/**->**(**)**
+Landroidx/media3/extractor/**;
+HSPLandroidx/media3/container/**->**(**)**
+Landroidx/media3/container/**;
+HSPLandroidx/media3/ui/compose/**->**(**)**
+Landroidx/media3/ui/compose/**;
+
+# Screen slides and the back gesture.
+HSPLandroidx/navigation3/**->**(**)**
+Landroidx/navigation3/**;
+HSPLandroidx/navigationevent/**->**(**)**
+Landroidx/navigationevent/**;

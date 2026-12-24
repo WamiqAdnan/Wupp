@@ -2,9 +2,20 @@
 
 ## [Unreleased]
 
+### ✨ New
+- A full screen button for videos.
+
 ### ⚡ Improvements
 - With chat preview on, holding a chat opens the same menu as holding a message.
 - "Select" in that menu selects the chat right away.
+- Going back to your chats, typing, scrolling and opening the keyboard or emoji panel are smoother.
+- Photos and videos shrink back into their own bubble when you close them, also after swiping.
+
+### 🐛 Fixes
+- Videos open with their picture instead of a black box.
+- Turning your phone no longer closes a video.
+- Videos stop when you leave the app, pause other music, and keep the screen on while they play.
+- Photo statuses open without a stutter.
 
 ## [1.1.5-pre.2] - 2026-12-24
 

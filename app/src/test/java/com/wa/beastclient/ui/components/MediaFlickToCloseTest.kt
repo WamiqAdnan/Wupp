@@ -1,6 +1,7 @@
 package com.wa.beastclient.ui.components
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -27,5 +28,18 @@ class MediaFlickToCloseTest {
         // Less than a fifth of the screen, so a relaxed thumb swipe closes it.
         assertTrue(MEDIA_FLICK_DISMISS_RATIO > 0f)
         assertTrue(MEDIA_FLICK_DISMISS_RATIO < 0.2f)
+    }
+
+    @Test
+    fun aLongPullOrAQuickFlickCloses() {
+        val height = 2000f
+        val density = 2f
+        assertTrue("pulled far", mediaDragCloses(320f, 0f, height, density))
+        assertTrue("pulled far up", mediaDragCloses(-320f, 0f, height, density))
+        assertTrue("short but quick", mediaDragCloses(60f, 2500f, height, density))
+        assertTrue("short but quick, up", mediaDragCloses(-60f, -2500f, height, density))
+        assertFalse("short and slow", mediaDragCloses(60f, 100f, height, density))
+        assertFalse("flicked back means never mind", mediaDragCloses(600f, -2500f, height, density))
+        assertFalse("not laid out yet", mediaDragCloses(600f, 2500f, 0f, density))
     }
 }

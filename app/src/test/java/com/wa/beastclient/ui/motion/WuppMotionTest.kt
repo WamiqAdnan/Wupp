@@ -184,4 +184,23 @@ class WuppMotionTest {
         )
         assertTrue(!slowTimedOut)
     }
+
+    /** Decoding a video's preview can't be stopped halfway; the tap must not wait for it anyway. */
+    @Test
+    fun destinationReadyCapHoldsForWorkThatCannotBeStopped() = kotlinx.coroutines.runBlocking {
+        val release = java.util.concurrent.CountDownLatch(1)
+        val ready = WuppMotion.awaitDestinationReady(
+            isAlreadyReady = { false },
+            prepare = {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    release.await(20, java.util.concurrent.TimeUnit.SECONDS)
+                }
+            },
+            maxWaitMs = 20L
+        )
+        // Still blocked here, so the wait can only have ended because of the cap.
+        assertEquals(1L, release.count)
+        assertTrue(!ready)
+        release.countDown()
+    }
 }

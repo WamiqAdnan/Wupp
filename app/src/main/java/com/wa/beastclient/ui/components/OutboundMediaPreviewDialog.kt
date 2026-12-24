@@ -94,7 +94,6 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
-import androidx.media3.exoplayer.ExoPlayer
 import com.wa.beastclient.R
 import com.wa.beastclient.data.media.OutboundQualityMode
 import com.wa.beastclient.ui.motion.WuppMotion
@@ -206,24 +205,28 @@ fun OutboundMediaPreviewDialog(
 
     // Shrunk for the screen and decoded off the main thread: a 200 MP photo at full size crashed
     // Android's drawing ("trying to draw too large bitmap"). Sending still uses the original file.
-    val previewBitmapState = produceState<androidx.compose.ui.graphics.ImageBitmap?>(
-        initialValue = null,
-        staged.file.absolutePath,
-        staged.isVideo
-    ) {
-        value = if (!staged.isVideo) {
-            withContext(Dispatchers.IO) {
-                runCatching { decodeBoundedBitmap(staged.file.absolutePath)?.asImageBitmap() }.getOrNull()
+    // Keyed, so the picture before this one never shows for a moment when you pick another.
+    val previewBitmapState = androidx.compose.runtime.key(staged.file.absolutePath) {
+        produceState<androidx.compose.ui.graphics.ImageBitmap?>(
+            initialValue = null,
+            staged.file.absolutePath,
+            staged.isVideo
+        ) {
+            value = withContext(Dispatchers.IO) {
+                if (staged.isVideo) {
+                    // Its first picture, shown until the video itself is ready.
+                    com.wa.beastclient.ui.screens.prewarmMediaPreviewBitmap(staged.file.absolutePath, isVideo = true)
+                } else {
+                    runCatching { decodeBoundedBitmap(staged.file.absolutePath)?.asImageBitmap() }.getOrNull()
+                }
             }
-        } else {
-            null
         }
     }
     val previewBitmap = previewBitmapState.value
 
     val player = remember(staged.file.absolutePath, staged.isVideo) {
         if (staged.isVideo) {
-            ExoPlayer.Builder(context).build().apply {
+            newVideoPlayer(context).apply {
                 setMediaItem(MediaItem.fromUri(Uri.fromFile(staged.file)))
                 repeatMode = Player.REPEAT_MODE_ONE
                 prepare()
@@ -234,6 +237,10 @@ fun OutboundMediaPreviewDialog(
         }
     }
     var isPlaying by remember(player) { mutableStateOf(true) }
+    if (player != null) {
+        PauseInBackground(player)
+        KeepScreenOnWhilePlaying(player)
+    }
 
     DisposableEffect(player) {
         if (player != null) {
@@ -403,6 +410,7 @@ fun OutboundMediaPreviewDialog(
                 ) {
                     AspectFitVideoSurface(
                         player = player,
+                        still = previewBitmap,
                         modifier = Modifier.fillMaxSize()
                     )
                     AnimatedVisibility(

@@ -28,6 +28,12 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.wa.beastclient.ui.theme.WuppRadius
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.roundToInt
 
 /**
@@ -192,6 +198,10 @@ object WuppMotion {
     /**
      * Waits up to [maxWaitMs] for a destination to become ready before starting an enter
      * animation, so the animation never hides loading. Returns `true` if ready before timeout.
+     *
+     * [prepare] runs on its own: decoding a video frame can't be interrupted, and waiting for it
+     * directly held a tap back for as long as it took. When time is up it simply carries on in the
+     * background, and whoever shows the result picks it up from the cache.
      */
     suspend fun awaitDestinationReady(
         isAlreadyReady: () -> Boolean,
@@ -199,10 +209,16 @@ object WuppMotion {
         maxWaitMs: Long = DESTINATION_READY_TIMEOUT_MS
     ): Boolean {
         if (isAlreadyReady()) return true
-        return kotlinx.coroutines.withTimeoutOrNull(maxWaitMs) {
-            prepare()
-            true
-        } ?: isAlreadyReady()
+        val work = CoroutineScope(currentCoroutineContext().minusKey(Job)).async { runCatching { prepare() } }
+        return try {
+            withTimeoutOrNull(maxWaitMs) {
+                work.await()
+                true
+            } ?: isAlreadyReady()
+        } catch (e: CancellationException) {
+            work.cancel()
+            throw e
+        }
     }
 
     // ---- Directional enter / exit (Part C2, rules 3, 4, 6) ----

@@ -127,6 +127,7 @@ import com.wa.beastclient.ui.GroupMembersUi
 import com.wa.beastclient.ui.ResolvedParticipantUi
 import com.wa.beastclient.ui.components.ChatMediaVisibilitySelector
 import com.wa.beastclient.ui.components.FullScreenMediaViewer
+import com.wa.beastclient.ui.components.trackMediaOrigin
 import com.wa.beastclient.ui.components.InAppPdfViewerDialog
 import com.wa.beastclient.ui.components.MessageHistorySheet
 import com.wa.beastclient.ui.components.PerChatQuickControlsSheet
@@ -1177,6 +1178,7 @@ fun ContactInfoScreen(
                                                     modifier = Modifier
                                                         .weight(1f)
                                                         .aspectRatio(1f)
+                                                        .trackMediaOrigin(galleryOriginKey(itemMsg.id))
                                                         .clip(RoundedCornerShape(WuppRadius.Medium))
                                                         .background(colors.pillInactiveBg)
                                                         .clickable {
@@ -1748,6 +1750,7 @@ fun ContactInfoScreen(
             msg = target,
             senderDisplayName = target.senderName.ifBlank { target.senderJid.substringBefore("@") },
             gallery = galleryMedia,
+            originKeyFor = { galleryOriginKey(it.id) },
             onDismiss = { mediaViewerTarget = null },
             onSaveToGallery = { item ->
                 val isVideo = item.msgType == "VIDEO" || item.msgType == "GIF"
@@ -2339,3 +2342,6 @@ private fun keepOpenAfterLocking(routeJid: String, chatJid: String?) {
     com.wa.beastclient.domain.security.AppLockManager.markChatUnlocked(routeJid)
     chatJid?.let { com.wa.beastclient.domain.security.AppLockManager.markChatUnlocked(it) }
 }
+
+/** Gallery tiles are tracked apart from the same photo's bubble in the chat. */
+private fun galleryOriginKey(messageId: String): String = "gallery:$messageId"

@@ -54,10 +54,12 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.WaBeastClient">
 
+        <!-- Turning the phone keeps the screen as it is, so an open video plays on. -->
         <activity
             android:name=".WuppActivity"
             android:exported="true"
             android:launchMode="singleTop"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"
             android:windowSoftInputMode="adjustResize">
             <!-- WhatsApp links (#138). Not auto-verified: users turn them on under "Open by default". -->
             <intent-filter>
@@ -272,6 +274,7 @@
             android:exported="false"
             android:allowEmbedded="true"
             android:documentLaunchMode="always"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"
             android:resizeableActivity="true"
             android:windowSoftInputMode="adjustResize"
             android:theme="@style/Theme.WaBeastClient" />

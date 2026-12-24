@@ -1,11 +1,15 @@
 package com.wa.beastclient.data.db
 
+import androidx.compose.runtime.Immutable
 import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Fts4
 import androidx.room.Index
 import androidx.room.PrimaryKey
 
+// Immutable: Compose compares two of these by content, so a list row whose chat didn't change is
+// skipped even though the database hands out new copies on every update.
+@Immutable
 @Entity(tableName = "chats")
 data class ChatEntity(
     @PrimaryKey
@@ -84,6 +88,7 @@ data class ChatEntity(
             lastMessageId.isNullOrBlank()
 }
 
+@Immutable
 @Entity(
     tableName = "messages",
     indices = [

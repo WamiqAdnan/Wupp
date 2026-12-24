@@ -95,8 +95,24 @@ import com.wa.beastclient.ui.motion.settleGesture
 import com.wa.beastclient.ui.screens.ContactAvatar
 import com.wa.beastclient.ui.theme.LocalWuppShowSeconds
 import com.wa.beastclient.ui.theme.LocalWuppUse24Hour
-import kotlinx.coroutines.delay
+import androidx.annotation.OptIn
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.media3.common.PlayerPool
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.ui.compose.lifecycle.rememberPooledPlayer
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -214,6 +230,7 @@ internal fun resolveStatusQuoteFallback(status: StatusEntity): String {
     }
 }
 
+@OptIn(UnstableApi::class)
 @Composable
 fun FullScreenStatusViewer(
     groups: List<StatusGroup>,
@@ -256,6 +273,14 @@ fun FullScreenStatusViewer(
     val dismissThresholdPx = remember(density) { with(density) { 120.dp.toPx() } }
     val flingVelocityPx = remember(density) { with(density) { GESTURE_FLING_VELOCITY_DP_PER_SEC.dp.toPx() } }
     val verticalDragOffset = remember { Animatable(0f) }
+    // The status on screen and the one sliding in.
+    val playerPool = remember { PlayerPool(2) { newVideoPlayer(context) } }
+    DisposableEffect(playerPool) {
+        onDispose {
+            playerPool.release()
+            StatusPhotos.clear()
+        }
+    }
 
     val storyIndices = remember(clampedInitialGroup, initialStoryIndex) {
         mutableStateMapOf<String, Int>().apply {
@@ -274,12 +299,14 @@ fun FullScreenStatusViewer(
             decorFitsSystemWindows = false
         )
     ) {
-        val dragFraction = (verticalDragOffset.value / 720f).coerceIn(0f, 1f)
-        val backdropAlpha = (1f - dragFraction * 0.65f).coerceIn(0.25f, 1f)
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = backdropAlpha))
+                // Read while drawing, so pulling a status down never rebuilds it.
+                .drawBehind {
+                    val dragFraction = (verticalDragOffset.value / 720f).coerceIn(0f, 1f)
+                    drawRect(Color.Black.copy(alpha = (1f - dragFraction * 0.65f).coerceIn(0.25f, 1f)))
+                }
                 .pointerInput(dismissThresholdPx, flingVelocityPx, reducedMotion) {
                     val touchSlop = viewConfiguration.touchSlop
                     val velocityTracker = VelocityTracker()
@@ -359,15 +386,28 @@ fun FullScreenStatusViewer(
                         val scale = 1f - frac * 0.12f
                         scaleX = scale
                         scaleY = scale
+                        if (frac > 0f) {
+                            shape = RoundedCornerShape((frac * 24f).dp)
+                            clip = true
+                        }
                     }
-                    .clip(RoundedCornerShape((dragFraction * 24f).dp))
                     .background(Color.Black)
             ) { page ->
                 val group = nonEmptyGroups[page]
                 val storyIndex = (storyIndices[group.senderJid] ?: 0).coerceIn(0, group.items.lastIndex)
                 val isPageActive = pagerState.currentPage == page && !pagerState.isScrollInProgress
 
+                val isPageVisible by remember(page) {
+                    derivedStateOf {
+                        pagerState.currentPage == page || pagerState.layoutInfo.visiblePagesInfo.any {
+                            it.index == page && it.offset > -pagerState.layoutInfo.pageSize && it.offset < pagerState.layoutInfo.pageSize
+                        }
+                    }
+                }
+
                 StatusGroupPage(
+                    playerPool = playerPool,
+                    isPageVisible = isPageVisible,
                     group = group,
                     storyIndex = storyIndex,
                     isPageActive = isPageActive,
@@ -417,8 +457,11 @@ fun FullScreenStatusViewer(
     }
 }
 
+@OptIn(UnstableApi::class)
 @Composable
 private fun StatusGroupPage(
+    playerPool: PlayerPool<ExoPlayer>,
+    isPageVisible: Boolean,
     group: StatusGroup,
     storyIndex: Int,
     isPageActive: Boolean,
@@ -444,7 +487,8 @@ private fun StatusGroupPage(
     val context = LocalContext.current
     val statuses = group.items
     val current = statuses[storyIndex.coerceIn(0, statuses.lastIndex)]
-    var progress by remember(current.id, storyIndex) { mutableFloatStateOf(0f) }
+    // Moves every frame. Only the bar reads it, while drawing, so nothing else runs along.
+    val progress = remember(current.id, storyIndex) { mutableFloatStateOf(0f) }
     var isPressed by remember { mutableStateOf(false) }
     var showOverflow by remember { mutableStateOf(false) }
     var isReplying by remember(current.id) { mutableStateOf(false) }
@@ -471,25 +515,36 @@ private fun StatusGroupPage(
     }
     val isVideo = current.msgType.uppercase() == "VIDEO" || current.mimeType.startsWith("video/", ignoreCase = true)
     val isMediaStatus = isStatusMediaType(current.msgType, current.mimeType)
-    val bitmap = remember(mediaFile, isVideo) {
-        if (!isVideo && mediaFile != null) {
-            runCatching { decodeBoundedBitmap(mediaFile.absolutePath)?.asImageBitmap() }.getOrNull()
-        } else {
-            null
+    val photoPath = mediaFile?.absolutePath?.takeIf { !isVideo }
+    var bitmap by remember(photoPath) { mutableStateOf(photoPath?.let(StatusPhotos::cached)) }
+    var photoUnreadable by remember(photoPath) { mutableStateOf(false) }
+    LaunchedEffect(photoPath) {
+        if (photoPath != null && bitmap == null) {
+            bitmap = StatusPhotos.load(photoPath)
+            photoUnreadable = bitmap == null
         }
+    }
+    // The next photo is decoded while this one is being watched, so a tap shows it at once.
+    val nextPhotoPath = statuses.getOrNull(storyIndex + 1)
+        ?.takeIf { !it.msgType.equals("VIDEO", ignoreCase = true) && !it.mimeType.startsWith("video/", ignoreCase = true) }
+        ?.localMediaPath?.takeIf { it.isNotBlank() }
+    LaunchedEffect(nextPhotoPath, isPageActive) {
+        if (isPageActive && nextPhotoPath != null) StatusPhotos.load(nextPhotoPath)
     }
     val isDownloading = downloadingStatusIds.contains(current.id)
     val failedReason = failedStatusIds[current.id]
-    val isMediaPending = isMediaStatus && ((isVideo && mediaFile == null) || (!isVideo && bitmap == null))
+    val isMediaPending = isMediaStatus && (mediaFile == null || photoUnreadable)
+    // On the phone already, just not decoded yet: a blurred preview for a moment, no spinner.
+    val isPhotoDecoding = !isVideo && mediaFile != null && bitmap == null && !photoUnreadable
     // The small preview that came with the status, softly blurred, behind the spinner while the
     // status downloads (like WhatsApp). Read from the phone only.
     val viewerContext = LocalContext.current
     val pendingPreview by androidx.compose.runtime.produceState(
         initialValue = com.wa.beastclient.data.media.MediaThumbs.cachedBlurred(current.id),
         current.id,
-        isMediaPending
+        isMediaPending || isPhotoDecoding
     ) {
-        value = if (!isMediaPending) {
+        value = if (!isMediaPending && !isPhotoDecoding) {
             null
         } else {
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -516,13 +571,13 @@ private fun StatusGroupPage(
         }
     }
 
-    LaunchedEffect(current.id, storyIndex, isPaused, isVideo, isMediaPending) {
-        if (isPaused || isVideo || isMediaPending) return@LaunchedEffect
-        val totalMs = 5500L
-        val stepMs = 40L
-        while (progress < 1f) {
-            delay(stepMs)
-            progress = (progress + stepMs.toFloat() / totalMs.toFloat()).coerceAtMost(1f)
+    LaunchedEffect(current.id, storyIndex, isPaused, isVideo, isMediaPending, isPhotoDecoding) {
+        if (isPaused || isVideo || isMediaPending || isPhotoDecoding) return@LaunchedEffect
+        var last = withFrameNanos { it }
+        while (progress.floatValue < 1f) {
+            val now = withFrameNanos { it }
+            progress.floatValue = statusProgressAfter(progress.floatValue, now - last)
+            last = now
         }
         if (advanceWhenDone) onAdvanceNext()
     }
@@ -564,7 +619,7 @@ private fun StatusGroupPage(
                             onAdvanceNext()
                         } else if (dragX > statusSwipeThresholdPx || (dragX > 0f && velocityX >= statusFlingVelocityPx)) {
                             statusScope.launch { singleGroupDragX.snapTo(0f) }
-                            onStepPrevious { progress = 0f }
+                            onStepPrevious { progress.floatValue = 0f }
                         } else {
                             statusScope.launch {
                                 singleGroupDragX.settleGesture(0f, velocityX, statusReducedMotion)
@@ -602,7 +657,7 @@ private fun StatusGroupPage(
                         onTap = { offset ->
                             val width = size.width.toFloat().coerceAtLeast(1f)
                             if (offset.x < width * 0.30f) {
-                                onStepPrevious { progress = 0f }
+                                onStepPrevious { progress.floatValue = 0f }
                             } else {
                                 onAdvanceNext()
                             }
@@ -615,14 +670,16 @@ private fun StatusGroupPage(
                 key(current.id) {
                     StatusVideoPlayer(
                         file = mediaFile,
+                        playerPool = playerPool,
+                        wantsPlayer = isPageVisible,
                         isPaused = isPaused,
-                        onProgress = { progress = it },
+                        onProgress = { progress.floatValue = it },
                         onEnded = { if (advanceWhenDone) onAdvanceNext() }
                     )
                 }
             } else if (bitmap != null) {
                 Image(
-                    bitmap = bitmap,
+                    bitmap = bitmap!!,
                     contentDescription = current.caption,
                     contentScale = ContentScale.Fit,
                     modifier = Modifier.fillMaxSize()
@@ -648,7 +705,7 @@ private fun StatusGroupPage(
                                 .background(Color.Black.copy(alpha = 0.35f))
                         )
                     }
-                    Column(
+                    if (!isPhotoDecoding) Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                         modifier = Modifier.padding(horizontal = 28.dp)
@@ -731,25 +788,23 @@ private fun StatusGroupPage(
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 statuses.forEachIndexed { idx, _ ->
-                    val barFraction = when {
-                        idx < storyIndex -> 1f
-                        idx == storyIndex -> progress.coerceIn(0f, 1f)
-                        else -> 0f
-                    }
                     Box(
                         modifier = Modifier
                             .weight(1f)
                             .height(2.5.dp)
                             .clip(RoundedCornerShape(WuppRadius.XSmall))
                             .background(Color.White.copy(alpha = 0.34f))
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth(barFraction)
-                                .height(2.5.dp)
-                                .background(Color.White)
-                        )
-                    }
+                            .drawBehind {
+                                val fraction = when {
+                                    idx < storyIndex -> 1f
+                                    idx == storyIndex -> progress.floatValue.coerceIn(0f, 1f)
+                                    else -> 0f
+                                }
+                                val filled = size.width * fraction
+                                val left = if (layoutDirection == LayoutDirection.Rtl) size.width - filled else 0f
+                                drawRect(Color.White, topLeft = Offset(left, 0f), size = Size(filled, size.height))
+                            }
+                    )
                 }
             }
 
@@ -1188,52 +1243,91 @@ private fun StatusGroupPage(
     }
 }
 
+/** How long a photo or text status stays before the next one. */
+private const val STATUS_PHOTO_NANOS = 5_500_000_000L
+
+/** A gap between two frames longer than this means the app was away, not that you were watching. */
+private const val STATUS_LONGEST_FRAME_NANOS = 100_000_000L
+
+/** Where the bar is [elapsedNanos] after the last frame. Time spent in another app doesn't count. */
+internal fun statusProgressAfter(progress: Float, elapsedNanos: Long): Float =
+    (progress + elapsedNanos.coerceIn(0L, STATUS_LONGEST_FRAME_NANOS).toFloat() / STATUS_PHOTO_NANOS).coerceIn(0f, 1f)
+
+/** The last few status photos, decoded off the main thread. */
+internal object StatusPhotos {
+    private val photos = android.util.LruCache<String, ImageBitmap>(3)
+
+    fun cached(path: String): ImageBitmap? = photos.get(path)
+
+    /** The photo at [path], or null if it can't be read. */
+    suspend fun load(path: String): ImageBitmap? = cached(path) ?: withContext(Dispatchers.IO) {
+        runCatching {
+            decodeBoundedBitmap(path)?.also { it.prepareToDraw() }?.asImageBitmap()
+        }.getOrNull()?.also { photos.put(path, it) }
+    }
+
+    fun clear() = photos.evictAll()
+}
+
+@OptIn(UnstableApi::class)
 @Composable
 private fun StatusVideoPlayer(
     file: File,
+    playerPool: PlayerPool<ExoPlayer>,
+    wantsPlayer: Boolean,
     isPaused: Boolean,
     onProgress: (Float) -> Unit,
     onEnded: () -> Unit
 ) {
-    val context = LocalContext.current
-    val player = remember(file.absolutePath) {
-        ExoPlayer.Builder(context).build().apply {
-            setMediaItem(MediaItem.fromUri(Uri.fromFile(file)))
-            prepare()
-            playWhenReady = !isPaused
+    val path = file.absolutePath
+    val still by produceState(com.wa.beastclient.ui.screens.cachedMediaPreviewBitmap(path, isVideo = true), path) {
+        if (value == null) {
+            value = withContext(Dispatchers.IO) { com.wa.beastclient.ui.screens.prewarmMediaPreviewBitmap(path, isVideo = true) }
         }
     }
-    LaunchedEffect(isPaused) {
+    val player = if (wantsPlayer) {
+        rememberPooledPlayer(
+            mediaItem = remember(path) { MediaItem.fromUri(Uri.fromFile(file)) },
+            playerPool = playerPool,
+            playerSetup = { pooled ->
+                pooled.playWhenReady = false
+                pooled.setMediaItem(MediaItem.fromUri(Uri.fromFile(file)))
+                pooled.prepare()
+            }
+        )
+    } else {
+        null
+    }
+    AspectFitVideoSurface(player = player, still = still, modifier = Modifier.fillMaxSize())
+    if (player == null) return
+
+    val latestPaused by rememberUpdatedState(isPaused)
+    val latestOnEnded by rememberUpdatedState(onEnded)
+    val latestOnProgress by rememberUpdatedState(onProgress)
+    LaunchedEffect(player, isPaused) {
         if (isPaused) player.pause() else player.play()
     }
+    PauseInBackground(player)
+    LifecycleEventEffect(Lifecycle.Event.ON_START) { if (!latestPaused) player.play() }
+    KeepScreenOnWhilePlaying(player)
     DisposableEffect(player) {
         val listener = object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
-                if (playbackState == Player.STATE_ENDED) {
-                    onEnded()
-                }
+                if (playbackState == Player.STATE_ENDED) latestOnEnded()
             }
         }
         player.addListener(listener)
-        onDispose {
-            player.removeListener(listener)
-            player.release()
-        }
+        onDispose { player.removeListener(listener) }
     }
-    LaunchedEffect(player) {
-        while (true) {
-            val dur = player.duration
-            if (dur > 0L) {
-                val pos = player.currentPosition.coerceAtLeast(0L)
-                onProgress((pos.toFloat() / dur.toFloat()).coerceIn(0f, 1f))
+    LaunchedEffect(player, isPaused) {
+        while (!isPaused) {
+            withFrameNanos { }
+            val total = player.duration
+            if (total > 0L) {
+                latestOnProgress((player.currentPosition.coerceAtLeast(0L).toFloat() / total).coerceIn(0f, 1f))
             }
-            delay(50L)
         }
     }
-    AspectFitVideoSurface(
-        player = player,
-        modifier = Modifier.fillMaxSize()
-    )
 }
 
 private fun formatStatusRelativeTime(

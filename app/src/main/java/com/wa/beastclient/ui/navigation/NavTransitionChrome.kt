@@ -6,6 +6,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
@@ -25,38 +26,26 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
 /**
- * Dims a base screen (like Home) slightly while another screen slides over it, and clears the dim
- * 1:1 with the finger during predictive back (Part C3 N1/N2/N3).
- *
- * Uses a single GPU `drawRect` instead of `fadeOut` so live glass blur is never forced into a
- * second offscreen render pass, and reads the animated state inside `drawWithContent` so the
- * screen underneath never recomposes during the slide.
+ * How dark a base screen (like Home) is while another screen slides over it. Clears 1:1 with the
+ * finger during predictive back (Part C3 N1/N2/N3). Read it while drawing: a single GPU `drawRect`
+ * instead of `fadeOut`, so live glass blur is never forced into a second offscreen render pass.
  */
 @Composable
-fun Modifier.navUnderneathDim(
+internal fun navUnderneathDimAlpha(
     transition: Transition<EnterExitState>,
     reducedMotion: Boolean
-): Modifier {
-    val dimAlphaState = transition.animateFloat(
-        transitionSpec = {
-            when {
-                EnterExitState.Visible isTransitioningTo EnterExitState.PostExit ->
-                    WuppMotion.orNone(WuppMotion.screenSpec(), reducedMotion)
-                else ->
-                    WuppMotion.orNone(WuppMotion.gesturePopSpec(), reducedMotion)
-            }
-        },
-        label = "nav_underneath_dim"
-    ) { state ->
-        WuppMotion.underneathDimAlpha(state, reducedMotion)
-    }
-    return this.drawWithContent {
-        drawContent()
-        val alpha = dimAlphaState.value
-        if (alpha > 0.001f) {
-            drawRect(color = Color.Black.copy(alpha = alpha))
+): State<Float> = transition.animateFloat(
+    transitionSpec = {
+        when {
+            EnterExitState.Visible isTransitioningTo EnterExitState.PostExit ->
+                WuppMotion.orNone(WuppMotion.screenSpec(), reducedMotion)
+            else ->
+                WuppMotion.orNone(WuppMotion.gesturePopSpec(), reducedMotion)
         }
-    }
+    },
+    label = "nav_underneath_dim"
+) { state ->
+    WuppMotion.underneathDimAlpha(state, reducedMotion)
 }
 
 /**

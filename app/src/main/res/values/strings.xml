@@ -867,6 +867,8 @@
     <string name="full_screen_media_viewer_play">Play</string>
     <string name="full_screen_media_viewer_pause">Pause</string>
     <string name="full_screen_media_viewer_retry_playback">Retry playback</string>
+    <string name="full_screen_media_viewer_full_screen">Full screen</string>
+    <string name="full_screen_media_viewer_exit_full_screen">Exit full screen</string>
     <string name="full_screen_media_viewer_audio_couldn_t_play_tap_play">Audio couldn\'t play. Tap play to retry.</string>
     <string name="full_screen_media_viewer_voice_message">Voice message</string>
     <string name="full_screen_media_viewer_unable_to_open_media_file">Unable to open media file</string>
