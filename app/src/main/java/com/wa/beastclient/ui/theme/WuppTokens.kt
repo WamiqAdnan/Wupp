@@ -90,3 +90,29 @@ object WuppFixedColors {
     /** Text on that chip. */
     val PreviewChipText = Color(0xFFEAEDEE)
 }
+
+/** Colors used in chats that have no place in the theme's own palette. */
+object WuppChatColors {
+    /** Names in groups; each person keeps the same one. */
+    val SenderNames = listOf(Color(0xFF4FB3E8), Color(0xFFFFB74D), Color(0xFF7CE8A5), Color(0xFFF48FB1))
+    /** Sheets opened from a message, in dark mode, with their cards and chips. */
+    val SheetDark = Color(0xFF121518)
+    val SheetCardDark = Color(0xFF1E2327)
+    val ChipDark = Color(0xFF252A2E)
+    val ChipSelectedDark = Color(0xFF353C42)
+    val CallSheetDark = Color(0xFF14181B)
+    /** The text of the message being replied to, in dark mode. */
+    val QuoteTextDark = Color(0xFFBDC5CC)
+    /** The disc behind the play sign on a small quoted video. */
+    val QuotePlayDisc = Color(0x9912171B)
+    /** Behind a photo that hasn't loaded yet, top to bottom. */
+    val PhotoWaiting = listOf(Color(0xFF1A2228), Color(0xFF0E1418))
+    /** The disc behind the download arrow on a photo or video. */
+    val PhotoDisc = Color(0x73000000)
+    /** "Tap to retry" on a photo or video. */
+    val Retry = Color(0xFFFFB74D)
+    val ReactionPillDark = Color(0xFF23282C)
+    /** The round forward button beside a photo or video. */
+    val ForwardButtonDark = Color(0xD41F2428)
+    val ForwardButtonLight = Color(0xE0FFFFFF)
+}

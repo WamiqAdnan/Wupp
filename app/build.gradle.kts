@@ -179,6 +179,22 @@ kotlin {
     }
 }
 
+val dexCheck: Configuration by configurations.creating { isCanBeConsumed = false }
+
+// Reads the finished release code and stops the build if Android would refuse to run it. Tests and
+// debug builds never go through R8, so they can't see what it breaks (#825).
+val checkReleaseDex by tasks.registering(JavaExec::class) {
+    group = "verification"
+    description = "Checks the code R8 made for the release build."
+    val shrunk = files(tasks.named("minifyReleaseWithR8")).asFileTree.matching { include("**/*.dex", "**/mapping.txt") }
+    inputs.files(shrunk)
+    classpath = dexCheck
+    mainClass = rootProject.file("tools/dexcheck/DexCheck.java").path
+    maxHeapSize = "2g"
+    argumentProviders.add { shrunk.files.map { it.path } }
+}
+tasks.matching { it.name == "assembleRelease" }.configureEach { dependsOn(checkReleaseDex) }
+
 dependencies {
 
     implementation(platform("androidx.compose:compose-bom:2026.11.01"))
@@ -252,6 +268,9 @@ dependencies {
 
     // On-device voice message transcription (whisper.cpp, MIT, arm64-v8a, 16 KB page aligned).
     implementation("dev.ffmpegkit-maintained:whisper-android:1.0.0")
+
+    // Only for checkReleaseDex above; nothing from it ends up in the app. Apache-2.0 and BSD.
+    dexCheck("com.android.tools.smali:smali-dexlib2:3.0.9")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")

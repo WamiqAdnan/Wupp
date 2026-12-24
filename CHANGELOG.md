@@ -2,7 +2,7 @@
 
 ## [Unreleased]
 
-## [1.1.5-pre.1] - 2026-12-24
+## [1.1.5-pre.2] - 2026-12-24
 
 ### ✨ New
 - Liquid glass across the app: chat header, message box, menus, buttons, switches and sliders.
@@ -10,6 +10,7 @@
 - Pick from ten app icons in Settings › Chats.
 
 ### 🐛 Fixes
+- Opening a chat no longer crashes the app, as it did in 1.1.5-pre.1.
 - Videos you post to your status now play in WhatsApp.
 - GIFs play in the chat, and GIFs you send arrive moving.
 - GIFs can be forwarded, and the GIF tab shows the ones from your chats.

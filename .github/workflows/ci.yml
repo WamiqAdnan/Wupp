@@ -141,6 +141,35 @@ jobs:
           path: app/build/outputs/apk/debug/*.apk
           retention-days: 7
 
+  # Debug builds and tests skip R8, so a chat that crashed only in the release build got past them
+  # (#825). This makes the real release code and checks that Android will run it.
+  release-code:
+    name: Release code check
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - name: Install Android SDK & Build Tools
+        run: sdkmanager "platforms;android-37.2" "build-tools;36.0.0"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.6.1"
+
+      - name: Shrink with R8 and check the result
+        run: gradle checkReleaseDex -PWUPP_GITHUB_REPO=${{ github.repository }}
+
   unit-tests:
     name: Unit & screenshot tests
     needs: changes
